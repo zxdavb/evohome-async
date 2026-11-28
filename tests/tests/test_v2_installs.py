@@ -11,6 +11,7 @@ import pytest
 import yaml
 
 from _evohome import exceptions as exc
+from evohomeasync2.const import SZ_DAILY_SCHEDULES, SZ_DHW_ID, SZ_NAME, SZ_ZONE_ID
 
 from .common import serializable_attrs
 from .conftest import FIXTURES_V2 as FIXTURES
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from evohomeasync2.control_system import ControlSystem
     from evohomeasync2.gateway import Gateway
     from evohomeasync2.location import Location
+    from evohomeasync2.typedefs import EvoScheduleDhwT, EvoScheduleZoneT
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -121,3 +123,56 @@ async def test_system_schedules(
         data.append((dhw.this_switchpoint, dhw.next_switchpoint))
 
     assert data == snapshot(name="switchpoints")  # needs freezer
+
+
+async def test_system_names(
+    ec2: EvohomeClientV2,
+) -> None:
+    """Test that a TCS is named after its location, and a DHW after its TCS."""
+
+    for loc in ec2.locations:
+        if (tcs := loc.tcs) is None:
+            continue
+
+        assert tcs.name == loc.name
+        if dhw := tcs.hotwater:
+            assert dhw.name == f"{loc.name} DHW"
+
+
+async def test_restore_old_style_backup(
+    ec2: EvohomeClientV2,
+) -> None:
+    """Test restoring, by name, a backup from before a DHW was named after its TCS.
+
+    Such a backup names the DHW "Domestic Hot Water". Here, it is also from another TCS,
+    so its DHW's id doesn't match.
+    """
+
+    hierarchy = _first_system(ec2)
+    if hierarchy is None or (dhw := hierarchy[2].hotwater) is None:
+        pytest.skip("Fixture has no location->gateway->TCS->DHW hierarchy")
+
+    _, _, tcs = hierarchy
+
+    schedules = await tcs.get_schedules()
+
+    old_style: list[EvoScheduleDhwT | EvoScheduleZoneT] = [
+        sch
+        if SZ_ZONE_ID in sch
+        else {
+            SZ_DHW_ID: "1234567",
+            SZ_NAME: "Domestic Hot Water",
+            SZ_DAILY_SCHEDULES: sch[SZ_DAILY_SCHEDULES],
+        }
+        for sch in schedules
+    ]
+    assert old_style != schedules
+
+    with (
+        patch("_evohome.auth.AbstractAuth.request", return_value=PUT_RESPONSE_V2),
+        patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock,
+    ):
+        result = await tcs.set_schedules(old_style, match_by_name=True)
+
+    assert result is True
+    mock.assert_awaited_once()

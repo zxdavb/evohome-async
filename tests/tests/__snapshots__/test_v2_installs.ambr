@@ -1585,7 +1585,7 @@
         }),
       ]),
       'dhw_id': '3933910',
-      'name': 'Domestic Hot Water',
+      'name': 'My Home DHW',
     }),
   ])
 # ---
@@ -5766,7 +5766,7 @@
         }),
       ]),
       'dhw_id': '3933910',
-      'name': 'Domestic Hot Water',
+      'name': 'My Home DHW',
     }),
   ])
 # ---
@@ -7450,7 +7450,7 @@
         }),
       ]),
       'dhw_id': '3933910',
-      'name': 'Domestic Hot Water',
+      'name': 'My Home DHW',
     }),
   ])
 # ---
@@ -8991,7 +8991,7 @@
         }),
       ]),
       'dhw_id': '3933910',
-      'name': 'Domestic Hot Water',
+      'name': 'My Home DHW',
     }),
   ])
 # ---
@@ -11305,7 +11305,7 @@
         }),
       ]),
       'dhw_id': '6329746',
-      'name': 'Domestic Hot Water',
+      'name': 'My Home DHW',
     }),
   ])
 # ---
@@ -22368,7 +22368,7 @@
         }),
       ]),
       'dhw_id': '3933910',
-      'name': 'Domestic Hot Water',
+      'name': 'My Home DHW',
     }),
   ])
 # ---
@@ -24873,7 +24873,7 @@
         }),
       ]),
       'dhw_id': '4003901',
-      'name': 'Domestic Hot Water',
+      'name': 'Schema Maximal DHW',
     }),
   ])
 # ---
@@ -25290,7 +25290,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -25697,6 +25697,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -27203,6 +27208,11 @@
       ...
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '4001023'
@@ -27593,6 +27603,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '4001033'
@@ -27857,6 +27872,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -28940,6 +28960,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -30327,7 +30352,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -30733,6 +30758,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -31985,7 +32015,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -32392,6 +32422,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -33780,7 +33815,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -34186,6 +34221,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -35471,6 +35511,11 @@
       - vision_pro_wifi_retail
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '416856'
@@ -35753,7 +35798,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -36159,6 +36204,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -37999,6 +38049,11 @@
       - focus_pro_wifi_retail
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '3333333'
@@ -38387,6 +38442,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '3333333'
@@ -38641,6 +38701,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -40563,6 +40628,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '8942494'
@@ -42063,6 +42133,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '6148217'
@@ -43007,6 +43082,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -44428,6 +44508,11 @@
       - focus_pro_wifi_retail
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '2760000'
@@ -44777,6 +44862,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -45234,6 +45324,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '1383195'
@@ -45624,6 +45719,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -46823,6 +46923,11 @@
       - sydney
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '9727448'
@@ -47172,6 +47277,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -48129,6 +48239,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults:
       - fault_type: !!python/object/apply:evohomeasync2.const.FaultType
@@ -49002,6 +49117,11 @@
       - saratoga
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '7171354'
@@ -49467,7 +49587,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -49875,6 +49995,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -51335,6 +51460,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      Summer House
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '3935923'
@@ -51865,6 +51995,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'status': '''
@@ -53330,6 +53465,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      Living room
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '4187769'
@@ -53694,6 +53834,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '0003'
@@ -53962,6 +54107,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '0003'
@@ -54203,7 +54353,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      Schema Maximal DHW
       ...
   
     ''',
@@ -54527,6 +54677,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      Schema Maximal
+      ...
   
     ''',
     'status': '''
@@ -56368,6 +56523,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      Schema Minimal
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '4003002'
@@ -56767,6 +56927,11 @@
       - evo_touch
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'status': '''
       active_faults: []
       system_id: '3432522'
@@ -57111,7 +57276,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home (RFG100) DHW
       ...
   
     ''',
@@ -57526,6 +57691,11 @@
     'model': '''
       !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
+  
+    ''',
+    'name': '''
+      My Home (RFG100)
+      ...
   
     ''',
     'status': '''
