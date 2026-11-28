@@ -57,3 +57,17 @@ async def test_system_snapshot(
 
                 zones = {z.id: serializable_attrs(z) for z in tcs.zones}
                 assert yaml.dump(zones, indent=4) == snapshot(name=f"loc_{loc.id}_zon")
+
+
+async def test_system_names(
+    ec1: EvohomeClientV1,
+) -> None:
+    """Test that a TCS is named after its location, and a DHW after its TCS."""
+
+    for loc in ec1.locations:
+        if (tcs := loc.tcs) is None:
+            continue
+
+        assert tcs.name == loc.name
+        if dhw := tcs.hotwater:
+            assert dhw.name == f"{loc.name} DHW"

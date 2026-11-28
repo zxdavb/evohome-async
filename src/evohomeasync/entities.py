@@ -211,7 +211,12 @@ class HotWater(_DeviceBase):  # Hotwater version of a Device
 
     @property
     def name(self) -> str:
-        return "Domestic Hot Water"
+        """Return the name of the DHW zone, e.g. "My Home DHW".
+
+        The vendor's config has no name for the DHW zone, so it is named after its
+        TCS (i.e. its location), as a TCS has 0-1 DHW zones.
+        """
+        return f"{self.tcs.name} DHW"
 
     @property
     def idx(self) -> str:
@@ -433,6 +438,14 @@ class ControlSystem(_EntityBase):
             status[SZ_ONE_TOUCH_BUTTONS] = buttons
 
         return status
+
+    @property
+    def name(self) -> str:
+        """Return the name of the TCS, which is the name of its location.
+
+        The vendor has no TCS entity, and a location has 0-1 TCSs.
+        """
+        return self.location.name
 
     @property
     def tzinfo(self) -> tzinfo:
