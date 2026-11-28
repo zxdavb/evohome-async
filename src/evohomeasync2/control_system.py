@@ -541,11 +541,16 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
     ) -> bool:
         """Restore all schedules to the TCS and return True if success.
 
-        The default is to match a schedule to its zone/dhw by id.
+        The default is to match a schedule to its zone/dhw by id (names are ignored).
+        With match_by_name, a zone is matched by name (ids are ignored), and the DHW by
+        type.
         """
 
         async def restore_by_id(schedule: EvoScheduleDhwT | EvoScheduleZoneT) -> bool:
-            """Restore a schedule by id and return False if there was no match."""
+            """Restore a schedule by id and return False if there was no match.
+
+            Names are ignored.
+            """
 
             id_ = _sched_id(schedule)
 
@@ -569,9 +574,8 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         async def restore_by_name(schedule: EvoScheduleDhwT | EvoScheduleZoneT) -> bool:
             """Restore a schedule by name and return False if there was no match.
 
-            A DHW schedule is matched by type, not by name: a TCS has 0-1 DHW zones,
-            and a DHW is named after its location, so its name differs between
-            locations (and older backups have "Domestic Hot Water").
+            Ids are ignored. A DHW schedule is matched by type, not by name: a TCS has
+            0-1 DHW zones, and a DHW is named after its location.
             """
 
             name: str | None = schedule.get(SZ_NAME)  # name is NotRequired[str]

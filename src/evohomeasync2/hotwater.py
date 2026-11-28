@@ -81,8 +81,7 @@ class HotWater(_ZoneBase[EvoDhwStatusT, EvoDhwScheduleDayOfWeekT]):
         """Return the name of the DHW zone, e.g. "My Home DHW".
 
         The vendor's config has no name for the DHW zone, so it is named after its
-        TCS (i.e. its location), as a TCS has 0-1 DHW zones. Older versions of this
-        library always named it "Domestic Hot Water".
+        TCS (i.e. its location), as a TCS has 0-1 DHW zones.
         """
         return f"{self.tcs.name} DHW"
 

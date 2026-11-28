@@ -139,13 +139,15 @@ async def test_system_names(
             assert dhw.name == f"{loc.name} DHW"
 
 
-async def test_restore_old_style_backup(
+@pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
+async def test_restore_schedules(
     ec2: EvohomeClientV2,
+    *,
+    match_by_name: bool,
 ) -> None:
-    """Test restoring, by name, a backup from before a DHW was named after its TCS.
+    """Test that restoring by id ignores names, and restoring by name ignores ids.
 
-    Such a backup names the DHW "Domestic Hot Water". Here, it is also from another TCS,
-    so its DHW's id doesn't match.
+    When restoring by name, the DHW is matched by type (a TCS has 0-1 DHW zones).
     """
 
     hierarchy = _first_system(ec2)
@@ -154,25 +156,35 @@ async def test_restore_old_style_backup(
 
     _, _, tcs = hierarchy
 
-    schedules = await tcs.get_schedules()
-
-    old_style: list[EvoScheduleDhwT | EvoScheduleZoneT] = [
-        sch
-        if SZ_ZONE_ID in sch
-        else {
-            SZ_DHW_ID: "1234567",
-            SZ_NAME: "Domestic Hot Water",
-            SZ_DAILY_SCHEDULES: sch[SZ_DAILY_SCHEDULES],
-        }
-        for sch in schedules
-    ]
-    assert old_style != schedules
+    # change whichever of the ids/names is not matched: the DHW's name changes either way
+    backup: list[EvoScheduleDhwT | EvoScheduleZoneT] = []
+    for sch in await tcs.get_schedules():
+        if SZ_ZONE_ID in sch:
+            backup.append(
+                {
+                    SZ_ZONE_ID: f"9{sch[SZ_ZONE_ID]}"
+                    if match_by_name
+                    else sch[SZ_ZONE_ID],
+                    SZ_NAME: sch[SZ_NAME] if match_by_name else "Renamed Zone",
+                    SZ_DAILY_SCHEDULES: sch[SZ_DAILY_SCHEDULES],
+                }
+            )
+        else:
+            backup.append(
+                {
+                    SZ_DHW_ID: f"9{sch[SZ_DHW_ID]}"
+                    if match_by_name
+                    else sch[SZ_DHW_ID],
+                    SZ_NAME: "Another Home DHW",
+                    SZ_DAILY_SCHEDULES: sch[SZ_DAILY_SCHEDULES],
+                }
+            )
 
     with (
         patch("_evohome.auth.AbstractAuth.request", return_value=PUT_RESPONSE_V2),
         patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock,
     ):
-        result = await tcs.set_schedules(old_style, match_by_name=True)
+        result = await tcs.set_schedules(backup, match_by_name=match_by_name)
 
     assert result is True
     mock.assert_awaited_once()
