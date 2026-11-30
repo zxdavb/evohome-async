@@ -39,7 +39,7 @@ cli = [
 ]
 dev = [
   # linting
-  "prek>=0.5.11",
+  "prek>=0.5.12",
   "ruff>=0.17.6",
   # typing
   "mypy>=2.4.1",
