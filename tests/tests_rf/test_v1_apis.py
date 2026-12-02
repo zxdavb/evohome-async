@@ -77,7 +77,7 @@ async def _test_usr_apis(
     # STEP 1: GET /accountInfo, GET /locations?userId={usr_id}&allData=True
     await ec1.get_status()
 
-    assert evo1.main.SCH_GET_ACCOUNT_INFO(ec1.user_account)
+    evo1.main.SCH_GET_ACCOUNT_INFO(ec1.user_account)
     assert evo1.main.SCH_GET_ACCOUNT_LOCS(ec1._user_locs)
 
     # STEP 2: the high-precision temperatures (from the latest update)

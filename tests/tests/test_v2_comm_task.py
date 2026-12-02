@@ -23,7 +23,7 @@ from .conftest import FIXTURES_V2 as FIXTURES
 from .const import PUT_RESPONSE_V2
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
     from unittest.mock import AsyncMock as AsyncMockT
 
     from evohomeasync2 import Zone
@@ -50,7 +50,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 @contextmanager
 def patch_request(
     *, return_value: object = None, side_effect: list[object] | None = None
-) -> Iterator[AsyncMockT]:
+) -> Generator[AsyncMockT]:
     """Mock AbstractAuth.request(), and undo the ec2 fixture's patch of get()."""
 
     with (
