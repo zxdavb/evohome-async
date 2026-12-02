@@ -1,7 +1,7 @@
 {
   "recommendations": [
     "charliermarsh.ruff",
-    "DavidAnson.vscode-markdownlint",
+    "davidanson.vscode-markdownlint",
     "github.vscode-github-actions",
     "ms-python.mypy-type-checker",
     "ms-python.python",
@@ -14,7 +14,8 @@
   // double up, with conflicting diagnostics and formatters (see pyproject.toml,
   // [tool.ruff]). Prettier is superfluous - redhat.vscode-yaml embeds its own, and
   // JSON has VS Code's built-in - and VS Code would otherwise suggest it, given all
-  // the .json/.yaml/.md here. See the note on [json] in settings.json.
+  // the .json/.yaml/.md here. See "Editor formatting for project files" in
+  // settings.json.
   "unwantedRecommendations": [
     "esbenp.prettier-vscode",
     "ms-python.black-formatter",
