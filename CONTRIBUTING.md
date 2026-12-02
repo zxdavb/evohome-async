@@ -55,6 +55,11 @@ Specifically:
 - The single existing mypy override is for vendored third-party code and is not
   a precedent for application code.
 
+mypy is the authoritative type checker. [ty](https://docs.astral.sh/ty/) also runs
+(`ty check`, and in CI), but is informational only: its CI job never fails. Fix a ty
+diagnostic when the fix is also right for mypy, but do **not** add `# ty: ignore`
+comments or `[tool.ty.rules]` overrides to quieten one.
+
 If you believe a rule is genuinely wrong for a specific case, raise it in the PR
 description for discussion — do not silently suppress it.
 
