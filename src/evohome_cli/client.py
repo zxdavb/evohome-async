@@ -172,7 +172,8 @@ def _input_file_option[FC: Callable[..., object]](f: FC) -> FC:
         "--input-file",
         "-i",
         type=click.File(),
-        help="The input file.",
+        required=True,  # otherwise, set-schedules would fail with an AttributeError
+        help="The input file (- for stdin).",
     )(f)
 
 
