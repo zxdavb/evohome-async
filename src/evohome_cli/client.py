@@ -12,13 +12,7 @@ from typing import TYPE_CHECKING, Final, TypedDict
 import aiohttp
 import asyncclick as click
 
-from evohomeasync2 import (
-    ControlSystem,
-    EvohomeClient,
-    HotWater,
-    Zone,
-    exceptions as exc,
-)
+from evohomeasync2 import ControlSystem, EvohomeClient, HotWater, Zone
 from evohomeasync2.const import SZ_NAME, SZ_SCHEDULE, SZ_USERNAME
 
 from .auth import (
@@ -33,7 +27,7 @@ from .auth import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Callable
     from io import TextIOWrapper
 
 # all _DBG_* flags are only for dev/test and should be False for published code
@@ -42,21 +36,18 @@ _DBG_DEBUG_CLI = False  # for debugging of click
 DEBUG_ADDR: Final = "127.0.0.1"
 DEBUG_PORT: Final = 5679
 
-_CLEANUP: Final = "cleanup"
 _EC2: Final = "ec2"
 
 
 class _ApiCtxObjT(TypedDict):
     """The ctx.obj of a command that uses the vendor's API."""
 
-    cleanup: Callable[[], Awaitable[None]]
     ec2: EvohomeClient
 
 
 class _NoApiCtxObjT(TypedDict):
     """The ctx.obj of a command that does not use the vendor's API."""
 
-    cleanup: Callable[[], Awaitable[None]]
     username: str | None
 
 
@@ -217,11 +208,6 @@ async def cli(
     if debug:  # Do first
         _start_debugging(wait_for_client=True)
 
-    async def cleanup() -> None:
-        """Close the web session and save the access token to the cache."""
-        await token_manager.save_access_token()
-        await websession.close()
-
     logging.basicConfig(
         level=logging.DEBUG if debug else logging.WARNING,
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -233,11 +219,7 @@ async def cli(
     if ctx.invoked_subcommand == "clear-credentials":
         _require_keyring()
 
-        async def noop() -> None:
-            pass
-
         no_api_obj: _NoApiCtxObjT = {
-            _CLEANUP: noop,
             SZ_USERNAME: username,  # may be None; command will handle it
         }
         ctx.obj.update(no_api_obj)
@@ -253,7 +235,10 @@ async def cli(
         )
     assert isinstance(password, str)  # resolved via CLI arg, keyring, or prompt
 
-    websession = aiohttp.ClientSession()  # timeout=aiohttp.ClientTimeout(total=30))
+    # closed when the context is, even if the subcommand fails (e.g. a usage error)
+    websession = await ctx.with_async_resource(
+        aiohttp.ClientSession()  # timeout=aiohttp.ClientTimeout(total=30))
+    )
     token_manager = TokenCacheManager(username, password, websession)
 
     if not no_load_tokens:  # then restore cached tokens, if any
@@ -263,18 +248,18 @@ async def cli(
 
     click.echo("Authenticating and retrieving installation...", err=True)
 
-    try:
-        await _setup(ec2)
-    except exc.AuthenticationFailedError:
-        await websession.close()
-        raise
+    await _setup(ec2)
+
+    # save the (now valid) tokens when the context is closed, before the websession
+    # is closed (callbacks are called in reverse order of registration)
+    ctx.call_on_close(token_manager.save_access_token)
 
     if save_credentials:
         _require_keyring()
         save_username_to_keyring(username)
         save_password_to_keyring(username, password)
 
-    api_obj: _ApiCtxObjT = {_EC2: ec2, _CLEANUP: cleanup}
+    api_obj: _ApiCtxObjT = {_EC2: ec2}
     ctx.obj.update(api_obj)
 
 
@@ -290,15 +275,11 @@ async def get_system_mode(
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    try:
-        click.echo("Retrieving TCS mode...\n", err=True)
+    click.echo("Retrieving TCS mode...\n", err=True)
 
-        tcs = _get_tcs(ec2, loc_idx)
-        result = tcs.system_mode_status
-        output_file.write(json.dumps(result, indent=4) + "\n")
-
-    finally:
-        await obj[_CLEANUP]()
+    tcs = _get_tcs(ec2, loc_idx)
+    result = tcs.system_mode_status
+    output_file.write(json.dumps(result, indent=4) + "\n")
 
 
 @cli.command()
@@ -313,18 +294,14 @@ async def dump_location(
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    try:
-        click.echo("Retrieving location status...\n", err=True)
+    click.echo("Retrieving location status...\n", err=True)
 
-        result = {
-            "config": ec2.locations[loc_idx].config,
-            "status": await ec2.locations[loc_idx].get_status(),
-        }
+    result = {
+        "config": ec2.locations[loc_idx].config,
+        "status": await ec2.locations[loc_idx].get_status(),
+    }
 
-        output_file.write(json.dumps(result, indent=4) + "\n")
-
-    finally:
-        await obj[_CLEANUP]()
+    output_file.write(json.dumps(result, indent=4) + "\n")
 
 
 @cli.command()
@@ -344,29 +321,25 @@ async def get_schedule(
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    try:
-        click.echo("Retrieving zone/DHW schedule...\n", err=True)
+    click.echo("Retrieving zone/DHW schedule...\n", err=True)
 
-        tcs = _get_tcs(ec2, loc_idx)
+    tcs = _get_tcs(ec2, loc_idx)
 
-        zon: HotWater | Zone
-        if zone_id.upper() == "HW":
-            if tcs.hotwater is None:
-                raise click.ClickException("This TCS has no DHW")
-            zon = tcs.hotwater
-        elif zone_id not in tcs.zone_by_id:
-            raise click.ClickException(
-                f"Zone '{zone_id}' not found (available: {list(tcs.zone_by_id)})"
-            )
-        else:
-            zon = tcs.zone_by_id[zone_id]
+    zon: HotWater | Zone
+    if zone_id.upper() == "HW":
+        if tcs.hotwater is None:
+            raise click.ClickException("This TCS has no DHW")
+        zon = tcs.hotwater
+    elif zone_id not in tcs.zone_by_id:
+        raise click.ClickException(
+            f"Zone '{zone_id}' not found (available: {list(tcs.zone_by_id)})"
+        )
+    else:
+        zon = tcs.zone_by_id[zone_id]
 
-        schedule = {zon.id: {SZ_NAME: zon.name, SZ_SCHEDULE: await zon.get_schedule()}}
+    schedule = {zon.id: {SZ_NAME: zon.name, SZ_SCHEDULE: await zon.get_schedule()}}
 
-        output_file.write(json.dumps(schedule, indent=4) + "\n")
-
-    finally:
-        await obj[_CLEANUP]()
+    output_file.write(json.dumps(schedule, indent=4) + "\n")
 
 
 @cli.command()
@@ -381,17 +354,13 @@ async def get_schedules(
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    try:
-        tcs = _get_tcs(ec2, loc_idx)
+    tcs = _get_tcs(ec2, loc_idx)
 
-        click.echo("Retrieving TCS schedules...\n", err=True)
+    click.echo("Retrieving TCS schedules...\n", err=True)
 
-        schedules = await tcs.get_schedules()
+    schedules = await tcs.get_schedules()
 
-        output_file.write(json.dumps(schedules, indent=4) + "\n")
-
-    finally:
-        await obj[_CLEANUP]()
+    output_file.write(json.dumps(schedules, indent=4) + "\n")
 
 
 @cli.command()
@@ -406,18 +375,14 @@ async def set_schedules(
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    try:
-        tcs = _get_tcs(ec2, loc_idx)
+    tcs = _get_tcs(ec2, loc_idx)
 
-        content = input_file.read()
+    content = input_file.read()
 
-        click.echo("Uploading TCS schedules...", err=True)
+    click.echo("Uploading TCS schedules...", err=True)
 
-        if not await tcs.set_schedules(json.loads(content)):
-            raise click.ClickException("Schedule restore completed with errors.")
-
-    finally:
-        await obj[_CLEANUP]()
+    if not await tcs.set_schedules(json.loads(content)):
+        raise click.ClickException("Schedule restore completed with errors.")
 
 
 @cli.command()
