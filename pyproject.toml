@@ -12,6 +12,7 @@ dependencies = [
   "aiohttp>=3.14.5",
   "aiozoneinfo>=0.2.3",
   "probatio>=0.13.0",
+  "typing-extensions>=4.16.0",  # for TypedDict(closed=True) before 3.15 (PEP 728)
 ]  # floors must equal HA's pins; see .github/scripts/check-hass-pins.py
 requires-python = ">=3.13"  # also see: 'python_version', below
 license = "Apache-2.0"
@@ -43,6 +44,7 @@ dev = [
   "ruff>=0.17.5",
   # typing
   "mypy>=2.4.1",
+  "ty>=1.0.0",  # informational only: mypy is authoritative (see CONTRIBUTING.md)
   "types-aiofiles>=25.1.0.20261107",
   "types-PyYAML>=6.0.12.20261113",
   # testing
@@ -112,6 +114,20 @@ warn_unreachable = true
 module = ["tests.tests_rf.faked_server.vendor"]
 
 disable_error_code = ["type-arg"]
+
+
+#
+### ty ###############################################################################
+
+# ty is informational only (its CI job never fails): mypy is the authoritative type
+# checker. ty runs alongside it so the code is ready if/when HA moves to ty.
+
+[tool.ty.environment]
+python-version = "3.14"  # as tool.mypy.python_version, above
+
+[tool.ty.src]
+include = ["src", "tests"]  # as tool.mypy.files, above
+exclude = ["docs", "tests/tests_cc"]  # as tool.mypy.exclude, above
 
 
 #

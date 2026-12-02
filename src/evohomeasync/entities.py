@@ -94,6 +94,10 @@ if TYPE_CHECKING:
         EvoWeatherDictT,
     )
 
+    # as typeshed's datetime.pyi: in a class with a .tzinfo property, the name tzinfo
+    # would be shadowed in annotations by that property, so use an alias of the class
+    type _TzInfo = tzinfo
+
 
 _TEMP_IS_NA: Final = 128
 
@@ -435,7 +439,7 @@ class ControlSystem(_EntityBase):
         return status
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> _TzInfo:
         """Return a tzinfo-compliant object for this TCS (that of its location)."""
         return self.location.tzinfo
 
@@ -595,7 +599,7 @@ class Gateway(_EntityBase):
         return self._config[SZ_MAC_ID]
 
 
-def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> tzinfo:
+def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> _TzInfo:
     """Return a tzinfo with the location's current UTC offset (so it ignores DST)."""
     return timezone(td(minutes=time_zone_info[SZ_CURRENT_OFFSET_MINUTES]))
 
@@ -633,7 +637,7 @@ class Location(_EntityBase):
         config: EvoTcsInfoDictT,
         /,
         *,
-        tzinfo: tzinfo | None = None,
+        tzinfo: _TzInfo | None = None,
     ) -> None:
         super().__init__(config[SZ_LOCATION_ID])
 
@@ -679,7 +683,7 @@ class Location(_EntityBase):
         return self._status
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> _TzInfo:
         """Return a tzinfo-compliant object for this Location (as for the v2 API)."""
         return self._tzinfo
 

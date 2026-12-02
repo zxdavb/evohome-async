@@ -23,11 +23,11 @@ from typing import (
     get_args,
     get_origin,
     get_type_hints,
-    is_typeddict,
 )
 
 import probatio as vol
 import pytest
+from typing_extensions import is_typeddict  # also a typing_extensions TypedDict
 
 from _evohome.helpers import Case
 from evohomeasync import schemas as sch1, typedefs as evo1

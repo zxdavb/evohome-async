@@ -30,11 +30,11 @@ async def test_update_v1(
     """Make a minimal test of instantiation/update of the v1 client."""
 
     with pytest.raises(exc.NotFetchedError):
-        assert ec1.user_account
+        _ = ec1.user_account
 
     await ec1.get_status()
 
-    assert ec1.user_account
+    _ = ec1.user_account  # no longer raises
 
 
 @skipif_auth_failed
@@ -45,8 +45,8 @@ async def test_update_v2(
     """Make a minimal test of instantiation/update of the v2 client."""
 
     with pytest.raises(exc.NotFetchedError):
-        assert ec2.user_account
+        _ = ec2.user_account
 
     await ec2.setup()
 
-    assert ec2.user_account
+    _ = ec2.user_account  # no longer raises
