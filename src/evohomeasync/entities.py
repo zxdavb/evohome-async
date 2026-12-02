@@ -76,7 +76,9 @@ from .schemas import (
 
 if TYPE_CHECKING:
     import logging
-    from datetime import datetime as dt, tzinfo
+
+    # tzinfo is aliased, as the .tzinfo properties would shadow it in annotations
+    from datetime import datetime as dt, tzinfo as tzi
 
     # NOTE: a deliberate exception to keeping v1 & v2 apart: .temperature_status returns
     # the very same structure as v2's (so a consumer can treat the two alike)
@@ -435,7 +437,7 @@ class ControlSystem(_EntityBase):
         return status
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> tzi:
         """Return a tzinfo-compliant object for this TCS (that of its location)."""
         return self.location.tzinfo
 
@@ -595,7 +597,7 @@ class Gateway(_EntityBase):
         return self._config[SZ_MAC_ID]
 
 
-def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> tzinfo:
+def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> tzi:
     """Return a tzinfo with the location's current UTC offset (so it ignores DST)."""
     return timezone(td(minutes=time_zone_info[SZ_CURRENT_OFFSET_MINUTES]))
 
@@ -633,7 +635,7 @@ class Location(_EntityBase):
         config: EvoTcsInfoDictT,
         /,
         *,
-        tzinfo: tzinfo | None = None,
+        tzinfo: tzi | None = None,
     ) -> None:
         super().__init__(config[SZ_LOCATION_ID])
 
@@ -679,7 +681,7 @@ class Location(_EntityBase):
         return self._status
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> tzi:
         """Return a tzinfo-compliant object for this Location (as for the v2 API)."""
         return self._tzinfo
 
