@@ -6,9 +6,7 @@ The entity hierarchy is: Location -> Gateway -> TCS -> DHW | Zone.
 from __future__ import annotations
 
 import logging
-
-# tzinfo is aliased, as the Location.tzinfo property would shadow it in annotations
-from datetime import UTC, datetime as dt, tzinfo as tzi
+from datetime import UTC, datetime as dt
 from functools import cached_property
 from http import HTTPStatus
 from typing import TYPE_CHECKING
@@ -48,6 +46,8 @@ from .typedefs import EvoLocStatusT
 from .zone import EntityBase
 
 if TYPE_CHECKING:
+    from datetime import tzinfo
+
     from _evohome.helpers import Validator
 
     from . import EvohomeClient
@@ -60,13 +60,17 @@ if TYPE_CHECKING:
         EvoTimeZoneT,
     )
 
+    # as typeshed's datetime.pyi: in a class with a .tzinfo property, the name tzinfo
+    # would be shadowed in annotations by that property, so use an alias of the class
+    type _TzInfo = tzinfo
+
 
 _LOGGER = logging.getLogger(__name__.rpartition(".")[0])
 
 
 async def _create_tzinfo(
     time_zone_info: EvoTimeZoneT, /, *, use_dst_switching: bool | None = False
-) -> tzi:  # EvoZoneInfo | ZoneInfo:
+) -> _TzInfo:  # EvoZoneInfo | ZoneInfo:
     """Return a ZoneInfo object based on the time zone information.
 
     Note that `dst_enabled` (DST will be active at some times) is distinct from
@@ -130,7 +134,7 @@ class Location(EntityBase[EvoLocStatusT]):
         config: EvoLocConfigResponseT,
         /,
         *,
-        tzinfo: tzi | None = None,
+        tzinfo: _TzInfo | None = None,
     ) -> None:
         super().__init__(config[SZ_LOCATION_INFO][SZ_LOCATION_ID])
 
@@ -245,7 +249,7 @@ class Location(EntityBase[EvoLocStatusT]):
         # pass
 
     @property
-    def tzinfo(self) -> tzi:
+    def tzinfo(self) -> _TzInfo:
         """Return a tzinfo-compliant object for this Location."""
         return self._tzinfo
 
