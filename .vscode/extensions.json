@@ -1,5 +1,6 @@
 {
   "recommendations": [
+    "astral-sh.ty",
     "charliermarsh.ruff",
     "davidanson.vscode-markdownlint",
     "github.vscode-github-actions",
