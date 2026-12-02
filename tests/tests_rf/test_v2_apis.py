@@ -61,20 +61,20 @@ async def _test_usr_apis(
     # STEP 1: retrieve config only: ec2.user_account(), ec2.installation()
     await ec2.setup()
 
-    assert evo2.main.SCH_USR_ACCOUNT(ec2.user_account)
+    evo2.main.SCH_USR_ACCOUNT(ec2.user_account)
     assert evo2.main.SCH_USR_LOCATIONS(ec2._user_locs)
 
     # STEP 2: GET /location/{loc.id}/status
     loc = get_loc(ec2)
 
     loc_status = await loc.get_status()
-    assert evo2.Location.SCH_STATUS(loc_status)
+    evo2.Location.SCH_STATUS(loc_status)
 
     # STEP 3: GET /location/{loc.id}/installationInfo (not used by the client)
     if _DBG_TEST_UNUSED_APIS:
         await loc._get_config()
         loc_status = await loc.get_status()
-        assert evo2.Location.SCH_STATUS(loc_status)
+        evo2.Location.SCH_STATUS(loc_status)
 
 
 async def _test_tcs_apis(
@@ -119,11 +119,11 @@ async def _test_dhw_apis(
     # STEP 1: GET /domesticHotWater/{dhw.id}/status (not used by the client)
     if _DBG_TEST_UNUSED_APIS:
         dhw_status = await dhw._get_status()
-        assert evo2.HotWater.SCH_STATUS(dhw_status)
+        evo2.HotWater.SCH_STATUS(dhw_status)
 
     # STEP 2: GET, PUT /domesticHotWater/{dhw.id}/schedule
     schedule = await dhw.get_schedule()
-    assert HotWater.SCH_SCHEDULE({"daily_schedules": schedule})
+    HotWater.SCH_SCHEDULE({"daily_schedules": schedule})
 
     await wait_for_comm_task_obj(await dhw.set_schedule(schedule))
 
@@ -157,12 +157,12 @@ async def _test_zon_apis(
     # STEP 1: GET /temperatureZone/{zon.id}/status (not used by the client)
     if _DBG_TEST_UNUSED_APIS:
         zon_status = await zone._get_status()
-        assert evo2.Zone.SCH_STATUS(zon_status)
+        evo2.Zone.SCH_STATUS(zon_status)
 
     # STEP 2: GET, PUT /temperatureZone/{zon.id}/schedule
     if zone.id != faked.GHOST_ZONE_ID:
         schedule = await zone.get_schedule()
-        assert Zone.SCH_SCHEDULE({"daily_schedules": schedule})
+        Zone.SCH_SCHEDULE({"daily_schedules": schedule})
 
         await wait_for_comm_task_obj(await zone.set_schedule(schedule))
 

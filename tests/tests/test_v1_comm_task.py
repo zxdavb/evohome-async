@@ -24,7 +24,7 @@ from tests.common import get_tcs
 from .conftest import FIXTURES_V1 as FIXTURES
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterator
+    from collections.abc import Awaitable, Callable, Generator
     from unittest.mock import AsyncMock as AsyncMockT
 
     from evohomeasync import EvohomeClient as EvohomeClientV1
@@ -47,7 +47,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 @contextmanager
 def patch_request(
     *, return_value: object = None, side_effect: list[object] | None = None
-) -> Iterator[AsyncMockT]:
+) -> Generator[AsyncMockT]:
     """Mock AbstractAuth.request(), and undo the ec1 fixture's patch of get()."""
 
     with (
