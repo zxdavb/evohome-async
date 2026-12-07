@@ -39,12 +39,12 @@ cli = [
 ]
 dev = [
   # linting
-  "prek>=0.5.12",
+  "prek>=0.6.1",
   "ruff>=0.17.6",
   # typing
   "mypy>=2.4.1",
   "types-aiofiles>=25.1.0.20261107",
-  "types-PyYAML>=6.0.12.20261122",
+  "types-PyYAML>=6.0.12.20261206",
   # testing
   "PyYAML>=6.0.4",
   "pytest>=9.2.0",
@@ -53,7 +53,7 @@ dev = [
   "pytest-freezer>=0.4.9",
   "pytest-sugar>=1.1.1",
   "pytest-xdist>=3.8.0",
-  "syrupy>=7.0.3",
+  "syrupy>=7.0.4",
   # build/deploy
   "hatch>=1.18.2",
 ]
