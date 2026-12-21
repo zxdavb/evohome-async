@@ -104,14 +104,6 @@ _ZONE_MODEL_TYPE_PREFIX: Final = "EMEA_"
 class _EntityBase(ABC):
     """Base class for all entities."""
 
-    _status: (
-        EvoDevInfoDictT
-        | EvoGwyInfoDictT
-        | EvoLocInfoDictT
-        | EvoTcsDictT
-        | EvoTcsInfoDictT
-    )
-
     def __init__(self, entity_id: int) -> None:
         self._id: Final = entity_id
 
@@ -131,6 +123,7 @@ class _EntityBase(ABC):
         return str(self._id)
 
     @property
+    @abstractmethod
     def status(
         self,
     ) -> (
@@ -140,8 +133,7 @@ class _EntityBase(ABC):
         | EvoTcsDictT
         | EvoTcsInfoDictT
     ):
-        """Return the latest config of the entity."""
-        return self._status
+        """Return the latest status of the entity."""
 
 
 class _DeviceBase(_EntityBase):
@@ -166,6 +158,11 @@ class _DeviceBase(_EntityBase):
         return self.location.client.logger
 
     # Status (state) attrs & methods...
+
+    @property
+    def status(self) -> EvoDevInfoDictT:
+        """Return the latest status of the entity."""
+        return self._status
 
     @property  # emulate the v2 API...
     def temperature_status(self) -> EvoTemperatureStatusT:
@@ -193,8 +190,6 @@ class _DeviceBase(_EntityBase):
 
 class HotWater(_DeviceBase):  # Hotwater version of a Device
     """Instance of a TCS's DHW zone."""
-
-    _status: EvoDevInfoDictT
 
     def __init__(self, tcs: ControlSystem, config: EvoDevInfoDictT, /) -> None:
         super().__init__(tcs, config)
@@ -280,8 +275,6 @@ class HotWater(_DeviceBase):  # Hotwater version of a Device
 
 class Zone(_DeviceBase):  # Zone version of a Device
     """Instance of a TCS's heating zone."""
-
-    _status: EvoDevInfoDictT
 
     def __init__(self, tcs: ControlSystem, config: EvoDevInfoDictT, /) -> None:
         super().__init__(tcs, config)
