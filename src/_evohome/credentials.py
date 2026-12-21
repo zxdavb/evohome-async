@@ -164,7 +164,11 @@ class CredentialsManagerBase(ABC):
                 )
             response: Mapping[str, object] = raw
 
-        except (aiohttp.ContentTypeError, json.JSONDecodeError) as err:
+        except (
+            aiohttp.ContentTypeError,
+            json.JSONDecodeError,
+            UnicodeDecodeError,
+        ) as err:
             raise exc.AuthenticationFailedError(
                 f"Authenticator response is not valid JSON: {await _payload(rsp)}",
                 reason=ApiCallErrorReason.RESPONSE_NOT_JSON,

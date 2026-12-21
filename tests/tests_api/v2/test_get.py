@@ -378,3 +378,44 @@ async def test_get_server_error(
     assert err.value.status == HTTPStatus.INTERNAL_SERVER_ERROR
     assert err.value.reason is ApiCallErrorReason.SERVER_ERROR
     assert err.value.details == {}
+
+
+@pytest.mark.parametrize("body", ["{not json", b"\xff{not json"], ids=["json", "utf8"])
+@pytest.mark.parametrize(
+    ("status", "err_status", "reason"),
+    [
+        (HTTPStatus.OK, None, ApiCallErrorReason.RESPONSE_NOT_JSON),
+        (
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            ApiCallErrorReason.SERVER_ERROR,
+        ),
+    ],
+    ids=["200", "500"],
+)
+async def test_response_malformed(
+    ec2: EvohomeClientV2,
+    mock: AioResponses,
+    *,
+    status: HTTPStatus,
+    err_status: HTTPStatus | None,
+    reason: ApiCallErrorReason,
+    body: str | bytes,
+) -> None:
+    """A response that is application/json, but malformed, is an ApiCallFailedError.
+
+    E.g. a body that is not JSON, or not UTF-8. Its reason is RESPONSE_NOT_JSON (it has
+    no status, as the request did not fail), unless the request failed (e.g. a 500),
+    which is then its reason (as for any other body).
+    """
+
+    mock.get(URL_USR_ACCOUNT, status=status, body=body)
+
+    with pytest.raises(ApiCallFailedError) as err:
+        await ec2.auth.get("userAccount", schema=SCH_USR_ACCOUNT)
+
+    assert type(err.value) is ApiCallFailedError
+    assert err.value.status == err_status
+    assert err.value.reason is reason
+    assert err.value.details == {}  # there is no code, as there is no JSON
+    assert "{not json" in err.value.message  # the body, as is

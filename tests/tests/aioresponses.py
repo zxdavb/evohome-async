@@ -33,21 +33,24 @@ class _MockResponse:
         payload: Any,
         headers: dict[str, str] | None = None,
         *,
-        body: str | None = None,
+        body: str | bytes | None = None,
         content_type: str = "application/json",
     ) -> None:
         self.method = method
         self.url = URL(url)
         self.status = status
         self._payload = payload
-        self._body = body  # if not None, the raw body (e.g. HTML), and not the payload
+        # if not None, the raw body (e.g. HTML, or malformed JSON), and not the payload
+        self._body = body.encode() if isinstance(body, str) else body
         self.content_type = content_type
         self.headers: CIMultiDictProxy[str] = CIMultiDictProxy(
             CIMultiDict(headers or {})
         )
 
     async def read(self) -> bytes:
-        return (await self.text()).encode()
+        if self._body is not None:
+            return self._body
+        return json.dumps(self._payload).encode()
 
     async def json(self, *, content_type: str | None = "application/json") -> Any:
         if content_type is not None and self.content_type != content_type:
@@ -62,14 +65,12 @@ class _MockResponse:
                 status=self.status,
                 message=f"Attempt to decode JSON with mimetype: {self.content_type}",
             )
-        if self._body is not None:
-            return json.loads(self._body)
+        if self._body is not None:  # may raise, as would aiohttp (e.g. "{not json")
+            return json.loads(self._body.decode())
         return self._payload
 
-    async def text(self) -> str:
-        if self._body is not None:
-            return self._body
-        return json.dumps(self._payload)
+    async def text(self, errors: str = "strict") -> str:
+        return (await self.read()).decode(errors=errors)
 
     def release(self) -> None:
         pass
@@ -145,7 +146,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | None = None,
+        body: str | bytes | None = None,
         content_type: str = "application/json",
     ) -> None:
         key = self._key(method, url)
@@ -168,7 +169,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | None = None,
+        body: str | bytes | None = None,
         content_type: str = "application/json",
     ) -> None:
         self._register(
@@ -188,7 +189,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | None = None,
+        body: str | bytes | None = None,
         content_type: str = "application/json",
     ) -> None:
         self._register(
@@ -208,7 +209,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | None = None,
+        body: str | bytes | None = None,
         content_type: str = "application/json",
     ) -> None:
         self._register(

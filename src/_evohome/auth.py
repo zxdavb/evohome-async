@@ -58,15 +58,22 @@ if TYPE_CHECKING:
 
 
 async def _payload(rsp: aiohttp.ClientResponse | None) -> str:
+    """Return the body of a response, as a string (for the message of an error).
+
+    It must not raise: it is called by the handlers of the errors of a request, so a
+    body that is not valid JSON (despite its content type) is returned as is.
+    """
+
     if rsp is None:
         return "<no response>"
 
     try:
         if rsp.content_type == ContentType.JSON:
-            return json.dumps(await rsp.json())
-        if rsp.content_type == ContentType.TEXT_PLAIN:
-            return await rsp.text()
-        return await rsp.text()  # text/html?
+            try:
+                return json.dumps(await rsp.json())
+            except (JSONDecodeError, UnicodeDecodeError):  # e.g. "{not json"
+                pass  # so return it as is (below)
+        return await rsp.text(errors="replace")  # e.g. text/plain, text/html
 
     except aiohttp.ClientPayloadError:
         return "<no response>"
@@ -85,7 +92,7 @@ async def _details(rsp: aiohttp.ClientResponse | None) -> _ApiCallDetails:
 
     try:
         body = await rsp.json()
-    except (aiohttp.ClientError, JSONDecodeError):
+    except (aiohttp.ClientError, JSONDecodeError, UnicodeDecodeError):
         return {}
 
     if isinstance(body, list) and body and isinstance(body[0], dict):
@@ -116,7 +123,7 @@ async def _errors(rsp: aiohttp.ClientResponse | None) -> tuple[exc.VendorErrorT,
 
     try:
         body = await rsp.json()
-    except (aiohttp.ClientError, JSONDecodeError):
+    except (aiohttp.ClientError, JSONDecodeError, UnicodeDecodeError):
         return ()
 
     if not isinstance(body, list):
@@ -407,7 +414,7 @@ class AbstractAuth(ABC):
                 )
             response: _TccResponse = raw
 
-        except (aiohttp.ContentTypeError, JSONDecodeError) as err:
+        except (aiohttp.ContentTypeError, JSONDecodeError, UnicodeDecodeError) as err:
             raise exc.ApiCallFailedError(
                 f"{method} {url}: response is not valid JSON: {await _payload(rsp)}",
                 reason=ApiCallErrorReason.RESPONSE_NOT_JSON,
