@@ -2,7 +2,7 @@
 exclude: ^(.secrets|docs)/
 
 repos:
-  # ruff & mypy run as local hooks via `uv run` so they always resolve against
+  # ruff, mypy & ty run as local hooks via `uv run` so they always resolve against
   # the repo's .venv/lockfile without requiring shell activation.
   # This keeps one source of truth for versions in pyproject/uv.lock while
   # avoiding PATH-sensitive failures.
@@ -23,6 +23,13 @@ repos:
       - id: mypy
         name: mypy
         entry: uv run --no-sync mypy
+        language: system
+        types_or: [python, pyi]
+        pass_filenames: false
+        require_serial: true
+      - id: ty
+        name: ty
+        entry: uv run --no-sync ty check
         language: system
         types_or: [python, pyi]
         pass_filenames: false

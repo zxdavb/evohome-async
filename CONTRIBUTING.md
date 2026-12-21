@@ -24,6 +24,7 @@ Before opening a PR, **every one** of these commands must pass cleanly:
 ruff check .               # linting — zero warnings
 ruff format --check .      # formatting
 mypy --strict              # strict type checking
+ty check                   # type checking (as well as mypy)
 pytest                     # full test suite
 ```
 
@@ -55,10 +56,15 @@ Specifically:
 - The single existing mypy override is for vendored third-party code and is not
   a precedent for application code.
 
-mypy is the authoritative type checker. [ty](https://docs.astral.sh/ty/) also runs
-(`ty check`, and in CI), but is informational only: its CI job never fails. Fix a ty
-diagnostic when the fix is also right for mypy, but do **not** add `# ty: ignore`
-comments or `[tool.ty.rules]` overrides to quieten one.
+There are two type checkers, mypy and [ty](https://docs.astral.sh/ty/), and both must
+pass (`mypy` and `ty check`, as in CI). Fix the code so that both are satisfied; do
+**not** add `[tool.ty.rules]` overrides.
+
+In the rare case that a suppression can't be avoided, it must target only the checker
+that reports the problem: `# type: ignore[code]` for mypy, or `# ty: ignore[rule]` for
+ty (which does not honour `# type: ignore[code]`). Never put both on the same line:
+change the code instead. The one routine exception is a deliberate call of a
+deprecated API, in a test of that API, which is marked `# ty: ignore[deprecated]`.
 
 If you believe a rule is genuinely wrong for a specific case, raise it in the PR
 description for discussion — do not silently suppress it.
@@ -368,8 +374,8 @@ to the following — these are the most common mistakes:
 5. **Do not add `sys.exit()`** outside of `cli/client.py:main()`.
 6. **Do not create sprawling documentation files.** A clear docstring and a
    concise PR description are preferred.
-7. **Run the full check suite** (`ruff check .`, `mypy`, `pytest`) and verify
-   it passes with zero new warnings before declaring the work complete.
+7. **Run the full check suite** (`ruff check .`, `mypy`, `ty check`, `pytest`)
+   and verify it passes with zero new warnings before declaring the work complete.
 8. **Do not modify `pyproject.toml`** unless the change is to project metadata
    (description, URLs, classifiers). Lint/type/test config changes require
    explicit maintainer approval.

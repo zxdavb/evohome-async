@@ -576,7 +576,7 @@ async def test_ctl_set_system_mode_not_permanent(
         pytest.warns(DeprecationWarning, match=r"use \.set_mode\(\)"),
         pytest.raises(InvalidSetModeError, match="until or duration must be given"),
     ):
-        await tcs.set_system_mode(SystemMode.AUTO_WITH_ECO)
+        await tcs.set_system_mode(SystemMode.AUTO_WITH_ECO)  # ty: ignore[deprecated]
 
 
 async def test_ctl_set_mode_period_ended_earlier_today(
@@ -769,7 +769,7 @@ async def test_ctl_set_system_mode_permanent(
         ) as mock_put,
         pytest.warns(DeprecationWarning, match=r"use \.set_mode\(\)"),
     ):
-        await tcs.set_system_mode("away")
+        await tcs.set_system_mode("away")  # ty: ignore[deprecated]
 
     mock_put.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
 
@@ -790,7 +790,7 @@ async def test_ctl_set_system_mode_is_deprecated(
         ) as mock_put,
         pytest.warns(DeprecationWarning, match=r"use \.set_mode\(\)"),
     ):
-        await tcs.set_system_mode(SystemMode.AUTO_WITH_ECO, duration=td(hours=2))
+        await tcs.set_system_mode(SystemMode.AUTO_WITH_ECO, duration=td(hours=2))  # ty: ignore[deprecated]
 
     json = mock_put.call_args[1]["json"]
 

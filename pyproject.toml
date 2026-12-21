@@ -35,27 +35,27 @@ classifiers = [
 cli = [
   "aiofiles>=25.1.0",
   "asyncclick>=8.4.2.1",
-  "debugpy>=1.8.22",
+  "debugpy>=1.8.23",
   "keyring>=25.7.0",
 ]
 dev = [
   # linting
-  "prek>=0.5.11",
-  "ruff>=0.17.5",
+  "prek>=0.6.2",
+  "ruff>=0.17.8",
   # typing
-  "mypy>=2.4.1",
-  "ty>=1.0.0",  # informational only: mypy is authoritative (see CONTRIBUTING.md)
-  "types-aiofiles>=25.1.0.20261107",
-  "types-PyYAML>=6.0.12.20261113",
+  "mypy>=2.5.0",
+  "ty>=1.0.0",  # runs alongside mypy: both must pass (see CONTRIBUTING.md)
+  "types-aiofiles>=25.1.0.20261220",
+  "types-PyYAML>=6.0.12.20261220",
   # testing
-  "PyYAML>=6.0.3",
+  "PyYAML>=6.0.5",
   "pytest>=9.2.0",
   "pytest-asyncio>=1.5.0",
   "pytest-cov>=7.1.0",
   "pytest-freezer>=0.4.9",
   "pytest-sugar>=1.1.1",
-  "pytest-xdist>=3.8.0",
-  "syrupy>=7.0.2",
+  "pytest-xdist>=3.9.0",
+  "syrupy>=7.0.4",
   # build/deploy
   "hatch>=1.18.2",
 ]
@@ -114,8 +114,8 @@ warn_unreachable = true
 #
 ### ty ###############################################################################
 
-# ty is informational only (its CI job never fails): mypy is the authoritative type
-# checker. ty runs alongside it so the code is ready if/when HA moves to ty.
+# ty runs alongside mypy, and both must pass (see CONTRIBUTING.md): its config mirrors
+# mypy's, above. It also keeps the code ready if/when HA moves to ty.
 
 [tool.ty.environment]
 python-version = "3.14"  # as tool.mypy.python_version, above

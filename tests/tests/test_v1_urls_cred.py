@@ -21,7 +21,7 @@ from tests.const import (
 )
 
 from .aioresponses import aioresponses
-from .const import LOG_00, LOG_09, LOG_21, LOG_24, LOG_90, LOG_99
+from .const import LOG_00, LOG_21, LOG_24, LOG_90, LOG_99
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -220,6 +220,30 @@ async def test_bad3(  # rate limit exceeded (authentication)
     assert ec1._session_manager.is_session_valid() is False
 
 
+async def test_auth_response_invalid(
+    credentials: tuple[str, str],
+    ec1: EvohomeClient,
+) -> None:
+    """Test an auth response without a session ID is AUTH_RESPONSE_INVALID."""
+
+    assert ec1._session_manager.is_session_valid() is False
+
+    with aioresponses() as rsp:
+        rsp.post(
+            URL_CRED_V1,
+            status=HTTPStatus.OK,
+            payload={"userInfo": {}},  # no sessionId
+        )
+
+        with pytest.raises(exc.AuthenticationFailedError) as err:
+            await ec1.get_status()  # raises at its first API call
+
+        assert type(err.value) is exc.AuthenticationFailedError
+        assert err.value.reason is exc.ApiCallErrorReason.AUTH_RESPONSE_INVALID
+
+    assert ec1._session_manager.is_session_valid() is False
+
+
 async def test_good(  # good credentials
     credentials: tuple[str, str],
     ec1: EvohomeClient,
@@ -265,7 +289,7 @@ async def test_good(  # good credentials
 
         assert err.value.status is None  # Connection refused
 
-        assert caplog.record_tuples == [LOG_09]
+        assert caplog.record_tuples == []  # the hint is logged at DEBUG
 
         assert len(rsp.requests) == 2  # noqa: PLR2004
 
