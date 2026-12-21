@@ -220,6 +220,30 @@ async def test_bad3(  # rate limit exceeded (authentication)
     assert ec1._session_manager.is_session_valid() is False
 
 
+async def test_auth_response_invalid(
+    credentials: tuple[str, str],
+    ec1: EvohomeClient,
+) -> None:
+    """Test an auth response without a session ID is AUTH_RESPONSE_INVALID."""
+
+    assert ec1._session_manager.is_session_valid() is False
+
+    with aioresponses() as rsp:
+        rsp.post(
+            URL_CRED_V1,
+            status=HTTPStatus.OK,
+            payload={"userInfo": {}},  # no sessionId
+        )
+
+        with pytest.raises(exc.AuthenticationFailedError) as err:
+            await ec1.get_status()  # raises at its first API call
+
+        assert type(err.value) is exc.AuthenticationFailedError
+        assert err.value.reason is exc.ApiCallErrorReason.AUTH_RESPONSE_INVALID
+
+    assert ec1._session_manager.is_session_valid() is False
+
+
 async def test_good(  # good credentials
     credentials: tuple[str, str],
     ec1: EvohomeClient,
