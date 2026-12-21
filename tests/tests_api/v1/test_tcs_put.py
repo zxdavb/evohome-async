@@ -8,11 +8,11 @@ This once set the mode of the location's TCS (the older, non-async, client sent
 Found, whose body is HTML, from IIS), for a GET or a PUT: so there is no longer any way
 to set a TCS's mode via the v1 API (use the v2 API).
 
-So ControlSystem.set_mode() (and set_auto(), set_away(), etc.) always fail, with an
-ApiCallRejectedError (status 404). Its body is as before: a quickActionNextTime (if
-any) is the location's local time, without a Z.
+Its body was as before: a quickActionNextTime (if any) is the location's local time,
+without a Z.
 
-And ControlSystem.reset() always raises an InvalidSetModeError, without any request.
+So ControlSystem.set_mode() (and set_auto(), set_away(), etc., and reset()) are
+deprecated, and always raise an InvalidSetModeError, without any request.
 """
 
 from __future__ import annotations
@@ -47,33 +47,13 @@ URL_TCS_MODE: Final = f"{URL_BASE_V1}/evoTouchSystems?locationId={LOC_ID}"
 _UNTIL_IN_BST: Final = dt(2026, 7, 1, 21, tzinfo=UTC)  # i.e. 22:00 local
 
 
-@pytest.mark.parametrize(
-    ("call", "body"),
-    [
-        pytest.param(
-            lambda tcs: tcs.set_auto(),
-            {"quickAction": "Auto"},
-            id="set_auto",
-        ),
-        pytest.param(  # the quickActionNextTime is local time (BST), without a Z
-            lambda tcs: tcs.set_away(until=_UNTIL_IN_BST),
-            {"quickAction": "Away", "quickActionNextTime": "2026-07-01T22:00:00"},
-            id="set_away_until",
-        ),
-        pytest.param(
-            lambda tcs: tcs.set_mode(TccSystemMode.HEATING_OFF),
-            {"quickAction": "HeatingOff"},
-            id="set_mode",
-        ),
-    ],
-)
-async def test_set_mode(
+async def test_put(
     tcs: ControlSystem,
     mock: AioResponses,
-    call: Callable[[ControlSystem], Awaitable[object]],
-    body: dict[str, object],
 ) -> None:
-    """Every PUT of a mode is a 404 (HTML): its URL was removed by the vendor."""
+    """A PUT of a mode is a 404 (HTML): its URL was removed by the vendor."""
+
+    body = {"quickAction": "Away", "quickActionNextTime": "2026-07-01T22:00:00"}
 
     mock.put(
         URL_TCS_MODE,
@@ -83,7 +63,9 @@ async def test_set_mode(
     )
 
     with pytest.raises(ApiCallRejectedError) as err:
-        await call(tcs)
+        await tcs._auth.request(
+            HTTPMethod.PUT, f"evoTouchSystems?locationId={LOC_ID}", json=body
+        )
 
     mock.assert_called_once_with(URL_TCS_MODE, HTTPMethod.PUT, json=body)
 
@@ -92,19 +74,60 @@ async def test_set_mode(
     assert err.value.details == {}  # there is no code, as there is no JSON
 
 
-async def test_reset(
+@pytest.mark.parametrize(
+    ("call", "method", "mode"),
+    [
+        pytest.param(lambda tcs: tcs.reset(), "reset", "auto", id="reset"),
+        pytest.param(
+            lambda tcs: tcs.set_mode(TccSystemMode.HEATING_OFF),
+            "set_mode",
+            "heating_off",
+            id="set_mode",
+        ),
+        pytest.param(  # an until is no help
+            lambda tcs: tcs.set_mode(TccSystemMode.AWAY, until=_UNTIL_IN_BST),
+            "set_mode",
+            "away",
+            id="set_mode_until",
+        ),
+        pytest.param(lambda tcs: tcs.set_auto(), "set_auto", "auto", id="set_auto"),
+        pytest.param(lambda tcs: tcs.set_away(), "set_away", "away", id="set_away"),
+        pytest.param(
+            lambda tcs: tcs.set_custom(), "set_custom", "custom", id="set_custom"
+        ),
+        pytest.param(
+            lambda tcs: tcs.set_dayoff(), "set_dayoff", "day_off", id="set_dayoff"
+        ),
+        pytest.param(
+            lambda tcs: tcs.set_eco(), "set_eco", "auto_with_eco", id="set_eco"
+        ),
+        pytest.param(
+            lambda tcs: tcs.set_heatingoff(),
+            "set_heatingoff",
+            "heating_off",
+            id="set_heatingoff",
+        ),
+    ],
+)
+async def test_set_mode(
     tcs: ControlSystem,
     mock: AioResponses,
+    call: Callable[[ControlSystem], Awaitable[object]],
+    method: str,
+    mode: str,
 ) -> None:
-    """A reset raises an InvalidSetModeError (the TCS's mode cannot be set), unsent."""
+    """Each mode method is deprecated, and raises an InvalidSetModeError, unsent."""
 
-    with pytest.raises(InvalidSetModeError) as err:
-        await tcs.reset()
+    with (
+        pytest.warns(DeprecationWarning, match=rf"ControlSystem\.{method}\(\)"),
+        pytest.raises(InvalidSetModeError) as err,
+    ):
+        await call(tcs)
 
     assert not mock.requests  # nothing was sent to the vendor
 
     assert err.value.reason is RequestErrorReason.MODE_UNSUPPORTED
-    assert err.value.details == {"mode": "auto"}
+    assert err.value.details == {"mode": mode}
 
 
 async def test_get(
