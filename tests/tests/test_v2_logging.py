@@ -54,21 +54,17 @@ async def test_system_warnings(
     caplog: pytest.LogCaptureFixture,
     snapshot: SnapshotAssertion,
 ) -> None:
-    """Test the user account schema against the corresponding JSON."""
+    """Test the warnings logged when getting the config, then the status, of a system."""
 
     freezer.move_to("2025-01-01T00:00:00+00:00")
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(fixture_folder)):
         ec2 = EvohomeClientV2(credentials_manager)
 
-        with (
-            caplog.at_level(logging.WARNING),
-            pytest.warns(
-                DeprecationWarning,
-                match=r"use \.setup\(\), then Location\.get_status\(\)",
-            ),
-        ):
-            await ec2.update()
+        with caplog.at_level(logging.WARNING):
+            await ec2.setup()
+            for loc in ec2.locations:
+                await loc.get_status()
 
     assert caplog.record_tuples == snapshot
 
@@ -106,13 +102,13 @@ async def test_multi_location_warning_once_per_config_load(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update()  # config will be loaded: warn
+            await ec2.update()  # ty: ignore[deprecated]  # config will be loaded: warn
         assert warnings() == [warning]
 
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update()  # status update only: don't warn again
+            await ec2.update()  # ty: ignore[deprecated]  # status update only: don't warn again
         assert warnings() == []
 
         ec2._clear_config()  # i.e. the config will be reloaded
@@ -120,7 +116,7 @@ async def test_multi_location_warning_once_per_config_load(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update()  # config reloaded: warn again
+            await ec2.update()  # ty: ignore[deprecated]  # config reloaded: warn again
         assert warnings() == [warning]
 
         # test no warnings are given when status updates are skipped
@@ -129,5 +125,5 @@ async def test_multi_location_warning_once_per_config_load(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update(dont_update_status=True)  # no status updates: don't warn
+            await ec2.update(dont_update_status=True)  # ty: ignore[deprecated]  # no status updates: don't warn
         assert warnings() == []

@@ -174,16 +174,34 @@ async def test_status_missing_known_entity_raises_if_asked(
     ):
         zone._status = None
 
+        with pytest.raises(exc.StaleConfigError, match="zone_id="):
+            await loc.get_status(raise_on_stale_config=True)
+
+        _ = zone.status  # the others were updated before the raise (else would raise)
+
+    assert not caplog.records  # it is raised, and not logged
+
+
+async def test_status_missing_known_entity_raises_if_asked_via_update(
+    ec2: EvohomeClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The deprecated update() methods should pass raise_on_stale_config on."""
+
+    loc = get_loc(ec2)
+
+    stale_status = await loc._get_status(_update=False)
+    _drop_zone(stale_status)
+
+    with (
+        caplog.at_level(logging.WARNING),
+        patch("evohomeasync2.auth.Auth.get", AsyncMock(return_value=stale_status)),
+    ):
         with (
             pytest.warns(DeprecationWarning, match=r"use \.get_status\(\)"),
             pytest.raises(exc.StaleConfigError, match="zone_id="),
         ):
-            await loc.update(raise_on_stale_config=True)  # still passes it on
-
-        _ = zone.status  # the others were updated before the raise (else would raise)
-
-        with pytest.raises(exc.StaleConfigError, match="zone_id="):
-            await loc.get_status(raise_on_stale_config=True)
+            await loc.update(raise_on_stale_config=True)  # ty: ignore[deprecated]
 
         with (
             pytest.warns(
@@ -192,7 +210,7 @@ async def test_status_missing_known_entity_raises_if_asked(
             ),
             pytest.raises(exc.StaleConfigError, match="zone_id="),
         ):
-            await ec2.update(raise_on_stale_config=True)  # still passes it on
+            await ec2.update(raise_on_stale_config=True)  # ty: ignore[deprecated]
 
     assert not caplog.records  # it is raised, and not logged
 
