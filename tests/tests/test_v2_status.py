@@ -201,7 +201,7 @@ async def test_status_missing_known_entity_raises_if_asked_via_update(
             pytest.warns(DeprecationWarning, match=r"use \.get_status\(\)"),
             pytest.raises(exc.StaleConfigError, match="zone_id="),
         ):
-            await loc.update(raise_on_stale_config=True)
+            await loc.update(raise_on_stale_config=True)  # ty: ignore[deprecated]
 
         with (
             pytest.warns(
@@ -210,7 +210,7 @@ async def test_status_missing_known_entity_raises_if_asked_via_update(
             ),
             pytest.raises(exc.StaleConfigError, match="zone_id="),
         ):
-            await ec2.update(raise_on_stale_config=True)
+            await ec2.update(raise_on_stale_config=True)  # ty: ignore[deprecated]
 
     assert not caplog.records  # it is raised, and not logged
 

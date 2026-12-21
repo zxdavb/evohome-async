@@ -102,13 +102,13 @@ async def test_multi_location_warning_once_per_config_load(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update()  # config will be loaded: warn
+            await ec2.update()  # ty: ignore[deprecated]  # config will be loaded: warn
         assert warnings() == [warning]
 
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update()  # status update only: don't warn again
+            await ec2.update()  # ty: ignore[deprecated]  # status update only: don't warn again
         assert warnings() == []
 
         ec2._clear_config()  # i.e. the config will be reloaded
@@ -116,7 +116,7 @@ async def test_multi_location_warning_once_per_config_load(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update()  # config reloaded: warn again
+            await ec2.update()  # ty: ignore[deprecated]  # config reloaded: warn again
         assert warnings() == [warning]
 
         # test no warnings are given when status updates are skipped
@@ -125,5 +125,5 @@ async def test_multi_location_warning_once_per_config_load(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update(dont_update_status=True)  # no status updates: don't warn
+            await ec2.update(dont_update_status=True)  # ty: ignore[deprecated]  # no status updates: don't warn
         assert warnings() == []
