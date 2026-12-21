@@ -159,7 +159,7 @@ USR_INFO: Final[TccUserAccountInfoResponseT] = {
 
 # GET /locations?userId={USR_ID}&allData=True
 # provenance: tests/tests/fixtures_v1/default/user_locs.json (with its 9 zones cut to 2),
-# and the FULL_DATA of tests_rf/test_v1_urls_auth.py
+# and the FULL_DATA of the old tests_rf/test_v1_urls_auth.py
 # (for its contractor) (redacted)
 USR_LOCS: Final[list[TccLocationResponseT]] = [
     {

@@ -1,4 +1,4 @@
-"""Helpers for both the offline tests (tests/tests) and the real-API tests (tests_rf)."""
+"""Helpers for the offline tests (tests/tests)."""
 
 from __future__ import annotations
 

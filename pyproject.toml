@@ -110,11 +110,6 @@ files = ["src", "tests"]
 disallow_any_unimported = true
 warn_unreachable = true
 
-[[tool.mypy.overrides]]
-module = ["tests.tests_rf.faked_server.vendor"]
-
-disable_error_code = ["type-arg"]
-
 
 #
 ### ty ###############################################################################

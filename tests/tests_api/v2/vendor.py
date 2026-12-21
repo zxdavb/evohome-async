@@ -134,8 +134,9 @@ USR_ACCOUNT: Final[TccUsrAccountResponseT] = {
 
 
 # GET /location/installationInfo?userId={USR_ID}&includeTemperatureControlSystems=True
-# provenance: tests_rf/faked_server/const.py (MOCK_FULL_CONFIG, of the test system, with
-# its 9 zones cut to 2), and tests/tests/fixtures_v2/default (for its DHW) (redacted)
+# provenance: the old tests_rf/faked_server/const.py (MOCK_FULL_CONFIG, of the test
+# system, with its 9 zones cut to 2), and tests/tests/fixtures_v2/default (for its DHW)
+# (redacted)
 USR_LOCATIONS: Final[list[TccLocConfigResponseT]] = [
     {
         "locationInfo": {
@@ -303,8 +304,9 @@ USR_LOCATIONS: Final[list[TccLocConfigResponseT]] = [
 
 
 # GET /location/{LOC_ID}/status?includeTemperatureControlSystems=True
-# provenance: tests_rf/faked_server/const.py (MOCK_LOCN_STATUS, with its 9 zones cut to
-# 2), and tests/tests/fixtures_v2/default/status_2738909.json (for its DHW) (redacted)
+# provenance: the old tests_rf/faked_server/const.py (MOCK_LOCN_STATUS, with its 9
+# zones cut to 2), and tests/tests/fixtures_v2/default/status_2738909.json (for its DHW)
+# (redacted)
 LOC_STATUS: Final[TccLocStatusResponseT] = {
     "locationId": LOC_ID,
     "gateways": [
@@ -497,7 +499,7 @@ LOC_STATUS_SANS_TCSS: Final[dict[str, object]] = {
 
 
 # GET /temperatureZone/{ZON_ID}/schedule
-# provenance: tests_rf/faked_server/const.py (MOCK_SCHEDULE_ZONE)
+# provenance: the old tests_rf/faked_server/const.py (MOCK_SCHEDULE_ZONE)
 ZON_SCHEDULE: Final[TccZonDailySchedulesT] = {
     "dailySchedules": [
         {
@@ -566,8 +568,8 @@ ZON_SCHEDULE: Final[TccZonDailySchedulesT] = {
 
 
 # GET /domesticHotWater/{DHW_ID}/schedule
-# provenance: tests_rf/faked_server/const.py (MOCK_SCHEDULE_DHW, with 6 switchpoints a
-# day cut to 4)
+# provenance: the old tests_rf/faked_server/const.py (MOCK_SCHEDULE_DHW, with 6
+# switchpoints a day cut to 4)
 DHW_SCHEDULE: Final[TccDhwDailySchedulesT] = {
     "dailySchedules": [
         {
