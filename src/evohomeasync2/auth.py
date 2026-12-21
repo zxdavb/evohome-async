@@ -40,9 +40,6 @@ if TYPE_CHECKING:
     import aiohttp
     from aiohttp.typedefs import LooseHeaders, StrOrURL
 
-    from .schemas.account import TccOAuthTokenResponseT
-    from .typedefs import EvoAuthTokensResponseT
-
 
 _APPLICATION_ID: Final = base64.b64encode(
     b"4a231089-d2b6-41bd-a5eb-16a0a422b999:"
@@ -222,7 +219,7 @@ class AbstractTokenManager(CredentialsManagerBase, ABC):
 
         url = f"https://{self.hostname}/{URL_CRED}"
 
-        response: TccOAuthTokenResponseT = await self._post_access_token_request(
+        response = await self._post_access_token_request(
             url,
             headers=HEADERS_CRED | {hdrs.AUTHORIZATION: "Basic " + _APPLICATION_ID},
             data=credentials,  # NOTE: is form-encoded, so its keys are as-is
@@ -236,20 +233,25 @@ class AbstractTokenManager(CredentialsManagerBase, ABC):
         except vol.Invalid as err:
             self._logger.warning(f"POST {url}: payload may be invalid: {err}")
 
-        tokens: EvoAuthTokensResponseT = convert_keys_to_snake_case(response)
+        tokens = convert_keys_to_snake_case(response)
 
-        try:
-            self._access_token = tokens[OAUTH_ACCESS_TOKEN]
-            self._access_token_expires = dt.now(tz=UTC) + td(
-                seconds=tokens[OAUTH_EXPIRES_IN]
-            )
-            self._refresh_token = tokens[OAUTH_REFRESH_TOKEN]
+        access_token = tokens.get(OAUTH_ACCESS_TOKEN)
+        expires_in = tokens.get(OAUTH_EXPIRES_IN)
+        refresh_token = tokens.get(OAUTH_REFRESH_TOKEN)
 
-        except (KeyError, TypeError) as err:
+        if not (  # the warning above (if any) will have said what is invalid
+            isinstance(access_token, str)
+            and isinstance(expires_in, int)
+            and isinstance(refresh_token, str)
+        ):
             raise exc.AuthenticationFailedError(
-                f"Authenticator response is invalid: {response}: {err.__class__.__name__}: {err}",
+                f"Authenticator response is invalid: {response}",
                 reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
-            ) from err
+            )
+
+        self._access_token = access_token
+        self._access_token_expires = dt.now(tz=UTC) + td(seconds=expires_in)
+        self._refresh_token = refresh_token
 
         self._was_authenticated = True  # i.e. the credentials are valid
 
@@ -276,9 +278,9 @@ class AbstractTokenManager(CredentialsManagerBase, ABC):
         *,
         headers: LooseHeaders,
         data: Mapping[str, str],
-    ) -> TccOAuthTokenResponseT:
+    ) -> Mapping[str, object]:
         """Wrap the POST request to the vendor's TCC RESTful API."""
-        return await self._post_request(url, headers=headers, data=data)  # type: ignore[return-value]
+        return await self._post_request(url, headers=headers, data=data)
 
     @abstractmethod
     async def save_access_token(self) -> None:
