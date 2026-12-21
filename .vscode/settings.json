@@ -32,8 +32,8 @@
     "mypy-type-checker.preferDaemon": true, // default: false - dmypy, much faster
     "mypy-type-checker.reportingScope": "workspace", // default: "file" - match the CLI
 
-    // ty is informational only (mypy is authoritative): its diagnostics, but none of
-    // its language services, which would duplicate Pylance's (completions, hover...)
+    // ty (as well as mypy): its diagnostics, but none of its language services,
+    // which would duplicate Pylance's (completions, hover...)
     "ty.disableLanguageServices": true, // default: false
     "ty.importStrategy": "fromEnvironment", // default: "fromEnvironment" - explicit
 
