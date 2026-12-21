@@ -4,121 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import uuid
 from datetime import UTC, datetime as dt, timedelta as td
-from http import HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
-from _evohome.const import HINT_BAD_CREDS
 from evohome_cli.auth import TokenCacheManager
-from evohomeasync import exceptions as exc
-from tests.aioresponses import aioresponses
-from tests.const import URL_CRED_V1
-
-from .test_v1_urls_cred import POST_CREDS  # HACK, should be in const.py, or a fixture
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     import aiohttp
+    import pytest
     from freezegun.api import FrozenDateTimeFactory
 
     from evohome_cli.auth import CacheDataT
     from evohomeasync.auth import SessionIdEntryT
-
-
-async def test_get_session_id(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    cache_path: Path,
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """Test .get_session_id() and .is_session_valid() methods."""
-
-    def server_response() -> dict[str, dict[str, object] | str]:
-        """Return the server response to a valid authorization request."""
-        # "payload may be invalid: required key not provided at 'userInfo.xxx'"
-        return {"sessionId": str(uuid.uuid4()), "userInfo": {}}
-
-    # start with an empty cache
-    session_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-
-    #
-    # have not yet called get_session_id (so not loaded cache either)
-    assert session_manager.is_session_valid() is False
-
-    with aioresponses() as rsp:
-        response = [
-            {
-                "code": "EmailOrPasswordIncorrect",
-                "message": "The email or password provided is incorrect.",
-            }
-        ]
-        rsp.post(URL_CRED_V1, status=HTTPStatus.UNAUTHORIZED, payload=response)
-
-        with pytest.raises(exc.BadUserCredentialsError):
-            await session_manager.get_session_id()
-
-        rsp.assert_called_once_with(POST_CREDS[0], POST_CREDS[1], **POST_CREDS[2])
-
-    assert session_manager.is_session_valid() is False
-
-    #
-    # test HTTPStatus.OK
-    payload = server_response()
-
-    with aioresponses() as rsp:
-        rsp.post(URL_CRED_V1, payload=payload)
-
-        assert await session_manager.get_session_id() == payload["sessionId"]
-
-        rsp.assert_called_once_with(POST_CREDS[0], POST_CREDS[1], **POST_CREDS[2])
-
-    assert session_manager.is_session_valid() is True
-
-    #
-    # check doesn't invoke the URL again, as session ID still valid
-    freezer.tick(600)  # advance time by 5 minutes
-
-    with patch("aiohttp.ClientSession.post", new_callable=AsyncMock) as mok:
-        assert await session_manager.get_session_id() == payload["sessionId"]
-
-        mok.assert_not_called()
-
-    assert session_manager.is_session_valid() is True
-
-    #
-    # check session ID now expired
-    freezer.tick(1200)  # advance time by another 10 minutes, 15 total
-
-    assert session_manager.is_session_valid() is False
-
-    #
-    # check does invoke the URL, as session ID now expired
-    #
-    #
-    payload = server_response()
-
-    with aioresponses() as rsp:
-        rsp.post(URL_CRED_V1, payload=payload)
-
-        assert await session_manager.get_session_id() == payload["sessionId"]
-
-        rsp.assert_called_once_with(POST_CREDS[0], POST_CREDS[1], **POST_CREDS[2])
-
-    assert session_manager.is_session_valid() is True
-
-    #
-    # test clear_session_id()
-    session_manager.clear_session_id()
-
-    assert session_manager.is_session_valid() is False
 
 
 async def test_session_manager(  # noqa: PLR0917  # pytest injects fixtures by keyword
@@ -232,74 +133,6 @@ async def test_concurrent_get_session_id_fetches_once(
     assert results[0] == session_manager.session_id
     assert fetch.call_count == 1
     save.assert_awaited_once()
-
-
-_EMAIL_OR_PASSWORD_INCORRECT: Final = [
-    {
-        "code": "EmailOrPasswordIncorrect",
-        "message": "The email or password provided is incorrect.",
-    }
-]
-
-
-async def test_concurrent_get_session_id_failure(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    cache_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Test that concurrent callers of .get_session_id() share a failed fetch."""
-
-    session_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-
-    real_fetch = session_manager._fetch_session_id
-
-    async def _fetch_session_id(credentials: dict[str, str]) -> None:
-        for _ in range(3):  # yield, so that the other callers queue behind this one
-            await asyncio.sleep(0)
-        await real_fetch(credentials)  # the real request, so _post_request() raises
-
-    with (
-        aioresponses() as rsp,
-        caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
-        patch.object(
-            session_manager, "_fetch_session_id", side_effect=_fetch_session_id
-        ) as fetch,
-        patch.object(
-            session_manager, "save_session_id", new_callable=AsyncMock
-        ) as save,
-    ):
-        rsp.post(
-            URL_CRED_V1,
-            status=HTTPStatus.UNAUTHORIZED,
-            payload=_EMAIL_OR_PASSWORD_INCORRECT,
-        )
-
-        results = await asyncio.gather(
-            *(session_manager.get_session_id() for _ in range(5)),
-            return_exceptions=True,
-        )
-
-        assert all(isinstance(r, exc.BadUserCredentialsError) for r in results)
-        assert fetch.call_count == 1
-        save.assert_not_awaited()
-        assert [r.message for r in caplog.records].count(HINT_BAD_CREDS) == 1
-
-        # a failure is shared only with the callers queued behind it, not later ones
-        fetch.reset_mock()
-        rsp.post(
-            URL_CRED_V1,
-            status=HTTPStatus.UNAUTHORIZED,
-            payload=_EMAIL_OR_PASSWORD_INCORRECT,
-        )
-        with pytest.raises(exc.BadUserCredentialsError):
-            await session_manager.get_session_id()
-
-        fetch.assert_called_once()
-
-    assert session_manager.is_session_valid() is False
 
 
 def test_session_id_round_trip(

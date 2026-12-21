@@ -213,10 +213,33 @@ async def test_set_zone_auto_device_is_lost(
 
 
 # provenance: probed 2026-11-13 (of a lost zone, so each began with a DeviceIsLost,
-# which is omitted here)
+# which is omitted here), but parameters_are_missing: probed 2026-11-14
 @pytest.mark.parametrize(
     ("url", "json", "body"),
     [
+        pytest.param(  # several errors, each naming its field only in its message
+            f"devices/{ZON_ID}/thermostat/changeableValues/heatSetpoint",
+            {},
+            [
+                {
+                    "code": TccFailureCode.PARAMETER_IS_MISSING,
+                    "message": "'Value' is required.",
+                },
+                {
+                    "code": TccFailureCode.PARAMETER_IS_MISSING,
+                    "message": "'Status' is required.",
+                },
+                {
+                    "code": TccFailureCode.PARAMETER_IS_MISSING,
+                    "message": "'NextTime' is required.",
+                },
+                {
+                    "code": TccFailureCode.VALUE_OUT_OF_RANGE,
+                    "message": "Value of field Value is out of range.",
+                },
+            ],
+            id="parameters_are_missing",
+        ),
         pytest.param(
             f"devices/{ZON_ID}/thermostat/changeableValues/heatSetpoint",
             {"status": TccSetpointStatus.HOLD},
@@ -271,7 +294,10 @@ async def test_put_rejected(
 ) -> None:
     """A bad request is a 400, with every error of its body (the first is the code).
 
-    Via Auth.put(), as the client would not send such a request.
+    Its `errors` are all of the vendor's (in order), and its `details["code"]` is the
+    code of the first: v1's errors have no parameterName (unlike some of v2's), so each
+    names its field only in its message. Via Auth.put(), as the client would not send
+    such a request.
     """
 
     mock.put(f"{URL_BASE_V1}/{url}", status=HTTPStatus.BAD_REQUEST, payload=body)
@@ -281,4 +307,5 @@ async def test_put_rejected(
 
     assert err.value.status == HTTPStatus.BAD_REQUEST
     assert err.value.details == {"code": body[0]["code"]}
-    assert all(e["code"] in err.value.message for e in body)  # all are kept
+    assert err.value.errors == tuple(body)  # all are kept, in order
+    assert all(e["code"] in err.value.message for e in body)

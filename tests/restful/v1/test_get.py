@@ -32,6 +32,7 @@ from evohomeasync import (
     ApiCallErrorReason,
     ApiCallFailedError,
     ApiCallRejectedError,
+    ApiConnectionFailedError,
     EvohomeClient as EvohomeClientV1,
 )
 from evohomeasync.main import SCH_GET_ACCOUNT_INFO, SCH_GET_ACCOUNT_LOCS
@@ -119,13 +120,17 @@ async def test_get_status(
 
 async def test_get_not_the_users(
     ec1: EvohomeClientV1,
+    session_manager: SessionManager,
     mock: AioResponses,
 ) -> None:
     """An id that is not the user's is a 401 (Unauthorized).
 
     Its message differs from that of a bad session id ("Unauthorized"). The client
-    probes accountInfo, to tell it from a 401 of the session id.
+    probes accountInfo, to tell it from a 401 of the session id: as that is a 200, the
+    session id is kept (see test_reauth.py), and the 401 is raised.
     """
+
+    old_session_id = session_manager.session_id
 
     url = f"locations?userId={NOT_THE_USERS_ID}&allData=True"
     # provenance: probed 2026-11-13
@@ -141,8 +146,42 @@ async def test_get_not_the_users(
     with pytest.raises(ApiCallFailedError) as err:
         await ec1.auth.get(url, schema=SCH_GET_ACCOUNT_LOCS)
 
+    assert list(mock.requests) == [  # in this order (so no POST)
+        (HTTPMethod.GET, f"{URL_BASE_V1}/{url}"),
+        (HTTPMethod.GET, URL_ACCOUNT_INFO),
+    ]
+
     assert err.value.status == HTTPStatus.UNAUTHORIZED
     assert err.value.reason is ApiCallErrorReason.UNAUTHORIZED
+    assert err.value.details == {"code": TccFailureCode.UNAUTHORIZED}
+    assert session_manager.session_id == old_session_id  # not cleared
+
+
+async def test_get_timeout(
+    ec1: EvohomeClientV1,
+    mock: AioResponses,
+) -> None:
+    """A timeout of a GET is an ApiConnectionFailedError (not a TimeoutError).
+
+    A total timeout of an aiohttp request (e.g. ClientTimeout(total=...)) is a TimeoutError
+    that is not an aiohttp.ClientError: it is a failure to get a reply, like a
+    ClientConnectionError. It is not an AuthenticationFailedError (the session id was
+    valid).
+    """
+
+    timeout = TimeoutError()
+    mock.get(URL_ACCOUNT_INFO, exception=timeout)
+
+    with pytest.raises(ApiCallFailedError) as err:
+        await ec1.auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
+
+    mock.assert_called_once_with(URL_ACCOUNT_INFO, HTTPMethod.GET, json=None)
+
+    assert type(err.value) is ApiConnectionFailedError
+    assert err.value.reason is ApiCallErrorReason.CONNECTION_FAILED
+    assert err.value.status is None  # there was no response
+    assert err.value.__cause__ is timeout
+    assert str(err.value).endswith(": TimeoutError")  # str(TimeoutError()) is ''
 
 
 async def test_get_unknown_path(
