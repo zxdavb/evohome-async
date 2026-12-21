@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 async def client_session() -> AsyncGenerator[aiohttp.ClientSession]:
     """Yield an aiohttp.ClientSession (for the vendor's servers).
 
-    The offline suites (tests/tests, tests/tests_api) override this with their own.
+    The offline suites (tests/tests, tests/restful) override this with their own.
     """
 
     client_session = aiohttp.ClientSession(

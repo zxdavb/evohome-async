@@ -75,7 +75,7 @@ if TYPE_CHECKING:
     from _evohome.helpers import Validator
     from evohomeasync2 import EvohomeClient as EvohomeClientV2
     from evohomeasync2.schemas.account import TccFailureResponseT
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 @pytest.mark.parametrize(

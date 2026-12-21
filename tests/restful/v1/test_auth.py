@@ -65,7 +65,7 @@ if TYPE_CHECKING:
 
     from evohome_cli.auth import TokenCacheManager
     from evohomeasync.schemas import TccFailureResponseT
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 _NOW: Final = "2026-11-13T12:00:00+00:00"

@@ -16,9 +16,9 @@ import pytest
 from _evohome.const import HINT_BAD_CREDS
 from evohome_cli.auth import TokenCacheManager
 from evohomeasync import exceptions as exc
+from tests.aioresponses import aioresponses
 from tests.const import URL_CRED_V1
 
-from .aioresponses import aioresponses
 from .test_v1_urls_cred import POST_CREDS  # HACK, should be in const.py, or a fixture
 
 if TYPE_CHECKING:

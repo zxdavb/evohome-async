@@ -64,7 +64,7 @@ if TYPE_CHECKING:
         TccFailureResponseT,
         TccTaskResponseT,
     )
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 TASK_ID: Final = 1234567890

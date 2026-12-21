@@ -58,7 +58,7 @@ from .vendor import (
 if TYPE_CHECKING:
     from evohomeasync2 import HotWater, Zone
     from evohomeasync2.schemas.account import TccFailureResponseT, TccTaskResponseT
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 TASK: Final[TccTaskResponseT] = {"id": "1668279943"}

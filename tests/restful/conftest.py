@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 import aiohttp
 import pytest
 
-from tests.tests.aioresponses import AioResponses
+from tests.aioresponses import AioResponses
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
