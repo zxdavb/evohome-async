@@ -73,7 +73,7 @@ if TYPE_CHECKING:
         TccFailureResponseT,
         TccOAuthErrorResponseT,
     )
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 _NOW: Final = "2026-11-13T12:00:00+00:00"

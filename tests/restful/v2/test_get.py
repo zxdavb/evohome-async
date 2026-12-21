@@ -73,7 +73,7 @@ if TYPE_CHECKING:
     from evohome_cli.auth import TokenCacheManager
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
     from evohomeasync2.schemas.account import TccFailureResponseT
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 _RETRY_AFTER: Final = 60  # seconds

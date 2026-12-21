@@ -58,7 +58,7 @@ if TYPE_CHECKING:
 
     from evohomeasync import ControlSystem, Zone
     from evohomeasync.schemas import TccFailureResponseT, TccTaskResponseT
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 TASK: Final[TccTaskResponseT] = {"id": _TaskIdT(1234567890)}

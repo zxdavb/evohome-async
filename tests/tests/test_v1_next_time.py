@@ -1,7 +1,7 @@
 """Test that the v1 client sends a NextTime as the location's local time.
 
 The v1 API treats a NextTime (and a QuickActionNextTime) as the location's local time,
-and ignores any Z (see: tests_api/v1/test_zone_put.py). So, the client must send it as such,
+and ignores any Z (see: restful/v1/test_zone_put.py). So, the client must send it as such,
 in the location's TZ (which is DST-aware, as its IANA TZ is used).
 
 The default/ fixture's location is in "GMT Standard Time" (i.e. Europe/London), which is

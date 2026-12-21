@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 
     from evohomeasync2 import ControlSystem
     from evohomeasync2.schemas.account import TccFailureResponseT, TccTaskResponseT
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 _NOW: Final = "2026-11-01T12:00:00+00:00"  # a time in GMT (the location's TZ)

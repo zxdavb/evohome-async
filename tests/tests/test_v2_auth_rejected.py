@@ -19,9 +19,8 @@ import pytest
 
 from evohomeasync2 import exceptions as exc
 from evohomeasync2.auth import Auth
+from tests.aioresponses import aioresponses
 from tests.const import URL_BASE_V2, URL_CRED_V2
-
-from .aioresponses import aioresponses
 
 if TYPE_CHECKING:
     from pathlib import Path

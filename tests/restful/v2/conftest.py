@@ -14,7 +14,7 @@ from .vendor import LOC_ID, LOC_STATUS, USR_ACCOUNT, USR_ID, USR_LOCATIONS
 if TYPE_CHECKING:
     from evohome_cli.auth import TokenCacheManager
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 @pytest.fixture

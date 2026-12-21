@@ -12,6 +12,7 @@ import pytest
 from _evohome.exceptions import DEFAULT_RETRY_AFTER
 from evohomeasync import EvohomeClient, exceptions as exc
 from evohomeasync.auth import _APPLICATION_ID
+from tests.aioresponses import aioresponses
 from tests.const import (
     HEADERS_BASE,
     HEADERS_CRED_V1,
@@ -20,7 +21,6 @@ from tests.const import (
     URL_CRED_V1,
 )
 
-from .aioresponses import aioresponses
 from .const import LOG_00, LOG_21, LOG_24, LOG_90, LOG_99
 
 if TYPE_CHECKING:

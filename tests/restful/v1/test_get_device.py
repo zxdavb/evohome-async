@@ -52,7 +52,7 @@ from .vendor import (
 
 if TYPE_CHECKING:
     from evohomeasync import EvohomeClient as EvohomeClientV1
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 @pytest.mark.parametrize(

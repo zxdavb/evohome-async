@@ -27,7 +27,7 @@ from .vendor import HTML_NOT_FOUND, LOC_ID
 
 if TYPE_CHECKING:
     from evohomeasync import ControlSystem
-    from tests.tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses
 
 
 URL_TCS_MODE: Final = f"{URL_BASE_V1}/evoTouchSystems?locationId={LOC_ID}"

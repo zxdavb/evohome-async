@@ -23,9 +23,9 @@ from evohomeasync2.auth import (
     SZ_REFRESH_TOKEN,
 )
 from evohomeasync2.schemas.const import OAUTH_GRANT_TYPE, OAUTH_REFRESH_TOKEN
+from tests.aioresponses import aioresponses
 from tests.const import HEADERS_CRED_V2, URL_CRED_V2
 
-from .aioresponses import aioresponses
 from .test_v2_urls_cred import POST_CREDS  # HACK, should be in const.py, or a fixture
 
 if TYPE_CHECKING:

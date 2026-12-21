@@ -1,4 +1,4 @@
-"""Replay the recorded v2 requests against the vendor's servers (see tests/tests_api/v2).
+"""Replay the recorded v2 requests against the vendor's servers (see tests/restful/v2).
 
 Each request is as recorded (with the ids of the user under test), and its answer is
 checked against the recording in status, content type and shape (not values). Every
