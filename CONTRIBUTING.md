@@ -285,16 +285,21 @@ async def test_dhw_set_off(
 ## Project structure
 
 ```text
-cli/
-  evohome_cli/        # CLI tool (excluded from coverage)
 src/
   _evohome/           # Shared internals (auth, comm tasks, exceptions, helpers, timezone)
+  evohome_cli/        # CLI tool (excluded from coverage)
   evohomeasync/       # Legacy v1 API client (backward compat)
   evohomeasync2/      # Primary v2 API client — most work happens here
 tests/
-  tests/              # Main test suite
-  tests_rf/           # Request/response fixture tests
+  tests/              # Main test suite: the client, mostly mocked above the wire
+  tests_api/          # The vendor's APIs: each URL, request & response, mocked on the wire
+    v1/, v2/          # ...each with vendor.py: its endpoints, conventions & recordings
+  tests_live/         # Replays the tests_api requests against the vendor's servers
 ```
+
+`tests_live` is skipped unless `_DBG_USE_REAL_AIOHTTP` (in `tests/const.py`) is set and
+the credentials are in `TEST_USERNAME` / `TEST_PASSWORD`; its PUTs change the system
+under test (see `tests/tests_live/conftest.py`).
 
 The **library** (`_evohome`, `evohomeasync`, `evohomeasync2`) is the published
 deliverable. The CLI is a developer convenience and is explicitly excluded from
