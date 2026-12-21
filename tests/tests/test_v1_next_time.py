@@ -1,7 +1,7 @@
 """Test that the v1 client sends a NextTime as the location's local time.
 
 The v1 API treats a NextTime (and a QuickActionNextTime) as the location's local time,
-and ignores any Z (see: tests_rf/test_vx_until.py). So, the client must send it as such,
+and ignores any Z (see: tests_api/v1/test_zone_put.py). So, the client must send it as such,
 in the location's TZ (which is DST-aware, as its IANA TZ is used).
 
 The default/ fixture's location is in "GMT Standard Time" (i.e. Europe/London), which is
@@ -14,15 +14,14 @@ import copy
 import logging
 from datetime import UTC, datetime as dt, timedelta as td
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from _evohome.exceptions import BadApiRequestError
+from _evohome.exceptions import BadApiRequestError, RequestErrorReason
 from evohomeasync.entities import create_location
-from evohomeasync.schemas import TccSystemMode
 from tests.common import get_loc, get_tcs
 
 from .conftest import FIXTURES_V1 as FIXTURES
@@ -45,12 +44,12 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     metafunc.parametrize("fixture_folder", folders, ids=(p.name for p in folders))
 
 
-def _put_json(mock: AsyncMockT) -> dict[str, Any]:
+def _put_json(mock: AsyncMockT) -> dict[str, object]:
     """Return the JSON of the (only) PUT, as sent to the vendor."""
 
     mock.assert_awaited_once()
     assert mock.await_args is not None  # mypy
-    json: dict[str, Any] = mock.await_args.kwargs["json"]
+    json: dict[str, object] = mock.await_args.kwargs["json"]
     return json
 
 
@@ -134,26 +133,6 @@ async def test_dhw_next_time(
     assert _put_json(mock_put)["nextTime"] == "2026-07-01T13:00:00"  # BST
 
 
-async def test_tcs_quick_action_next_time(
-    ec1: EvohomeClientV1,
-    mock_put: AsyncMockT,
-) -> None:
-    """Test ControlSystem.set_mode() sends its QuickActionNextTime as the local time.
-
-    NOTE: the vendor has removed this URL (it is now a 404, see test_v1_urls.py), so
-    this tests only the payload, as it can't be confirmed against the vendor's server.
-    """
-
-    tcs = get_tcs(ec1)
-
-    await tcs.set_mode(TccSystemMode.AWAY, until=dt(2026, 7, 1, 12, 0, tzinfo=UTC))
-
-    assert _put_json(mock_put) == {
-        "quickAction": "Away",
-        "quickActionNextTime": "2026-07-01T13:00:00",  # BST, without a Z
-    }
-
-
 async def test_naive_next_time(
     ec1: EvohomeClientV1,
     mock_put: AsyncMockT,
@@ -164,8 +143,10 @@ async def test_naive_next_time(
 
     naive = dt(2026, 7, 1, 12, 0, tzinfo=UTC).replace(tzinfo=None)
 
-    with pytest.raises(BadApiRequestError):
+    with pytest.raises(BadApiRequestError) as exc_info:
         await zone.set_temperature(19.5, until=naive)
+
+    assert exc_info.value.reason is RequestErrorReason.TIMEZONE_REQUIRED
 
     mock_put.assert_not_awaited()
 

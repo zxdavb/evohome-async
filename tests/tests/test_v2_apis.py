@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import UTC, datetime as dt, timedelta as td
 from http import HTTPMethod
 from pathlib import Path
@@ -12,7 +13,12 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 from freezegun.api import FakeDatetime
 
-from evohomeasync2 import BadApiRequestError, InvalidModeRequestError
+from evohomeasync2 import (
+    BadApiRequestError,
+    InvalidSetModeError,
+    InvalidSetScheduleError,
+    RequestErrorReason,
+)
 from evohomeasync2.const import DhwState, SystemMode, TimingMode, ZoneMode
 
 from .conftest import FIXTURES_V2 as FIXTURES
@@ -20,11 +26,12 @@ from .const import PUT_RESPONSE_V2
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
+    from contextlib import AbstractContextManager
     from typing import Any, TypedDict
 
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohomeasync2 import CommTask, ControlSystem, HotWater, Zone
+    from evohomeasync2 import CommTask, ControlSystem, HotWater, Location, Zone
     from evohomeasync2.typedefs import EvoAllowedSystemModesT
 
     class _SetZoneTimeT(TypedDict, total=False):  # the set time of a set_mode()
@@ -411,6 +418,27 @@ async def test_set_mode_rejects_naive_until(
         await tcs.set_away(until=naive)
 
 
+@pytest.mark.parametrize(
+    "schedule",
+    [[{"date": dt(2026, 1, 1, tzinfo=UTC)}], "[not json", 42],
+    ids=["not_serializable", "not_json", "not_a_list_or_str"],
+)
+async def test_set_schedule_rejects_invalid(
+    zone: Zone,
+    schedule: Any,
+) -> None:
+    """An invalid schedule is rejected (with its reason) before any request is made."""
+
+    with (
+        patch("_evohome.auth.AbstractAuth.request", new_callable=AsyncMock) as mock,
+        pytest.raises(InvalidSetScheduleError) as exc_info,
+    ):
+        await zone.set_schedule(schedule)
+
+    mock.assert_not_awaited()
+    assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
+
+
 # Test ControlSystem.set_mode() (with a duration/period, rather than an until)...
 
 
@@ -528,7 +556,7 @@ async def test_ctl_set_mode_not_permanent(
             new_callable=PropertyMock,
             return_value=(_NOT_PERMANENT_MODE,),
         ),
-        pytest.raises(InvalidModeRequestError, match="until or duration must be given"),
+        pytest.raises(InvalidSetModeError, match="until or duration must be given"),
     ):
         await tcs.set_mode(SystemMode.AUTO_WITH_ECO)
 
@@ -546,7 +574,7 @@ async def test_ctl_set_system_mode_not_permanent(
             return_value=(_NOT_PERMANENT_MODE,),
         ),
         pytest.warns(DeprecationWarning, match=r"use \.set_mode\(\)"),
-        pytest.raises(InvalidModeRequestError, match="until or duration must be given"),
+        pytest.raises(InvalidSetModeError, match="until or duration must be given"),
     ):
         await tcs.set_system_mode(SystemMode.AUTO_WITH_ECO)
 
@@ -559,8 +587,35 @@ async def test_ctl_set_mode_period_ended_earlier_today(
 
     freezer.move_to("2025-07-10T15:00:00Z")  # the period ended at 11:00 UTC (12:00 BST)
 
-    with pytest.raises(InvalidModeRequestError, match=_IN_THE_FUTURE):
+    with pytest.raises(InvalidSetModeError, match=_IN_THE_FUTURE):
         await tcs.set_mode(SystemMode.AWAY, period=td(hours=12))
+
+
+# In Europe/London, the hour from 01:00 is repeated on 2026-10-25: first as BST
+# (+01:00), then as GMT (+00:00, i.e. fold=1). These tests patch location.now(), as
+# freezegun drops the fold (a frozen 01:15 UTC becomes 01:15 BST, i.e. 00:15 UTC).
+
+
+def _now_in_dst_fold(
+    location: Location, utc_now: dt, /
+) -> AbstractContextManager[object]:
+    """Patch location.now() to return utc_now in the location's TZ (keeping its fold)."""
+    return patch.object(
+        location, "now", return_value=utc_now.astimezone(location.tzinfo)
+    )
+
+
+async def test_ctl_set_mode_period_ended_in_dst_fold(tcs: ControlSystem) -> None:
+    """Test a period that has ended is rejected, in the hour repeated when DST ends.
+
+    At 01:15 GMT, a period of 90 mins ends at 01:30 BST (00:30 UTC), so has ended.
+    """
+
+    with (
+        _now_in_dst_fold(tcs.location, dt(2026, 10, 25, 1, 15, tzinfo=UTC)),
+        pytest.raises(InvalidSetModeError, match=_IN_THE_FUTURE),
+    ):
+        await tcs.set_mode(SystemMode.AWAY, period=td(minutes=90))
 
 
 @pytest.mark.parametrize(
@@ -591,8 +646,40 @@ async def test_ctl_set_mode_rejects(
 ) -> None:
     """Test set_mode() rejects an invalid request before any PUT is made."""
 
-    with pytest.raises(InvalidModeRequestError):
+    with pytest.raises(InvalidSetModeError):
         await tcs.set_mode(system_mode, **kwargs)
+
+
+_OUT_OF_RANGE = "is out of range"  # a datetime would overflow
+
+
+@pytest.mark.parametrize(
+    ("system_mode", "kwargs"),
+    [
+        pytest.param(SystemMode.AUTO_WITH_ECO, {"duration": td.max}, id="dur_max"),
+        pytest.param(SystemMode.AUTO_WITH_ECO, {"duration": td.min}, id="dur_min"),
+        pytest.param(SystemMode.AWAY, {"period": td.max}, id="period_max"),
+        pytest.param(SystemMode.AWAY, {"period": td.min}, id="period_min"),
+    ],
+)
+async def test_ctl_set_mode_rejects_out_of_range(
+    tcs: ControlSystem,
+    system_mode: SystemMode,
+    kwargs: dict[str, Any],  # some of these are rejected by the overloads
+) -> None:
+    """Test set_mode() rejects a huge duration/period, rather than overflow."""
+
+    with (
+        patch(
+            "_evohome.auth.AbstractAuth.request",
+            new_callable=AsyncMock,
+            return_value=PUT_RESPONSE_V2,
+        ) as mock_put,
+        pytest.raises(InvalidSetModeError, match=_OUT_OF_RANGE),
+    ):
+        await tcs.set_mode(system_mode, **kwargs)
+
+    mock_put.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
@@ -657,10 +744,12 @@ async def test_ctl_set_mode_warns_period_too_short(
         ) as mock_put,
         caplog.at_level(logging.WARNING),
     ):
-        await tcs.set_mode(SystemMode.AWAY, period=td(hours=12))
-        await tcs.set_mode(SystemMode.AWAY, period=td(hours=12))
+        for _ in range(calls := 2):
+            await tcs.set_mode(SystemMode.AWAY, period=td(hours=12))
 
-    assert mock_put.await_count == len(caplog.records)
+    # each call is sent, and warns (i.e. not only the first)
+    assert mock_put.await_count == calls
+    assert len(caplog.records) == calls
     assert all("should be at least one day" in r.getMessage() for r in caplog.records)
 
 
@@ -728,7 +817,7 @@ async def test_ctl_set_mode_rejects_until_and_timespan(
 ) -> None:
     """Test set_mode() rejects an until with a duration/period, before any PUT is made."""
 
-    with pytest.raises(InvalidModeRequestError, match="Only one of until"):
+    with pytest.raises(InvalidSetModeError, match="Only one of until"):
         await tcs.set_mode(SystemMode.AWAY, **kwargs)
 
 
@@ -838,6 +927,12 @@ DURATION_REJECTS = [
         _IN_THE_FUTURE,
         id="neg",
     ),
+    pytest.param(
+        ZoneMode.TEMPORARY_OVERRIDE, {"duration": td.max}, _OUT_OF_RANGE, id="max"
+    ),
+    pytest.param(
+        ZoneMode.TEMPORARY_OVERRIDE, {"duration": td.min}, _OUT_OF_RANGE, id="min"
+    ),
     pytest.param(  # not allowed here (if it were, a duration is rejected: see edges tests)
         ZoneMode.VACATION_HOLD, {"duration": td(days=7)}, "Unsupported mode", id="vac"
     ),
@@ -855,7 +950,7 @@ async def test_zon_set_mode_rejects_duration(
 
     temperature = None if mode is ZoneMode.FOLLOW_SCHEDULE else 20.0
 
-    with pytest.raises(InvalidModeRequestError, match=match):
+    with pytest.raises(InvalidSetModeError, match=match):
         await zone.set_mode(mode, temperature=temperature, **kwargs)
 
 
@@ -870,7 +965,7 @@ async def test_dhw_set_mode_rejects_duration(
 
     state = None if mode is ZoneMode.FOLLOW_SCHEDULE else DhwState.ON
 
-    with pytest.raises(InvalidModeRequestError, match=match):
+    with pytest.raises(InvalidSetModeError, match=match):
         await dhw.set_mode(mode, state=state, **kwargs)
 
 
@@ -935,7 +1030,7 @@ async def _rejects_until(set_mode: Awaitable[CommTask], /) -> None:
             new_callable=AsyncMock,
             return_value=PUT_RESPONSE_V2,
         ) as mock_put,
-        pytest.raises(InvalidModeRequestError, match=_UNTIL_IN_THE_FUTURE),
+        pytest.raises(InvalidSetModeError, match=_UNTIL_IN_THE_FUTURE),
     ):
         await set_mode
 
@@ -987,6 +1082,53 @@ async def test_zon_set_mode_until_in_the_future(zone: Zone) -> None:
 
 
 @pytest.mark.parametrize(
+    ("utc_now", "local_until", "puts"),
+    [  # each until is local time, as (hour, minute, fold): fold 0 is BST, 1 is GMT
+        pytest.param(  # now 01:15 GMT, until 01:45 BST (00:45 UTC): it has passed
+            dt(2026, 10, 25, 1, 15, tzinfo=UTC), (1, 45, 0), 0, id="passed"
+        ),
+        pytest.param(  # now 01:45 BST, until 01:15 GMT (01:15 UTC): it is ahead
+            dt(2026, 10, 25, 0, 45, tzinfo=UTC), (1, 15, 1), 1, id="ahead"
+        ),
+    ],
+)
+async def test_zon_set_mode_until_in_dst_fold(
+    zone: Zone,
+    utc_now: dt,
+    local_until: tuple[int, int, int],
+    puts: int,
+) -> None:
+    """Test an until is compared as an instant, in the hour repeated when DST ends.
+
+    The until has the location's own tzinfo, so would otherwise be compared to now by
+    wall clock: the one that has passed would be sent, and the one ahead rejected.
+    """
+
+    hour, minute, fold = local_until
+    until = dt(2026, 10, 25, hour, minute, fold=fold, tzinfo=zone.location.tzinfo)
+
+    with (
+        _now_in_dst_fold(zone.location, utc_now),
+        patch(
+            "_evohome.auth.AbstractAuth.request",
+            new_callable=AsyncMock,
+            return_value=PUT_RESPONSE_V2,
+        ) as mock_put,
+    ):
+        if not puts:
+            with pytest.raises(InvalidSetModeError, match=_UNTIL_IN_THE_FUTURE):
+                await zone.set_mode(
+                    ZoneMode.TEMPORARY_OVERRIDE, temperature=20.0, until=until
+                )
+        else:
+            await zone.set_mode(
+                ZoneMode.TEMPORARY_OVERRIDE, temperature=20.0, until=until
+            )
+
+    assert mock_put.await_count == puts
+
+
+@pytest.mark.parametrize(
     ("mode", "temperature", "match"),
     [
         pytest.param(
@@ -1011,7 +1153,7 @@ async def test_zon_set_mode_rejects_temperature(
 ) -> None:
     """Test a zone's set_mode() rejects an invalid temperature before any PUT."""
 
-    with pytest.raises(InvalidModeRequestError, match=match):
+    with pytest.raises(InvalidSetModeError, match=match):
         await zone.set_mode(mode, temperature=temperature)
 
 
@@ -1028,10 +1170,40 @@ async def test_zon_set_mode_rejects_temperature_with_duration(
 ) -> None:
     """Test a zone's set_mode() rejects an invalid temperature that has a duration."""
 
-    with pytest.raises(InvalidModeRequestError, match=match):
+    with pytest.raises(InvalidSetModeError, match=match):
         await zone.set_mode(
             ZoneMode.TEMPORARY_OVERRIDE, temperature=temperature, duration=td(hours=1)
         )
+
+
+@pytest.mark.parametrize(
+    "temperature",
+    [
+        pytest.param(math.nan, id="nan"),
+        pytest.param(math.inf, id="inf"),
+        pytest.param(-math.inf, id="-inf"),
+    ],
+)
+async def test_zon_set_mode_rejects_non_finite_temperature(
+    zone: Zone,
+    temperature: float,
+) -> None:
+    """Test a zone's set_mode() rejects a NaN/infinite temperature before any PUT.
+
+    It is not a valid JSON number, nor one that the controller can clamp.
+    """
+
+    with (
+        patch(
+            "_evohome.auth.AbstractAuth.request",
+            new_callable=AsyncMock,
+            return_value=PUT_RESPONSE_V2,
+        ) as mock_put,
+        pytest.raises(InvalidSetModeError, match="must be a finite number"),
+    ):
+        await zone.set_mode(ZoneMode.PERMANENT_OVERRIDE, temperature=temperature)
+
+    mock_put.assert_not_awaited()
 
 
 # the zone's min/max_heat_setpoint are 5.0/35.0
@@ -1041,7 +1213,6 @@ TEMPERATURE_WARNS = [
 ]
 
 
-@pytest.mark.freeze_time("2025-07-10T12:00:00Z")  # so the until is in the future
 @pytest.mark.parametrize(("temperature", "match"), TEMPERATURE_WARNS)
 @pytest.mark.parametrize(
     "kwargs",
@@ -1054,6 +1225,8 @@ TEMPERATURE_WARNS = [
 async def test_zon_set_mode_warns_temperature(
     zone: Zone,
     caplog: pytest.LogCaptureFixture,
+    freezer: FrozenDateTimeFactory,
+    *,
     kwargs: dict[str, Any],  # some of these are rejected by the overloads
     temperature: float,
     match: str,
@@ -1062,6 +1235,10 @@ async def test_zon_set_mode_warns_temperature(
 
     The vendor accepts (and stores) such a temperature, but the controller clamps it.
     """
+
+    # not @pytest.mark.freeze_time, which freezes the clock before the fixtures are
+    # set up: a session-scoped one (e.g. cache_data_valid) would then be of that time
+    freezer.move_to("2025-07-10T12:00:00Z")  # so the until is in the future
 
     mode = ZoneMode.PERMANENT_OVERRIDE if not kwargs else ZoneMode.TEMPORARY_OVERRIDE
 
@@ -1104,7 +1281,7 @@ async def test_dhw_set_mode_rejects_state(
 ) -> None:
     """Test a DHW's set_mode() rejects an invalid state before any PUT is made."""
 
-    with pytest.raises(InvalidModeRequestError, match=match):
+    with pytest.raises(InvalidSetModeError, match=match):
         await dhw.set_mode(mode, state=state)
 
 
@@ -1130,7 +1307,7 @@ async def test_dhw_set_mode_rejects_state_with_duration(
             new_callable=PropertyMock,
             return_value=(DhwState.OFF,),
         ),
-        pytest.raises(InvalidModeRequestError, match=match),
+        pytest.raises(InvalidSetModeError, match=match),
     ):
         await dhw.set_mode(
             ZoneMode.TEMPORARY_OVERRIDE, state=state, duration=td(hours=1)
@@ -1149,7 +1326,7 @@ async def test_dhw_set_mode_rejects_unsupported_state(
             new_callable=PropertyMock,
             return_value=(DhwState.OFF,),
         ),
-        pytest.raises(InvalidModeRequestError, match="Unsupported state: on"),
+        pytest.raises(InvalidSetModeError, match="Unsupported state: on"),
     ):
         await dhw.set_mode(ZoneMode.PERMANENT_OVERRIDE, state=DhwState.ON)
 
@@ -1202,7 +1379,7 @@ async def test_zon_set_mode_rejects_until_and_duration(
 
     kwargs: dict[str, Any] = {"until": dt.now(tz=UTC), "duration": td(hours=1)}
 
-    with pytest.raises(InvalidModeRequestError, match="Only one of until or duration"):
+    with pytest.raises(InvalidSetModeError, match="Only one of until or duration"):
         await zone.set_mode(ZoneMode.TEMPORARY_OVERRIDE, temperature=20.0, **kwargs)
 
 
@@ -1213,5 +1390,5 @@ async def test_dhw_set_mode_rejects_until_and_duration(
 
     kwargs: dict[str, Any] = {"until": dt.now(tz=UTC), "duration": td(hours=1)}
 
-    with pytest.raises(InvalidModeRequestError, match="Only one of until or duration"):
+    with pytest.raises(InvalidSetModeError, match="Only one of until or duration"):
         await dhw.set_mode(ZoneMode.TEMPORARY_OVERRIDE, state=DhwState.ON, **kwargs)

@@ -23,11 +23,11 @@ from typing import (
     get_args,
     get_origin,
     get_type_hints,
-    is_typeddict,
 )
 
 import probatio as vol
 import pytest
+from typing_extensions import is_typeddict  # also a typing_extensions TypedDict
 
 from _evohome.helpers import Case
 from evohomeasync import schemas as sch1, typedefs as evo1
@@ -266,6 +266,11 @@ V2_SCHEMAS: dict[str, tuple[Callable[[Case], object], object, object]] = {
         config.factory_tcs_config,
         config.TccTcsConfigResponseT,
         evo2.EvoTcsConfigResponseT,
+    ),
+    "system_mode": (
+        config.factory_system_mode,
+        config.TccAllowedSystemModeResponseT,
+        evo2.EvoAllowedSystemModesT,
     ),
     "zon_config": (
         config.factory_zon_config,

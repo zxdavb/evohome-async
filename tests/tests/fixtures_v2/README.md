@@ -22,7 +22,8 @@ Keys are camelCase/PascalCase as returned by the vendor API.
 `gatewayInfo` always includes `mac`, `crc`, and `isWiFi` (synthesised to `"000000000000"`,
 `"0000"`, `false` when not in original source data).
 
-`locationInfo` always includes `locationType: "Residential"` and `useDaylightSaveSwitching`.
+`locationInfo` always includes `locationType` (`"Residential"`, except in `enums_no_such/`) and
+`useDaylightSaveSwitching`.
 
 ## Subdirectories
 
@@ -57,13 +58,26 @@ Keys are camelCase/PascalCase as returned by the vendor API.
 | `hass_179414/` | 5508661 | AUSEastern | HA core issue [#179414](https://github.com/home-assistant/core/issues/179414) (`Saratoga`, fan mode `Circulate`, `fanMode` in schedules) |
 | `system_007/` | 4001001 | GMT | Synthesised schema coverage: 2 locations (maximal, minimal) |
 | `system_009/` | 2738909 | GMT | Captured from a real (dummy) account; 3 locations, one with no gateway |
-| `enums_no_such/` | 4001021 | GMT | Synthesised enum values that are not members: TCS/zone `modelType`, `zoneType`, `faultType`, `fanMode` |
+| `enums_no_such/` | 4001021 | GMT | Synthesised enum values that are not members: `locationType`, TCS/zone `modelType`, `zoneType`, `faultType`, `fanMode` |
 | `enums_unknown/` | 4001031 | GMT | Synthesised `Unknown` enum values: zone `modelType`, `zoneType` (ghost zones) |
 | `null_system_0/` | n/a | n/a | Synthesised null installation: 0 locations (formerly `system_008/`) |
 | `null_system_1/` | 4001005 | GMT | Synthesised null installation: 1 location, no gateways |
 | `null_system_2/` | 4001006 | GMT | Synthesised null installation: 1 location, 1 gateway, no TCS |
 
 Config-only dirs (no status file, xfail in tests): `hass_099625/`, `hass_102815/`
+
+## Synthesised fixtures
+
+A synthesised fixture should describe a system that could exist: the vendor's API is
+undocumented, so the fixtures are evidence of its shape, and an implausible one misleads.
+Where possible, copy a fragment from a fixture of a real system rather than invent one.
+
+For example, every TCS seen in the wild offers a system mode to follow its schedule
+(`Auto` or `Heat`) and one to be off (`HeatingOff` or `Off`). The schema does not check
+this, but `test_user_locations_system_modes()` in `test_v2_schemas.py` does.
+
+Data that is deliberately unlike the vendor's goes in a fixture named for it (e.g.
+`enums_no_such/`, `enums_unknown/`), so it is not mistaken for evidence.
 
 ## PII policy
 

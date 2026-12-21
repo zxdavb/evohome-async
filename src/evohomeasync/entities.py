@@ -25,6 +25,7 @@ from _evohome.time_zone import iana_tz_from_windows_tz
 
 from . import exceptions as exc
 from .auth import Auth
+from .comm_task import CommTask
 from .const import (
     SZ_ALLOWED_MODES,
     SZ_COUNTRY,
@@ -51,21 +52,20 @@ from .const import (
     SZ_THERMOSTAT_MODEL_TYPE,
     SZ_TIME_ZONE,
     SZ_WEATHER,
+    URL_DHW_MODE,
+    URL_ZON_MODE,
 )
+from .exceptions import ClientStateErrorReason, RequestErrorReason
 from .schemas import (
     S1_MODE,
     S1_NEXT_TIME,
-    S1_QUICK_ACTION,
-    S1_QUICK_ACTION_NEXT_TIME,
     S1_STATUS,
     S1_VALUE,
     TccDhwMode,
     TccSensorStatus,
     TccSetDhwModeT,
     TccSetpointStatus,
-    TccSetTcsModeT,
     TccSetZonModeT,
-    TccSystemMode,
     TccThermostatModelType,
 )
 
@@ -73,7 +73,8 @@ if TYPE_CHECKING:
     import logging
     from datetime import datetime as dt, tzinfo
 
-    # NOTE: the .temperature_status method intentionally emulate the v2 API...
+    # NOTE: a deliberate exception to keeping v1 & v2 apart: .temperature_status returns
+    # the very same structure as v2's (so a consumer can treat the two alike)
     from evohomeasync2.typedefs import EvoTemperatureStatusT
 
     from . import EvohomeClient
@@ -88,8 +89,13 @@ if TYPE_CHECKING:
         EvoWeatherDictT,
     )
 
+    # as typeshed's datetime.pyi: in a class with a .tzinfo property, the name tzinfo
+    # would be shadowed in annotations by that property, so use an alias of the class
+    type _TzInfo = tzinfo
+
 
 _TEMP_IS_NA: Final = 128
+
 
 # e.g. EMEA_ZONE, but any such prefixed type is a zone (c.f. TccThermostatModelType)
 _ZONE_MODEL_TYPE_PREFIX: Final = "EMEA_"
@@ -97,14 +103,6 @@ _ZONE_MODEL_TYPE_PREFIX: Final = "EMEA_"
 
 class _EntityBase(ABC):
     """Base class for all entities."""
-
-    _status: (
-        EvoDevInfoDictT
-        | EvoGwyInfoDictT
-        | EvoLocInfoDictT
-        | EvoTcsDictT
-        | EvoTcsInfoDictT
-    )
 
     def __init__(self, entity_id: int) -> None:
         self._id: Final = entity_id
@@ -125,6 +123,7 @@ class _EntityBase(ABC):
         return str(self._id)
 
     @property
+    @abstractmethod
     def status(
         self,
     ) -> (
@@ -134,8 +133,7 @@ class _EntityBase(ABC):
         | EvoTcsDictT
         | EvoTcsInfoDictT
     ):
-        """Return the latest config of the entity."""
-        return self._status
+        """Return the latest status of the entity."""
 
 
 class _DeviceBase(_EntityBase):
@@ -159,6 +157,32 @@ class _DeviceBase(_EntityBase):
     def _logger(self) -> logging.Logger:
         return self.location.client.logger
 
+    # Status (state) attrs & methods...
+
+    @property
+    def status(self) -> EvoDevInfoDictT:
+        """Return the latest status of the entity."""
+        return self._status
+
+    @property  # emulate the v2 API...
+    def temperature_status(self) -> EvoTemperatureStatusT:
+        """Return the temperature status of a thermostat (i.e. of a zone, or the DHW).
+
+        Its temperature is available only if it was measured, and is not 128 (the vendor's
+        value for none). Otherwise (e.g. NotAvailable, or SensorFault), there is none.
+        """
+
+        temp = self._status[SZ_THERMOSTAT][SZ_INDOOR_TEMPERATURE]
+        temp_status = self._status[SZ_THERMOSTAT][SZ_INDOOR_TEMPERATURE_STATUS]
+
+        if temp_status != TccSensorStatus.MEASURED or temp == _TEMP_IS_NA:
+            return {SZ_IS_AVAILABLE: False}
+        return {SZ_IS_AVAILABLE: True, SZ_TEMPERATURE: temp}
+
+    @property
+    def temperature(self) -> float | None:
+        return self.temperature_status.get(SZ_TEMPERATURE)  # None if not available
+
     def _update_status(self, status: EvoDevInfoDictT) -> None:
         """Update the device's status."""
         self._status = status
@@ -166,8 +190,6 @@ class _DeviceBase(_EntityBase):
 
 class HotWater(_DeviceBase):  # Hotwater version of a Device
     """Instance of a TCS's DHW zone."""
-
-    _status: EvoDevInfoDictT
 
     def __init__(self, tcs: ControlSystem, config: EvoDevInfoDictT, /) -> None:
         super().__init__(tcs, config)
@@ -191,32 +213,12 @@ class HotWater(_DeviceBase):  # Hotwater version of a Device
 
     # Status (state) attrs & methods...
 
-    @property  # emulate the v2 API...
-    def temperature_status(self) -> EvoTemperatureStatusT:
-        """Expose the temperature_status as per the v2 API."""
-
-        temp = self._status[SZ_THERMOSTAT][SZ_INDOOR_TEMPERATURE]
-        temp_status = self._status[SZ_THERMOSTAT][SZ_INDOOR_TEMPERATURE_STATUS]
-
-        is_available = temp_status == TccSensorStatus.MEASURED
-        if temp == _TEMP_IS_NA:
-            return {SZ_IS_AVAILABLE: is_available}
-        return {SZ_IS_AVAILABLE: is_available, SZ_TEMPERATURE: temp}
-
-    @property
-    def temperature(self) -> float | None:
-        if not (status := self.temperature_status)[SZ_IS_AVAILABLE]:
-            return None
-
-        assert SZ_TEMPERATURE in status  # mypy hint
-        return status[SZ_TEMPERATURE]
-
     async def _set_dhw(
         self,
         status: TccSetpointStatus,  # Scheduled | Hold
         mode: TccDhwMode | None = None,
         next_time: dt | None = None,  # sent as local time: "%Y-%m-%dT%H:%M:%S"
-    ) -> None:
+    ) -> CommTask:
         """Set DHW to Auto, or On/Off, either indefinitely, or until a set time."""
 
         dhw_mode: TccSetDhwModeT = {
@@ -230,41 +232,49 @@ class HotWater(_DeviceBase):  # Hotwater version of a Device
         if next_time:  # the vendor treats it as the location's local time
             dhw_mode |= {S1_NEXT_TIME: as_local_str(next_time, self.location.tzinfo)}
 
-        url = f"devices/{self.id}/thermostat/changeableValues"
-        _ = await self._auth.put(url, json=dhw_mode)
+        return await CommTask.from_put(
+            self._auth,
+            URL_DHW_MODE.format(device_id=self.id),
+            json=dhw_mode,
+        )
 
-    async def set_dhw_on(self, until: dt | None = None) -> None:
+    async def set_dhw_on(self, until: dt | None = None) -> CommTask:
         """Set DHW to On, either indefinitely, or until a specified time.
 
         When On, the DHW controller will work to keep its target temperature at/above
         its target temperature.  After the specified time, it will revert to its
         scheduled behaviour.
+
+        Return the PUT's comm task (await its `wait()` to wait for the change to take effect).
         """
 
-        await self._set_dhw(
+        return await self._set_dhw(
             status=TccSetpointStatus.HOLD, mode=TccDhwMode.DHW_ON, next_time=until
         )
 
-    async def set_dhw_off(self, until: dt | None = None) -> None:
+    async def set_dhw_off(self, until: dt | None = None) -> CommTask:
         """Set DHW to Off, either indefinitely, or until a specified time.
 
         When Off, the DHW controller will ignore its target temperature. After the
         specified time, it will revert to its scheduled behaviour.
+
+        Return the PUT's comm task (await its `wait()` to wait for the change to take effect).
         """
 
-        await self._set_dhw(
+        return await self._set_dhw(
             status=TccSetpointStatus.HOLD, mode=TccDhwMode.DHW_OFF, next_time=until
         )
 
-    async def set_dhw_auto(self) -> None:
-        """Allow DHW to switch between On and Off, according to its schedule."""
-        await self._set_dhw(status=TccSetpointStatus.SCHEDULED)
+    async def set_dhw_auto(self) -> CommTask:
+        """Allow DHW to switch between On and Off, according to its schedule.
+
+        Return the PUT's comm task (await its `wait()` to wait for the change to take effect).
+        """
+        return await self._set_dhw(status=TccSetpointStatus.SCHEDULED)
 
 
 class Zone(_DeviceBase):  # Zone version of a Device
     """Instance of a TCS's heating zone."""
-
-    _status: EvoDevInfoDictT
 
     def __init__(self, tcs: ControlSystem, config: EvoDevInfoDictT, /) -> None:
         super().__init__(tcs, config)
@@ -301,32 +311,12 @@ class Zone(_DeviceBase):  # Zone version of a Device
 
     # Status (state) attrs & methods...
 
-    @property  # emulate the v2 API...
-    def temperature_status(self) -> EvoTemperatureStatusT:
-        """Expose the temperature_status as per the v2 API."""
-
-        temp = self._status[SZ_THERMOSTAT][SZ_INDOOR_TEMPERATURE]
-        temp_status = self._status[SZ_THERMOSTAT][SZ_INDOOR_TEMPERATURE_STATUS]
-
-        is_available = temp_status == TccSensorStatus.MEASURED
-        if temp == _TEMP_IS_NA:
-            return {SZ_IS_AVAILABLE: is_available}
-        return {SZ_IS_AVAILABLE: is_available, SZ_TEMPERATURE: temp}
-
-    @property
-    def temperature(self) -> float | None:
-        if not (status := self.temperature_status)[SZ_IS_AVAILABLE]:
-            return None
-
-        assert SZ_TEMPERATURE in status  # mypy hint
-        return status[SZ_TEMPERATURE]
-
     async def _set_heat_setpoint(
         self,
         status: TccSetpointStatus,  # Scheduled | Temporary | Hold
         value: float | None = None,
         next_time: dt | None = None,  # sent as local time: "%Y-%m-%dT%H:%M:%S"
-    ) -> None:
+    ) -> CommTask:
         """Set zone setpoint, either indefinitely, or until a set time."""
 
         zon_mode: TccSetZonModeT = {S1_STATUS: status}
@@ -336,24 +326,32 @@ class Zone(_DeviceBase):  # Zone version of a Device
         if next_time is not None:  # the vendor treats it as the location's local time
             zon_mode[S1_NEXT_TIME] = as_local_str(next_time, self.location.tzinfo)
 
-        url = f"devices/{self.id}/thermostat/changeableValues/heatSetpoint"
-        _ = await self._auth.put(url, json=zon_mode)
+        return await CommTask.from_put(
+            self._auth,
+            URL_ZON_MODE.format(device_id=self.id),
+            json=zon_mode,
+        )
 
     async def set_temperature(
         self, temperature: float, until: dt | None = None
-    ) -> None:
-        """Override the setpoint of a zone, for a period of time, or indefinitely."""
+    ) -> CommTask:
+        """Override the setpoint of a zone, for a period of time, or indefinitely.
+
+        Return the PUT's comm task (await its `wait()` to wait for the change to take effect).
+        """
 
         if until:
-            await self._set_heat_setpoint(
+            return await self._set_heat_setpoint(
                 TccSetpointStatus.TEMPORARY, value=temperature, next_time=until
             )
-        else:
-            await self._set_heat_setpoint(TccSetpointStatus.HOLD, value=temperature)
+        return await self._set_heat_setpoint(TccSetpointStatus.HOLD, value=temperature)
 
-    async def set_zone_auto(self) -> None:
-        """Set a zone to follow its schedule."""
-        await self._set_heat_setpoint(status=TccSetpointStatus.SCHEDULED)
+    async def set_zone_auto(self) -> CommTask:
+        """Set a zone to follow its schedule.
+
+        Return the PUT's comm task (await its `wait()` to wait for the change to take effect).
+        """
+        return await self._set_heat_setpoint(status=TccSetpointStatus.SCHEDULED)
 
 
 class ControlSystem(_EntityBase):
@@ -429,7 +427,7 @@ class ControlSystem(_EntityBase):
         return status
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> _TzInfo:
         """Return a tzinfo-compliant object for this TCS (that of its location)."""
         return self.location.tzinfo
 
@@ -448,51 +446,9 @@ class ControlSystem(_EntityBase):
     def one_touch_buttons(self) -> tuple[str, ...]:
         return tuple(self.status.get(SZ_ONE_TOUCH_BUTTONS, ()))
 
-    async def _put_mode(self, tcs_mode: TccSetTcsModeT) -> None:
-        """Set the TCS mode."""
-
-        url = f"evoTouchSystems?locationId={self.id}"
-        _ = await self._auth.put(url, json=tcs_mode)
-
-    async def reset(self) -> None:
-        """Set the TCS to auto mode (and DHW/all zones to FollowSchedule mode)."""
-
-        raise NotImplementedError  # TODO: via set_mode() of TCS and its children
-
-    async def set_mode(
-        self, mode: TccSystemMode, /, *, until: dt | None = None
-    ) -> None:
-        """Set the TCS to a mode, either indefinitely, or for a set time."""
-
-        request: TccSetTcsModeT = {S1_QUICK_ACTION: mode}
-        if until:  # the vendor treats it as the location's local time
-            request[S1_QUICK_ACTION_NEXT_TIME] = as_local_str(until, self.tzinfo)
-
-        await self._put_mode(request)
-
-    async def set_auto(self) -> None:
-        """Set the TCS to normal mode."""
-        await self.set_mode(TccSystemMode.AUTO)
-
-    async def set_away(self, /, *, until: dt | None = None) -> None:
-        """Set the TCS to away mode."""
-        await self.set_mode(TccSystemMode.AWAY, until=until)
-
-    async def set_custom(self, /, *, until: dt | None = None) -> None:
-        """Set the TCS to custom mode."""
-        await self.set_mode(TccSystemMode.CUSTOM, until=until)
-
-    async def set_dayoff(self, /, *, until: dt | None = None) -> None:
-        """Set the TCS to dayoff mode."""
-        await self.set_mode(TccSystemMode.DAY_OFF, until=until)
-
-    async def set_eco(self, /, *, until: dt | None = None) -> None:
-        """Set the TCS to economy mode."""
-        await self.set_mode(TccSystemMode.AUTO_WITH_ECO, until=until)
-
-    async def set_heatingoff(self, /, *, until: dt | None = None) -> None:
-        """Set the system to heating off mode."""
-        await self.set_mode(TccSystemMode.HEATING_OFF, until=until)
+    # NOTE: there are no methods to set the TCS's mode (e.g. set_mode(), reset()): the
+    # vendor does not support the v1 API's only URL to do so, PUT evoTouchSystems (it is
+    # a 404), nor any other (see: tests/tests_api/v1/test_tcs_put.py)
 
     def _get_zone(self, zon_id: int | str) -> Zone:
         """Return the TCS's zone by its id, idx or name."""
@@ -509,7 +465,10 @@ class ControlSystem(_EntityBase):
             dev = self.zone_by_name.get(zon_id)
 
         if dev is None:
-            raise exc.BadApiRequestError(f"no zone {zon_id} in {self}")
+            raise exc.BadApiRequestError(
+                f"no zone {zon_id} in {self}",
+                reason=RequestErrorReason.ZONE_UNKNOWN,
+            )
 
         return dev
 
@@ -580,7 +539,7 @@ class Gateway(_EntityBase):
         return self._config[SZ_MAC_ID]
 
 
-def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> tzinfo:
+def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> _TzInfo:
     """Return a tzinfo with the location's current UTC offset (so it ignores DST)."""
     return timezone(td(minutes=time_zone_info[SZ_CURRENT_OFFSET_MINUTES]))
 
@@ -618,7 +577,7 @@ class Location(_EntityBase):
         config: EvoTcsInfoDictT,
         /,
         *,
-        tzinfo: tzinfo | None = None,
+        tzinfo: _TzInfo | None = None,
     ) -> None:
         super().__init__(config[SZ_LOCATION_ID])
 
@@ -664,7 +623,7 @@ class Location(_EntityBase):
         return self._status
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> _TzInfo:
         """Return a tzinfo-compliant object for this Location (as for the v2 API)."""
         return self._tzinfo
 
@@ -688,7 +647,10 @@ class Location(_EntityBase):
         """Return the high-precision temperatures of the location's TCS, or raise."""
 
         if (tcs := self.tcs) is None:
-            raise exc.ClientStateError(f"{self}: This location has no TCS")
+            raise exc.ClientStateError(
+                f"{self}: This location has no TCS",
+                reason=ClientStateErrorReason.LOCATION_NO_TCS,
+            )
 
         return await tcs.get_temperatures(dont_update_status=dont_update_status)
 

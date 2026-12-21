@@ -18716,32 +18716,32 @@
     ),
     tuple(
       tuple(
-        FakeDatetime(2024, 12, 31, 6, 30, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
-        18.0,
-      ),
-      tuple(
         FakeDatetime(2024, 12, 31, 21, 0, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
         20.0,
       ),
-    ),
-    tuple(
       tuple(
-        FakeDatetime(2024, 12, 31, 6, 30, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
+        FakeDatetime(2025, 1, 1, 6, 30, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
         18.0,
-      ),
-      tuple(
-        FakeDatetime(2024, 12, 31, 21, 0, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
-        19.5,
       ),
     ),
     tuple(
       tuple(
-        FakeDatetime(2024, 12, 31, 6, 30, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
+        FakeDatetime(2024, 12, 31, 21, 0, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
+        19.5,
+      ),
+      tuple(
+        FakeDatetime(2025, 1, 1, 6, 30, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
         18.0,
       ),
+    ),
+    tuple(
       tuple(
         FakeDatetime(2024, 12, 31, 21, 0, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
         19.5,
+      ),
+      tuple(
+        FakeDatetime(2025, 1, 1, 6, 30, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
+        18.0,
       ),
     ),
     tuple(
@@ -18756,12 +18756,12 @@
     ),
     tuple(
       tuple(
-        FakeDatetime(2024, 12, 31, 18, 0, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
-        20.0,
-      ),
-      tuple(
         FakeDatetime(2024, 12, 31, 21, 0, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
         19.0,
+      ),
+      tuple(
+        FakeDatetime(2025, 1, 1, 6, 30, tzinfo=zoneinfo.ZoneInfo(key='America/Buenos_Aires')),
+        18.0,
       ),
     ),
   ])
@@ -26986,8 +26986,7 @@
         lastname: '********'
         user_id: '4001020'
         username: no-reply@redacted.xxx
-      location_type: !!python/object/apply:evohomeasync2.const.LocationType
-      - residential
+      location_type: no_such_location_type
       name: My Home
       postcode: '********'
       street_address: '********'
@@ -46082,9 +46081,9 @@
           '
       next_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T21:00:00-03:00''
+          - ''2025-01-01T06:30:00-03:00''
   
-          - 20.0
+          - 18.0
   
           '
       schedule: "- day_of_week: !!python/object/apply:evohomeasync2.const.DayOfWeek\n\
@@ -46149,9 +46148,9 @@
           '
       this_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T06:30:00-03:00''
+          - ''2024-12-31T21:00:00-03:00''
   
-          - 18.0
+          - 20.0
   
           '
       type: '!!python/object/apply:evohomeasync2.const.ZoneType
@@ -46210,9 +46209,9 @@
           '
       next_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T21:00:00-03:00''
+          - ''2025-01-01T06:30:00-03:00''
   
-          - 19.5
+          - 18.0
   
           '
       schedule: "- day_of_week: !!python/object/apply:evohomeasync2.const.DayOfWeek\n\
@@ -46275,9 +46274,9 @@
           '
       this_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T06:30:00-03:00''
+          - ''2024-12-31T21:00:00-03:00''
   
-          - 18.0
+          - 19.5
   
           '
       type: '!!python/object/apply:evohomeasync2.const.ZoneType
@@ -46338,9 +46337,9 @@
           '
       next_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T21:00:00-03:00''
+          - ''2025-01-01T06:30:00-03:00''
   
-          - 19.5
+          - 18.0
   
           '
       schedule: "- day_of_week: !!python/object/apply:evohomeasync2.const.DayOfWeek\n\
@@ -46403,9 +46402,9 @@
           '
       this_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T06:30:00-03:00''
+          - ''2024-12-31T21:00:00-03:00''
   
-          - 18.0
+          - 19.5
   
           '
       type: '!!python/object/apply:evohomeasync2.const.ZoneType
@@ -46592,9 +46591,9 @@
           '
       next_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T21:00:00-03:00''
+          - ''2025-01-01T06:30:00-03:00''
   
-          - 19.0
+          - 18.0
   
           '
       schedule: "- day_of_week: !!python/object/apply:evohomeasync2.const.DayOfWeek\n\
@@ -46662,9 +46661,9 @@
           '
       this_switchpoint: '!!python/tuple
   
-          - ''2024-12-31T18:00:00-03:00''
+          - ''2024-12-31T21:00:00-03:00''
   
-          - 20.0
+          - 19.0
   
           '
       type: '!!python/object/apply:evohomeasync2.const.ZoneType
@@ -53650,6 +53649,12 @@
       !!python/tuple
       - !!python/object/apply:evohomeasync2.const.SystemMode
         - auto
+      - !!python/object/apply:evohomeasync2.const.SystemMode
+        - auto_with_eco
+      - !!python/object/apply:evohomeasync2.const.SystemMode
+        - away
+      - !!python/object/apply:evohomeasync2.const.SystemMode
+        - heating_off
   
     ''',
     'allowed_system_modes': '''
@@ -53658,6 +53663,26 @@
         can_be_temporary: false
         system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
         - auto
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 1.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - auto_with_eco
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - duration
+        timing_resolution: 01:00:00
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 99.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - away
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - period
+        timing_resolution: 1.00:00:00
+      - can_be_permanent: true
+        can_be_temporary: false
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - heating_off
   
     ''',
     'config': '''
@@ -53666,6 +53691,26 @@
         can_be_temporary: false
         system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
         - auto
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 1.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - auto_with_eco
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - duration
+        timing_resolution: 01:00:00
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 99.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - away
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - period
+        timing_resolution: 1.00:00:00
+      - can_be_permanent: true
+        can_be_temporary: false
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - heating_off
       model_type: !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
       system_id: '0003'
@@ -53918,6 +53963,12 @@
       !!python/tuple
       - !!python/object/apply:evohomeasync2.const.SystemMode
         - auto
+      - !!python/object/apply:evohomeasync2.const.SystemMode
+        - auto_with_eco
+      - !!python/object/apply:evohomeasync2.const.SystemMode
+        - away
+      - !!python/object/apply:evohomeasync2.const.SystemMode
+        - heating_off
   
     ''',
     'allowed_system_modes': '''
@@ -53926,6 +53977,26 @@
         can_be_temporary: false
         system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
         - auto
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 1.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - auto_with_eco
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - duration
+        timing_resolution: 01:00:00
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 99.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - away
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - period
+        timing_resolution: 1.00:00:00
+      - can_be_permanent: true
+        can_be_temporary: false
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - heating_off
   
     ''',
     'config': '''
@@ -53934,6 +54005,26 @@
         can_be_temporary: false
         system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
         - auto
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 1.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - auto_with_eco
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - duration
+        timing_resolution: 01:00:00
+      - can_be_permanent: true
+        can_be_temporary: true
+        max_duration: 99.00:00:00
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - away
+        timing_mode: !!python/object/apply:evohomeasync2.const.TimingMode
+        - period
+        timing_resolution: 1.00:00:00
+      - can_be_permanent: true
+        can_be_temporary: false
+        system_mode: !!python/object/apply:evohomeasync2.const.SystemMode
+        - heating_off
       model_type: !!python/object/apply:evohomeasync2.const.TcsModelType
       - evo_touch
       system_id: '0003'
