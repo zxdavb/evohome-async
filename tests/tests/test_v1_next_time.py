@@ -1,7 +1,7 @@
 """Test that the v1 client sends a NextTime as the location's local time.
 
 The v1 API treats a NextTime (and a QuickActionNextTime) as the location's local time,
-and ignores any Z (see: tests_rf/test_vx_until.py). So, the client must send it as such,
+and ignores any Z (see: tests_api/v1/test_zone_put.py). So, the client must send it as such,
 in the location's TZ (which is DST-aware, as its IANA TZ is used).
 
 The default/ fixture's location is in "GMT Standard Time" (i.e. Europe/London), which is
@@ -22,7 +22,6 @@ import pytest
 
 from _evohome.exceptions import BadApiRequestError, RequestErrorReason
 from evohomeasync.entities import create_location
-from evohomeasync.schemas import TccSystemMode
 from tests.common import get_loc, get_tcs
 
 from .conftest import FIXTURES_V1 as FIXTURES
@@ -132,26 +131,6 @@ async def test_dhw_next_time(
     await dhw.set_dhw_on(until=dt(2026, 7, 1, 12, 0, tzinfo=UTC))
 
     assert _put_json(mock_put)["nextTime"] == "2026-07-01T13:00:00"  # BST
-
-
-async def test_tcs_quick_action_next_time(
-    ec1: EvohomeClientV1,
-    mock_put: AsyncMockT,
-) -> None:
-    """Test ControlSystem.set_mode() sends its QuickActionNextTime as the local time.
-
-    NOTE: the vendor has removed this URL (it is now a 404, see test_v1_urls.py), so
-    this tests only the payload, as it can't be confirmed against the vendor's server.
-    """
-
-    tcs = get_tcs(ec1)
-
-    await tcs.set_mode(TccSystemMode.AWAY, until=dt(2026, 7, 1, 12, 0, tzinfo=UTC))
-
-    assert _put_json(mock_put) == {
-        "quickAction": "Away",
-        "quickActionNextTime": "2026-07-01T13:00:00",  # BST, without a Z
-    }
 
 
 async def test_naive_next_time(

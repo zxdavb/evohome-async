@@ -38,7 +38,9 @@ These are not part of the vendor's schema, but useful to the library:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NotRequired, TypedDict, final
+from typing import TYPE_CHECKING, NotRequired, final
+
+from typing_extensions import TypedDict  # for closed=True (PEP 728), until 3.15
 
 if TYPE_CHECKING:
     from datetime import datetime as dt
@@ -398,8 +400,10 @@ class EvoDhwScheduleResponseT(TypedDict):
     daily_schedules: list[EvoDhwScheduleDayOfWeekT]
 
 
-@final  # so that mypy can narrow a union of these by key (via in)
-class EvoScheduleDhwT(EvoDhwScheduleResponseT):  # for export/import to/from file
+# For export/import to/from file. @final so that mypy can, and closed (PEP 728) so
+# that ty can, narrow a union of these by key (via in)
+@final
+class EvoScheduleDhwT(EvoDhwScheduleResponseT, closed=True):
     """Schedule for a DHW, for export/import to/from file."""
 
     dhw_id: str
@@ -415,8 +419,10 @@ class EvoDayOfWeekDhwT(EvoDhwScheduleDayOfWeekT):
     """A shim for compatibility with HA, that is to be deprecated."""
 
 
-@final  # so that mypy can narrow a union of these by key (via in)
-class EvoDhwScheduleSwitchpointT(TypedDict):
+# @final so that mypy can, and closed (PEP 728) so that ty can, narrow a union of
+# these by key (via in)
+@final
+class EvoDhwScheduleSwitchpointT(TypedDict, closed=True):
     dhw_state: DhwState
     time_of_day: str
 
@@ -428,8 +434,10 @@ class EvoZonScheduleResponseT(TypedDict):
     daily_schedules: list[EvoZonScheduleDayOfWeekT]
 
 
-@final  # so that mypy can narrow a union of these by key (via in)
-class EvoScheduleZoneT(EvoZonScheduleResponseT):  # for export/import to/from file
+# For export/import to/from file. @final so that mypy can, and closed (PEP 728) so
+# that ty can, narrow a union of these by key (via in)
+@final
+class EvoScheduleZoneT(EvoZonScheduleResponseT, closed=True):
     """Schedule for a zone, for export/import to/from file."""
 
     zone_id: str
@@ -441,8 +449,10 @@ class EvoZonScheduleDayOfWeekT(TypedDict):
     switchpoints: list[EvoZonScheduleSwitchpointT]
 
 
-@final  # so that mypy can narrow a union of these by key (via in)
-class EvoZonScheduleSwitchpointT(TypedDict):
+# @final so that mypy can, and closed (PEP 728) so that ty can, narrow a union of
+# these by key (via in)
+@final
+class EvoZonScheduleSwitchpointT(TypedDict, closed=True):
     cool_setpoint: NotRequired[float]  # not ever seen in the wild; included defensively
     heat_setpoint: float
     fan_mode: NotRequired[FanMode | str]  # non-evohome; may be unknown, so allow str

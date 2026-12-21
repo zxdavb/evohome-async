@@ -299,7 +299,7 @@ def test_factory_system_mode_rejects(
     }
 
     schema = factory_system_mode()
-    assert schema(
+    schema(  # does not raise vol.Invalid
         system_mode | {"maxDuration": "1.00:00:00", "timingResolution": "01:00:00"}
     )
 

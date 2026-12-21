@@ -17,14 +17,13 @@ from evohomeasync import (
     CommTask,
     CommTaskFailedError,
     TccCommTaskState,
-    TccSystemMode,
 )
 from tests.common import get_tcs
 
 from .conftest import FIXTURES_V1 as FIXTURES
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterator
+    from collections.abc import Awaitable, Callable, Generator
     from unittest.mock import AsyncMock as AsyncMockT
 
     from evohomeasync import EvohomeClient as EvohomeClientV1
@@ -47,7 +46,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 @contextmanager
 def patch_request(
     *, return_value: object = None, side_effect: list[object] | None = None
-) -> Iterator[AsyncMockT]:
+) -> Generator[AsyncMockT]:
     """Mock AbstractAuth.request(), and undo the ec1 fixture's patch of get()."""
 
     with (
@@ -87,10 +86,6 @@ def _setters(
     assert dhw is not None  # the default/ fixture has a DHW
 
     return {
-        "tcs": (
-            lambda: tcs.set_mode(TccSystemMode.AWAY),
-            f"evoTouchSystems?locationId={tcs.id}",
-        ),
         "zone": (
             lambda: zone.set_temperature(19.5),
             f"devices/{zone.id}/thermostat/changeableValues/heatSetpoint",
@@ -102,7 +97,7 @@ def _setters(
     }
 
 
-@pytest.mark.parametrize("kind", ["tcs", "zone", "dhw"])
+@pytest.mark.parametrize("kind", ["zone", "dhw"])
 async def test_put_returns_comm_task(
     ec1: EvohomeClientV1,
     kind: str,

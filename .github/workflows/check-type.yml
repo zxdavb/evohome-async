@@ -1,7 +1,7 @@
 #
 #
 
-name: Check Typing (mypy)
+name: Check Typing (mypy, ty)
 
 
 on:
@@ -51,6 +51,34 @@ jobs:
         run: mypy
 
       - run: echo "🍏 This job's status is ${{ job.status }}."
+
+  # Informational only: ty never fails this job, and type-ok does not depend on it.
+  # mypy is the authoritative type checker (see CONTRIBUTING.md).
+  ty:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"  # must match tool.ty.environment.python-version
+          check-latest: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Install dependencies
+        run: uv pip install --system -e .[cli,dev]
+
+      - name: Log ty version
+        run: ty --version
+
+      - name: Check with ty (informational)
+        run: |
+          ty check --python "$(which python)" --exit-zero --output-format concise | tee ty.log
+          echo "ty: $(tail -n 1 ty.log)" >> "$GITHUB_STEP_SUMMARY"
 
   type-ok:  # stable sentinel job for branch protection rules (avoids listing matrix variants)
     needs: type
