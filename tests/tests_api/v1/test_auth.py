@@ -217,3 +217,47 @@ async def test_session_id_invalid(
     assert err.value.status == HTTPStatus.UNAUTHORIZED
     assert err.value.reason is ApiCallErrorReason.UNAUTHORIZED
     assert err.value.details == {"code": TccFailureCode.UNAUTHORIZED}
+
+
+@pytest.mark.parametrize("body", ["{not json", b"\xff{not json"], ids=["json", "utf8"])
+@pytest.mark.parametrize(
+    ("status", "err_status", "reason"),
+    [
+        (HTTPStatus.OK, None, ApiCallErrorReason.RESPONSE_NOT_JSON),
+        (
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            HTTPStatus.INTERNAL_SERVER_ERROR,
+            ApiCallErrorReason.SERVER_ERROR,
+        ),
+    ],
+    ids=["200", "500"],
+)
+async def test_auth_response_malformed(
+    credentials_manager: TokenCacheManager,
+    mock: AioResponses,
+    *,
+    status: HTTPStatus,
+    err_status: HTTPStatus | None,
+    reason: ApiCallErrorReason,
+    body: str | bytes,
+) -> None:
+    """A POST answered as application/json, but malformed, is an AuthenticationFailedError.
+
+    E.g. a body that is not JSON, or not UTF-8. Its reason is RESPONSE_NOT_JSON (it has
+    no status, as the request did not fail), unless the request failed (e.g. a 500),
+    which is then its reason (as for any other body).
+    """
+
+    credentials_manager.clear_session_id()
+
+    mock.post(URL_CRED_V1, status=status, body=body)
+
+    with pytest.raises(AuthenticationFailedError) as err:
+        await credentials_manager.fetch_session_id()
+
+    assert type(err.value) is AuthenticationFailedError
+    assert err.value.status == err_status
+    assert err.value.reason is reason
+    assert err.value.details == {}  # there is no code, as there is no JSON
+    assert "{not json" in err.value.message  # the body, as is
+    assert credentials_manager.session_id == ""
