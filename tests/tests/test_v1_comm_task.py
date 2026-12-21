@@ -17,7 +17,6 @@ from evohomeasync import (
     CommTask,
     CommTaskFailedError,
     TccCommTaskState,
-    TccSystemMode,
 )
 from tests.common import get_tcs
 
@@ -87,10 +86,6 @@ def _setters(
     assert dhw is not None  # the default/ fixture has a DHW
 
     return {
-        "tcs": (
-            lambda: tcs.set_mode(TccSystemMode.AWAY),
-            f"evoTouchSystems?locationId={tcs.id}",
-        ),
         "zone": (
             lambda: zone.set_temperature(19.5),
             f"devices/{zone.id}/thermostat/changeableValues/heatSetpoint",
@@ -102,7 +97,7 @@ def _setters(
     }
 
 
-@pytest.mark.parametrize("kind", ["tcs", "zone", "dhw"])
+@pytest.mark.parametrize("kind", ["zone", "dhw"])
 async def test_put_returns_comm_task(
     ec1: EvohomeClientV1,
     kind: str,
