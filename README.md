@@ -94,7 +94,7 @@ Other differences include (but are not limited to):
 - improved logging: better error messages when things do go wrong
 - additional logging: e.g. logs a warning for any active faults
 - is now fully typed, including TypedDicts and py.typed
-- uses best of class linting/typing via **ruff**/**mypy**
+- uses best of class linting/typing via **ruff**/**mypy**/**ty**
 - more extensive testing via **pytest**
 - (WIP) extended compatibility beyond pure evohome systems (e.g. VisionPro)
 
@@ -128,6 +128,7 @@ source .venv/bin/activate
 ruff check .
 ruff format --check .
 mypy
+ty check
 pytest --cov=src --cov-report=term-missing
 prek run --all-files  # all pre-commit hooks
 ```

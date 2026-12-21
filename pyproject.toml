@@ -44,7 +44,7 @@ dev = [
   "ruff>=0.17.8",
   # typing
   "mypy>=2.5.0",
-  "ty>=1.0.0",  # informational only: mypy is authoritative (see CONTRIBUTING.md)
+  "ty>=1.0.0",  # runs alongside mypy: both must pass (see CONTRIBUTING.md)
   "types-aiofiles>=25.1.0.20261220",
   "types-PyYAML>=6.0.12.20261220",
   # testing
@@ -114,8 +114,8 @@ warn_unreachable = true
 #
 ### ty ###############################################################################
 
-# ty is informational only (its CI job never fails): mypy is the authoritative type
-# checker. ty runs alongside it so the code is ready if/when HA moves to ty.
+# ty runs alongside mypy, and both must pass (see CONTRIBUTING.md): its config mirrors
+# mypy's, above. It also keeps the code ready if/when HA moves to ty.
 
 [tool.ty.environment]
 python-version = "3.14"  # as tool.mypy.python_version, above
