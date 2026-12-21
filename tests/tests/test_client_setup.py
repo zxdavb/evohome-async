@@ -58,7 +58,7 @@ async def test_v2_update_is_unchanged(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update()
+            await ec2.update()  # ty: ignore[deprecated]
 
         zone = get_zon(ec2)
         assert zone is not None  # the default/ fixture has zones
@@ -66,7 +66,7 @@ async def test_v2_update_is_unchanged(
 
         loc = get_loc(ec2)
         with pytest.warns(DeprecationWarning, match=r"use \.get_status\(\)"):
-            status = await loc.update()
+            status = await loc.update()  # ty: ignore[deprecated]
         assert status == await loc.get_status()
 
 
@@ -80,7 +80,7 @@ async def test_v2_update_without_status(
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
-            await ec2.update(dont_update_status=True)
+            await ec2.update(dont_update_status=True)  # ty: ignore[deprecated]
 
     zone = get_zon(ec2)
     assert zone is not None  # the default/ fixture has zones
@@ -120,17 +120,28 @@ async def test_v1_get_status(
     with patch("evohomeasync.auth.Auth.get", get):
         ec1 = evo1.EvohomeClient(credentials_manager)
 
-        result = await ec1.get_status()  # also gets the config, as it is first
-        with pytest.warns(
-            DeprecationWarning, match=r"use \.setup\(\), then \.get_status\(\)"
-        ):
-            assert result == await ec1.update()
+        await ec1.get_status()  # also gets the config, as it is first
 
         calls.clear()
         await ec1.get_status()
 
     assert len(calls) == 1
     assert calls[0].startswith("locations?userId=")
+
+
+async def test_v1_update_is_unchanged(
+    credentials_manager: TokenCacheManager,
+) -> None:
+    """Test update() is still get_status()."""
+
+    with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default")):
+        ec1 = evo1.EvohomeClient(credentials_manager)
+
+        result = await ec1.get_status()
+        with pytest.warns(
+            DeprecationWarning, match=r"use \.setup\(\), then \.get_status\(\)"
+        ):
+            assert result == await ec1.update()  # ty: ignore[deprecated]
 
 
 async def test_v1_setup_once(
@@ -354,7 +365,7 @@ async def test_vx_client_tcs(
         await ec.setup()
 
     with pytest.warns(DeprecationWarning, match=r"use Location\.tcs"):
-        tcs = ec.tcs
+        tcs = ec.tcs  # ty: ignore[deprecated]
 
     assert tcs is ec.locations[0].tcs is not None
 
@@ -402,7 +413,7 @@ async def test_vx_client_tcs_raises(
         pytest.warns(DeprecationWarning, match=r"use Location\.tcs"),
         pytest.raises(exc.ClientStateError, match=match),
     ):
-        _ = ec.tcs
+        _ = ec.tcs  # ty: ignore[deprecated]
 
 
 async def test_v1_location_get_temperatures(
@@ -418,7 +429,7 @@ async def test_v1_location_get_temperatures(
     assert loc.tcs is not None
 
     with pytest.warns(DeprecationWarning, match=r"use Location\.tcs\.get_temp"):
-        temps = await loc.get_temperatures(dont_update_status=True)
+        temps = await loc.get_temperatures(dont_update_status=True)  # ty: ignore[deprecated]
 
     assert temps == await loc.tcs.get_temperatures(dont_update_status=True)
     assert temps  # the default fixture has zones
@@ -440,4 +451,4 @@ async def test_v1_location_get_temperatures_raises(
         pytest.warns(DeprecationWarning, match=r"use Location\.tcs\.get_temp"),
         pytest.raises(exc.ClientStateError, match="has no TCS"),
     ):
-        await loc.get_temperatures(dont_update_status=True)
+        await loc.get_temperatures(dont_update_status=True)  # ty: ignore[deprecated]
