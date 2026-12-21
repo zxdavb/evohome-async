@@ -15,12 +15,12 @@ import logging
 from abc import ABC, abstractmethod
 from datetime import timedelta as td, timezone
 from functools import cached_property
-from typing import TYPE_CHECKING, Final, NoReturn
+from typing import TYPE_CHECKING, Final
 from warnings import deprecated
 
 from aiozoneinfo import async_get_time_zone
 
-from _evohome.helpers import as_local_str, pascal_to_snake
+from _evohome.helpers import as_local_str
 from _evohome.time_zone import iana_tz_from_windows_tz
 
 from . import exceptions as exc
@@ -66,7 +66,6 @@ from .schemas import (
     TccSetDhwModeT,
     TccSetpointStatus,
     TccSetZonModeT,
-    TccSystemMode,
     TccThermostatModelType,
 )
 
@@ -100,12 +99,6 @@ _TEMP_IS_NA: Final = 128
 
 # e.g. EMEA_ZONE, but any such prefixed type is a zone (c.f. TccThermostatModelType)
 _ZONE_MODEL_TYPE_PREFIX: Final = "EMEA_"
-
-# the vendor has removed evoTouchSystems (a 404), so a TCS's mode cannot be set
-_DEPRECATED_TCS_MODE: Final = (
-    "ControlSystem.{method}() is deprecated: it always fails, as the vendor has "
-    "removed its URL"
-)
 
 
 class _EntityBase(ABC):
@@ -460,71 +453,9 @@ class ControlSystem(_EntityBase):
     def one_touch_buttons(self) -> tuple[str, ...]:
         return tuple(self.status.get(SZ_ONE_TOUCH_BUTTONS, ()))
 
-    # NOTE: the vendor has removed evoTouchSystems, the v1 API's only URL to set a TCS's
-    # mode, so these methods always fail (they will be removed in v4.0)
-
-    def _raise_mode_unsupported(
-        self, mode: TccSystemMode, until: dt | None
-    ) -> NoReturn:
-        """Raise an InvalidSetModeError: the TCS's mode cannot be set via this API."""
-
-        timing = f" until {until}" if until else ""
-        raise exc.InvalidSetModeError(
-            f"{self}: Unable to set the TCS to {mode}{timing}: "
-            "its mode cannot be set via this API",
-            reason=RequestErrorReason.MODE_UNSUPPORTED,
-            mode=pascal_to_snake(mode),
-        )
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="reset"))
-    async def reset(self) -> None:
-        """Set the TCS to auto mode (and DHW/all zones to FollowSchedule mode).
-
-        Always raise an InvalidSetModeError: the vendor has removed the v1 API's only
-        URL to set a TCS's mode (evoTouchSystems), so there is no way to do so.
-        """
-        self._raise_mode_unsupported(TccSystemMode.AUTO, None)
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="set_mode"))
-    async def set_mode(
-        self, mode: TccSystemMode, /, *, until: dt | None = None
-    ) -> CommTask:
-        """Set the TCS to a mode, either indefinitely, or for a set time.
-
-        Always raise an InvalidSetModeError, without any request: the vendor has removed
-        the v1 API's only URL to set a TCS's mode (evoTouchSystems).
-        """
-        self._raise_mode_unsupported(mode, until)
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="set_auto"))
-    async def set_auto(self) -> CommTask:
-        """Set the TCS to normal mode (always raises: see set_mode())."""
-        self._raise_mode_unsupported(TccSystemMode.AUTO, None)
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="set_away"))
-    async def set_away(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to away mode (always raises: see set_mode())."""
-        self._raise_mode_unsupported(TccSystemMode.AWAY, until)
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="set_custom"))
-    async def set_custom(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to custom mode (always raises: see set_mode())."""
-        self._raise_mode_unsupported(TccSystemMode.CUSTOM, until)
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="set_dayoff"))
-    async def set_dayoff(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to dayoff mode (always raises: see set_mode())."""
-        self._raise_mode_unsupported(TccSystemMode.DAY_OFF, until)
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="set_eco"))
-    async def set_eco(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to economy mode (always raises: see set_mode())."""
-        self._raise_mode_unsupported(TccSystemMode.AUTO_WITH_ECO, until)
-
-    @deprecated(_DEPRECATED_TCS_MODE.format(method="set_heatingoff"))
-    async def set_heatingoff(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the system to heating off mode (always raises: see set_mode())."""
-        self._raise_mode_unsupported(TccSystemMode.HEATING_OFF, until)
+    # NOTE: there are no methods to set the TCS's mode (e.g. set_mode(), reset()): the
+    # vendor does not support the v1 API's only URL to do so, PUT evoTouchSystems (it is
+    # a 404), nor any other (see: tests/tests_api/v1/test_tcs_put.py)
 
     def _get_zone(self, zon_id: int | str) -> Zone:
         """Return the TCS's zone by its id, idx or name."""

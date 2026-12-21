@@ -27,7 +27,6 @@ from _evohome.exceptions import (
     InvalidGetStatusError,
     InvalidScheduleError,
     InvalidScheduleRequestError,
-    InvalidSetModeError,
     InvalidSetScheduleError,
     InvalidStatusError,
     NotFetchedError,
@@ -64,7 +63,6 @@ __all__ = [
     "InvalidGetStatusError",
     "InvalidScheduleError",  # TODO: deprecate in v4.0 (an alias of InvalidGetScheduleError)
     "InvalidScheduleRequestError",  # TODO: deprecate in v4.0 (an alias of InvalidSetScheduleError)
-    "InvalidSetModeError",
     "InvalidSetScheduleError",
     "InvalidStatusError",  # TODO: deprecate in v4.0 (an alias of InvalidGetStatusError)
     "NotFetchedError",

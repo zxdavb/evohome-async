@@ -37,7 +37,6 @@ from .exceptions import (
     InvalidGetStatusError,
     InvalidScheduleError,
     InvalidScheduleRequestError,
-    InvalidSetModeError,
     InvalidSetScheduleError,
     InvalidStatusError,
     NotFetchedError,
@@ -120,7 +119,6 @@ __all__ = [  # noqa: RUF022
     "InvalidConfigError",  # TODO: deprecate in v4.0 (an alias of InvalidGetConfigError)
     "InvalidGetScheduleError",
     "InvalidScheduleError",  # TODO: deprecate in v4.0 (an alias of InvalidGetScheduleError)
-    "InvalidSetModeError",
     "InvalidSetScheduleError",
     "InvalidScheduleRequestError",  # TODO: deprecate in v4.0 (an alias of InvalidSetScheduleError)
     "InvalidGetStatusError",
