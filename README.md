@@ -65,6 +65,16 @@ await token_manager.save_access_token()
 await websession.close()
 ```
 
+## Backing up and restoring schedules (currently WIP)
+
+`ControlSystem.get_schedules()` returns the schedules of a TCS's zones and its DHW (if any), each with its id and name. `ControlSystem.set_schedules()` restores them:
+
+- by default, a schedule is matched to a zone/DHW by its id, and names are ignored
+- with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored, so the zone names must match
+- the DHW is the exception: when matching by name, it is matched by type, as a TCS has at most one DHW (a DHW's name is that of its location, e.g. "My Home DHW")
+
+A schedule that doesn't match is skipped, with a warning. `set_schedules()` returns `True` only if every schedule was restored, and there was one for each zone and DHW.
+
 ## The vendor's rate limits
 
 The vendor limits only **authentication**: requests made with a valid access token or session ID (e.g. getting a location's status) have not been rate-limited, even at many per second. In particular:

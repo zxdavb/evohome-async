@@ -1451,7 +1451,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -1565,6 +1565,11 @@
     ''',
     'id': '''
       '2738909'
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'one_touch_actions_suspended': '''
@@ -2731,6 +2736,11 @@
       '2727366'
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'one_touch_actions_suspended': '''
       false
       ...
@@ -3198,6 +3208,11 @@
     ''',
     'id': '''
       '2080024'
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'one_touch_actions_suspended': '''
@@ -3973,6 +3988,11 @@
     ''',
     'id': '''
       '7680795'
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'one_touch_actions_suspended': '''
@@ -4985,6 +5005,11 @@
       '1111111'
   
     ''',
+    'name': '''
+      My Home
+      ...
+  
+    ''',
     'one_touch_actions_suspended': '''
       false
       ...
@@ -5940,7 +5965,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home DHW
       ...
   
     ''',
@@ -6054,6 +6079,11 @@
     ''',
     'id': '''
       '2738909'
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'one_touch_actions_suspended': '''
@@ -6454,6 +6484,11 @@
     ''',
     'id': '''
       '2738909'
+  
+    ''',
+    'name': '''
+      My Home
+      ...
   
     ''',
     'one_touch_actions_suspended': '''
@@ -7121,7 +7156,7 @@
   
     ''',
     'name': '''
-      Domestic Hot Water
+      My Home (RFG100) DHW
       ...
   
     ''',
@@ -7234,6 +7269,11 @@
     ''',
     'id': '''
       '8380809'
+  
+    ''',
+    'name': '''
+      My Home (RFG100)
+      ...
   
     ''',
     'one_touch_actions_suspended': '''

@@ -143,6 +143,14 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
     # Config attrs...
 
+    @property
+    def name(self) -> str:
+        """Return the name of the TCS, which is the name of its location.
+
+        The vendor's config has no name for the TCS, and a location has 0-1 TCSs.
+        """
+        return self.location.name
+
     @cached_property
     def model(self) -> TcsModelType | str:
         return self._config[SZ_MODEL_TYPE]
@@ -533,11 +541,16 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
     ) -> bool:
         """Restore all schedules to the TCS and return True if success.
 
-        The default is to match a schedule to its zone/dhw by id.
+        The default is to match a schedule to its zone/dhw by id (names are ignored).
+        With match_by_name, a zone is matched by name (ids are ignored), and the DHW by
+        type.
         """
 
         async def restore_by_id(schedule: EvoScheduleDhwT | EvoScheduleZoneT) -> bool:
-            """Restore a schedule by id and return False if there was no match."""
+            """Restore a schedule by id and return False if there was no match.
+
+            Names are ignored.
+            """
 
             id_ = _sched_id(schedule)
 
@@ -559,11 +572,22 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
             return True
 
         async def restore_by_name(schedule: EvoScheduleDhwT | EvoScheduleZoneT) -> bool:
-            """Restore a schedule by name and return False if there was no match."""
+            """Restore a schedule by name and return False if there was no match.
+
+            Ids are ignored. A DHW schedule is matched by type, not by name: a TCS has
+            0-1 DHW zones, and a DHW is named after its location.
+            """
 
             name: str | None = schedule.get(SZ_NAME)  # name is NotRequired[str]
 
-            if name and self.hotwater and name == self.hotwater.name:
+            if SZ_DHW_ID in schedule:
+                if self.hotwater is None:
+                    self._logger.warning(
+                        f"Ignoring schedule of {_sched_id(schedule)} ({name})"
+                        ": this TCS has no DHW"
+                    )
+                    return False
+
                 await self.hotwater.set_schedule(
                     json.dumps(schedule[SZ_DAILY_SCHEDULES])
                 )
