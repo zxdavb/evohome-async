@@ -68,12 +68,12 @@ if TYPE_CHECKING:
     import aiohttp
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohome_cli.auth import TokenCacheManager
     from evohomeasync2.schemas.account import (
         TccFailureResponseT,
         TccOAuthErrorResponseT,
     )
     from tests.aioresponses import AioResponses
+    from tests.managers import TokenManager
 
 
 _NOW: Final = "2026-11-13T12:00:00+00:00"
@@ -101,11 +101,11 @@ _REFRESH_GRANT: Final = {
 
 
 def _clear_tokens(
-    manager: TokenCacheManager,
+    manager: TokenManager,
     *,
     refresh_token: str = "",
 ) -> None:
-    """Expire the (cached) access token, and set (or clear) the refresh token."""
+    """Expire the access token, and set (or clear) the refresh token."""
 
     manager.import_access_token(
         {
@@ -117,52 +117,52 @@ def _clear_tokens(
 
 
 async def test_password_grant(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Without a refresh token, the client POSTs the password grant (it is a 200)."""
 
     freezer.move_to(_NOW)
-    _clear_tokens(credentials_manager)
+    _clear_tokens(token_manager)
 
     mock.post(URL_CRED_V2, payload=TOKEN)
 
-    await credentials_manager.fetch_access_token()
+    await token_manager.fetch_access_token()
 
     mock.assert_called_once_with(
         URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_PASSWORD_GRANT
     )
 
-    assert credentials_manager.access_token == TOKEN["access_token"]
-    assert credentials_manager.refresh_token == TOKEN["refresh_token"]
-    assert credentials_manager.access_token_expires == dt.fromisoformat(_NOW) + td(
+    assert token_manager.access_token == TOKEN["access_token"]
+    assert token_manager.refresh_token == TOKEN["refresh_token"]
+    assert token_manager.access_token_expires == dt.fromisoformat(_NOW) + td(
         seconds=1799
     )
 
 
 async def test_refresh_grant(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
 ) -> None:
     """With a refresh token, the client POSTs the refresh grant (it is a 200)."""
 
-    _clear_tokens(credentials_manager, refresh_token=_OLD_REFRESH)
+    _clear_tokens(token_manager, refresh_token=_OLD_REFRESH)
 
     mock.post(URL_CRED_V2, payload=TOKEN)
 
-    await credentials_manager.fetch_access_token()
+    await token_manager.fetch_access_token()
 
     mock.assert_called_once_with(
         URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_REFRESH_GRANT
     )
 
-    assert credentials_manager.access_token == TOKEN["access_token"]
-    assert credentials_manager.refresh_token == TOKEN["refresh_token"]
+    assert token_manager.access_token == TOKEN["access_token"]
+    assert token_manager.refresh_token == TOKEN["refresh_token"]
 
 
 async def test_refresh_grant_invalid(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
 ) -> None:
     """A bad (or expired) refresh token is a 400 (invalid_grant).
@@ -170,28 +170,28 @@ async def test_refresh_grant_invalid(
     The client then falls back to the password grant.
     """
 
-    _clear_tokens(credentials_manager, refresh_token=_OLD_REFRESH)
+    _clear_tokens(token_manager, refresh_token=_OLD_REFRESH)
 
     mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
     mock.post(URL_CRED_V2, payload=TOKEN)
 
-    await credentials_manager.fetch_access_token()
+    await token_manager.fetch_access_token()
 
     assert mock.requests[(HTTPMethod.POST, URL_CRED_V2)] == [
         {"headers": HEADERS_CRED_V2, "data": _REFRESH_GRANT},
         {"headers": HEADERS_CRED_V2, "data": _PASSWORD_GRANT},
     ]
-    assert credentials_manager.access_token == TOKEN["access_token"]
+    assert token_manager.access_token == TOKEN["access_token"]
 
 
 async def test_password_grant_invalid(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Bad user credentials are a 400 (invalid_grant): a BadUserCredentialsError."""
 
-    _clear_tokens(credentials_manager)
+    _clear_tokens(token_manager)
 
     mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
 
@@ -199,7 +199,7 @@ async def test_password_grant_invalid(
         caplog.at_level(logging.ERROR),
         pytest.raises(BadUserCredentialsError) as err,
     ):
-        await credentials_manager.fetch_access_token()
+        await token_manager.fetch_access_token()
 
     mock.assert_called_once_with(
         URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_PASSWORD_GRANT
@@ -208,11 +208,11 @@ async def test_password_grant_invalid(
     assert err.value.status == HTTPStatus.BAD_REQUEST
     assert err.value.reason is ApiCallErrorReason.CREDENTIALS_INVALID
     assert err.value.details == {"code": TccOAuthError.INVALID_GRANT}
-    assert credentials_manager.access_token == ""
+    assert token_manager.access_token == ""
 
 
 async def test_password_grant_rate_limited(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
 ) -> None:
     """Too many attempts are a 429 (attempt_limit_exceeded), without a Retry-After.
@@ -224,7 +224,7 @@ async def test_password_grant_rate_limited(
     (20:55Z) had lifted 15 minutes later (the client's default retry_after).
     """
 
-    _clear_tokens(credentials_manager)
+    _clear_tokens(token_manager)
 
     mock.post(
         URL_CRED_V2,
@@ -233,7 +233,7 @@ async def test_password_grant_rate_limited(
     )
 
     with pytest.raises(AuthRateLimitExceededError) as err:
-        await credentials_manager.fetch_access_token()
+        await token_manager.fetch_access_token()
 
     assert err.value.status == HTTPStatus.TOO_MANY_REQUESTS
     assert err.value.reason is ApiCallErrorReason.RATE_LIMITED
@@ -242,7 +242,7 @@ async def test_password_grant_rate_limited(
 
 
 async def test_bearer(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     client_session: aiohttp.ClientSession,
     mock: AioResponses,
 ) -> None:
@@ -252,7 +252,7 @@ async def test_bearer(
     client's, not the vendor's).
     """
 
-    auth = Auth(credentials_manager, client_session)
+    auth = Auth(token_manager, client_session)
 
     mock.get(f"{URL_BASE_V2}/userAccount", payload=USR_ACCOUNT)
 
@@ -262,13 +262,13 @@ async def test_bearer(
         f"{URL_BASE_V2}/userAccount",
         HTTPMethod.GET,
         headers=HEADERS_BASE
-        | {"Authorization": f"bearer {credentials_manager.access_token}"},
+        | {"Authorization": f"bearer {token_manager.access_token}"},
     )
     assert result["user_id"] == USR_ID
 
 
 async def test_bearer_invalid(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     client_session: aiohttp.ClientSession,
     mock: AioResponses,
 ) -> None:
@@ -278,8 +278,8 @@ async def test_bearer_invalid(
     is a 401 too, it is an ApiCallFailedError (not an AuthenticationFailedError).
     """
 
-    auth = Auth(credentials_manager, client_session)
-    old_bearer = credentials_manager.access_token
+    auth = Auth(token_manager, client_session)
+    old_bearer = token_manager.access_token
 
     body: list[TccFailureResponseT] = [
         {"code": TccFailureCode.UNAUTHORIZED, "message": "Unauthorized."}
@@ -317,7 +317,7 @@ async def test_bearer_invalid(
     ids=["200", "500"],
 )
 async def test_auth_response_malformed(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
     *,
     status: HTTPStatus,
@@ -332,16 +332,16 @@ async def test_auth_response_malformed(
     which is then its reason (as for any other body).
     """
 
-    _clear_tokens(credentials_manager)
+    _clear_tokens(token_manager)
 
     mock.post(URL_CRED_V2, status=status, body=body)
 
     with pytest.raises(AuthenticationFailedError) as err:
-        await credentials_manager.fetch_access_token()
+        await token_manager.fetch_access_token()
 
     assert type(err.value) is AuthenticationFailedError
     assert err.value.status == err_status
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
     assert "{not json" in err.value.message  # the body, as is
-    assert credentials_manager.access_token == ""
+    assert token_manager.access_token == ""

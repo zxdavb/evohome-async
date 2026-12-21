@@ -63,9 +63,9 @@ if TYPE_CHECKING:
     import aiohttp
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohome_cli.auth import TokenCacheManager
     from evohomeasync.schemas import TccFailureResponseT
     from tests.aioresponses import AioResponses
+    from tests.managers import SessionManager
 
 
 _NOW: Final = "2026-11-13T12:00:00+00:00"
@@ -79,37 +79,37 @@ _CREDENTIALS: Final = {
 
 
 async def test_session(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     mock: AioResponses,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """The POST of good credentials is a 200, with a session id (and userInfo)."""
 
     freezer.move_to(_NOW)
-    credentials_manager.clear_session_id()
+    session_manager.clear_session_id()
 
     mock.post(URL_CRED_V1, payload=SESSION)
 
-    await credentials_manager.fetch_session_id()
+    await session_manager.fetch_session_id()
 
     mock.assert_called_once_with(
         URL_CRED_V1, HTTPMethod.POST, headers=HEADERS_CRED_V1, data=_CREDENTIALS
     )
 
-    assert credentials_manager.session_id == SESSION["sessionId"]
-    assert credentials_manager.session_id_expires == (
+    assert session_manager.session_id == SESSION["sessionId"]
+    assert session_manager.session_id_expires == (
         dt.fromisoformat(_NOW) + SESSION_ID_LIFETIME
     )
 
 
 async def test_session_invalid(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     mock: AioResponses,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Bad user credentials are a 401 (EmailOrPasswordIncorrect)."""
 
-    credentials_manager.clear_session_id()
+    session_manager.clear_session_id()
 
     body: list[TccFailureResponseT] = [
         {
@@ -123,16 +123,16 @@ async def test_session_invalid(
         caplog.at_level(logging.ERROR),
         pytest.raises(BadUserCredentialsError) as err,
     ):
-        await credentials_manager.fetch_session_id()
+        await session_manager.fetch_session_id()
 
     assert err.value.status == HTTPStatus.UNAUTHORIZED
     assert err.value.reason is ApiCallErrorReason.CREDENTIALS_INVALID
     assert err.value.details == {"code": TccFailureCode.EMAIL_OR_PASSWORD_INCORRECT}
-    assert credentials_manager.session_id == ""
+    assert session_manager.session_id == ""
 
 
 async def test_session_rate_limited(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     mock: AioResponses,
 ) -> None:
     """Too many attempts are a 429 (TooManyRequests), without a Retry-After.
@@ -143,7 +143,7 @@ async def test_session_rate_limited(
     429 (20:55Z) had lifted 15 minutes later (the client's default retry_after).
     """
 
-    credentials_manager.clear_session_id()
+    session_manager.clear_session_id()
 
     body: list[TccFailureResponseT] = [
         {
@@ -154,7 +154,7 @@ async def test_session_rate_limited(
     mock.post(URL_CRED_V1, status=HTTPStatus.TOO_MANY_REQUESTS, payload=body)
 
     with pytest.raises(AuthRateLimitExceededError) as err:
-        await credentials_manager.fetch_session_id()
+        await session_manager.fetch_session_id()
 
     assert err.value.status == HTTPStatus.TOO_MANY_REQUESTS
     assert err.value.reason is ApiCallErrorReason.RATE_LIMITED
@@ -163,13 +163,13 @@ async def test_session_rate_limited(
 
 
 async def test_session_id(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     client_session: aiohttp.ClientSession,
     mock: AioResponses,
 ) -> None:
     """The session id is sent as the sessionId header of every (other) request."""
 
-    auth = Auth(credentials_manager, client_session)
+    auth = Auth(session_manager, client_session)
 
     mock.get(f"{URL_BASE_V1}/accountInfo", payload=USR_INFO)
 
@@ -178,13 +178,13 @@ async def test_session_id(
     mock.assert_called_once_with(
         f"{URL_BASE_V1}/accountInfo",
         HTTPMethod.GET,
-        headers=HEADERS_BASE | {"sessionId": credentials_manager.session_id},
+        headers=HEADERS_BASE | {"sessionId": session_manager.session_id},
     )
     assert result["user_id"] == USR_ID
 
 
 async def test_session_id_invalid(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     client_session: aiohttp.ClientSession,
     mock: AioResponses,
 ) -> None:
@@ -194,8 +194,8 @@ async def test_session_id_invalid(
     that is a 401 too, it is an ApiCallFailedError (not an AuthenticationFailedError).
     """
 
-    auth = Auth(credentials_manager, client_session)
-    old_session_id = credentials_manager.session_id
+    auth = Auth(session_manager, client_session)
+    old_session_id = session_manager.session_id
 
     body: list[TccFailureResponseT] = [
         {"code": TccFailureCode.UNAUTHORIZED, "message": "Unauthorized"}
@@ -233,7 +233,7 @@ async def test_session_id_invalid(
     ids=["200", "500"],
 )
 async def test_auth_response_malformed(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     mock: AioResponses,
     *,
     status: HTTPStatus,
@@ -248,16 +248,16 @@ async def test_auth_response_malformed(
     which is then its reason (as for any other body).
     """
 
-    credentials_manager.clear_session_id()
+    session_manager.clear_session_id()
 
     mock.post(URL_CRED_V1, status=status, body=body)
 
     with pytest.raises(AuthenticationFailedError) as err:
-        await credentials_manager.fetch_session_id()
+        await session_manager.fetch_session_id()
 
     assert type(err.value) is AuthenticationFailedError
     assert err.value.status == err_status
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
     assert "{not json" in err.value.message  # the body, as is
-    assert credentials_manager.session_id == ""
+    assert session_manager.session_id == ""

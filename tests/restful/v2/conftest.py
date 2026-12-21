@@ -8,23 +8,34 @@ import pytest
 
 from evohomeasync2 import EvohomeClient as EvohomeClientV2
 from tests.const import URL_BASE_V2
+from tests.managers import TokenManager, token_manager_with_valid_token
 
 from .vendor import LOC_ID, LOC_STATUS, USR_ACCOUNT, USR_ID, USR_LOCATIONS
 
 if TYPE_CHECKING:
-    from evohome_cli.auth import TokenCacheManager
+    import aiohttp
+
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
     from tests.aioresponses import AioResponses
 
 
 @pytest.fixture
+def token_manager(
+    credentials: tuple[str, str],
+    client_session: aiohttp.ClientSession,
+) -> TokenManager:
+    """Return an in-memory token manager, with a valid access token (of the test's own)."""
+    return token_manager_with_valid_token(credentials, client_session)
+
+
+@pytest.fixture
 async def ec2(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
 ) -> EvohomeClientV2:
     """Return a v2 client, set up (config & status), with no record of its requests.
 
-    Its access token is in the token cache, so is not requested.
+    Its access token is valid (see token_manager), so is not requested.
     """
 
     mock.get(f"{URL_BASE_V2}/userAccount", payload=USR_ACCOUNT)
@@ -38,7 +49,7 @@ async def ec2(
         payload=LOC_STATUS,
     )
 
-    ec2 = EvohomeClientV2(credentials_manager)
+    ec2 = EvohomeClientV2(token_manager)
 
     await ec2.setup()
     await ec2.locations[0].get_status()
