@@ -11,6 +11,8 @@ to set a TCS's mode via the v1 API (use the v2 API).
 So ControlSystem.set_mode() (and set_auto(), set_away(), etc.) always fail, with an
 ApiCallRejectedError (status 404). Its body is as before: a quickActionNextTime (if
 any) is the location's local time, without a Z.
+
+And ControlSystem.reset() always raises an InvalidSetModeError, without any request.
 """
 
 from __future__ import annotations
@@ -21,7 +23,12 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from evohomeasync import ApiCallErrorReason, ApiCallRejectedError
+from evohomeasync import (
+    ApiCallErrorReason,
+    ApiCallRejectedError,
+    InvalidSetModeError,
+    RequestErrorReason,
+)
 from evohomeasync.schemas import TccSystemMode
 from tests.const import URL_BASE_V1
 
@@ -83,6 +90,21 @@ async def test_set_mode(
     assert err.value.status == HTTPStatus.NOT_FOUND
     assert err.value.reason is ApiCallErrorReason.REQUEST_REJECTED
     assert err.value.details == {}  # there is no code, as there is no JSON
+
+
+async def test_reset(
+    tcs: ControlSystem,
+    mock: AioResponses,
+) -> None:
+    """A reset raises an InvalidSetModeError (the TCS's mode cannot be set), unsent."""
+
+    with pytest.raises(InvalidSetModeError) as err:
+        await tcs.reset()
+
+    assert not mock.requests  # nothing was sent to the vendor
+
+    assert err.value.reason is RequestErrorReason.MODE_UNSUPPORTED
+    assert err.value.details == {"mode": "auto"}
 
 
 async def test_get(

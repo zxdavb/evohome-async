@@ -20,7 +20,7 @@ from warnings import deprecated
 
 from aiozoneinfo import async_get_time_zone
 
-from _evohome.helpers import as_local_str
+from _evohome.helpers import as_local_str, pascal_to_snake
 from _evohome.time_zone import iana_tz_from_windows_tz
 
 from . import exceptions as exc
@@ -468,9 +468,17 @@ class ControlSystem(_EntityBase):
         )
 
     async def reset(self) -> None:
-        """Set the TCS to auto mode (and DHW/all zones to FollowSchedule mode)."""
+        """Set the TCS to auto mode (and DHW/all zones to FollowSchedule mode).
 
-        raise NotImplementedError  # TODO: via set_mode() of TCS and its children
+        Always raise an InvalidSetModeError: the vendor has removed the v1 API's only
+        URL to set a TCS's mode (evoTouchSystems), so there is no way to do so.
+        """
+
+        raise exc.InvalidSetModeError(
+            f"{self}: Unable to reset the TCS: its mode cannot be set via this API",
+            reason=RequestErrorReason.MODE_UNSUPPORTED,
+            mode=pascal_to_snake(TccSystemMode.AUTO),
+        )
 
     async def set_mode(
         self, mode: TccSystemMode, /, *, until: dt | None = None
