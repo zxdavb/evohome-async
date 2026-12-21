@@ -411,7 +411,7 @@ class FakedServer(FakedServerV2, FakedServerV1):
     """Mocked vendor server for provision via a hacked aiohttp."""
 
 
-REQUEST_MAP_V1: dict[str, Callable] = {
+REQUEST_MAP_V1: dict[str, Callable[..., _bodyT | None]] = {
     #
     r"/session": FakedServer.v1_session,  # authentication
     #
@@ -424,7 +424,7 @@ REQUEST_MAP_V1: dict[str, Callable] = {
     r"/devices/.*/thermostat/changeableValues/heatSetpoint": FakedServer.v1_heat_setpoint,
     r"/devices/.*/thermostat/changeableValues": FakedServer.v1_changeable_values,
 }
-REQUEST_MAP_V2: dict[str, Callable] = {
+REQUEST_MAP_V2: dict[str, Callable[..., _bodyT | None]] = {
     #
     r"/Auth/OAuth/Token": FakedServer.oauth_token,  # authentication
     #
