@@ -53,24 +53,19 @@ from .const import (
     SZ_TIME_ZONE,
     SZ_WEATHER,
     URL_DHW_MODE,
-    URL_TCS_MODE,
     URL_ZON_MODE,
 )
 from .exceptions import ClientStateErrorReason, RequestErrorReason
 from .schemas import (
     S1_MODE,
     S1_NEXT_TIME,
-    S1_QUICK_ACTION,
-    S1_QUICK_ACTION_NEXT_TIME,
     S1_STATUS,
     S1_VALUE,
     TccDhwMode,
     TccSensorStatus,
     TccSetDhwModeT,
     TccSetpointStatus,
-    TccSetTcsModeT,
     TccSetZonModeT,
-    TccSystemMode,
     TccThermostatModelType,
 )
 
@@ -94,6 +89,10 @@ if TYPE_CHECKING:
         EvoWeatherDictT,
     )
 
+    # as typeshed's datetime.pyi: in a class with a .tzinfo property, the name tzinfo
+    # would be shadowed in annotations by that property, so use an alias of the class
+    type _TzInfo = tzinfo
+
 
 _TEMP_IS_NA: Final = 128
 
@@ -104,14 +103,6 @@ _ZONE_MODEL_TYPE_PREFIX: Final = "EMEA_"
 
 class _EntityBase(ABC):
     """Base class for all entities."""
-
-    _status: (
-        EvoDevInfoDictT
-        | EvoGwyInfoDictT
-        | EvoLocInfoDictT
-        | EvoTcsDictT
-        | EvoTcsInfoDictT
-    )
 
     def __init__(self, entity_id: int) -> None:
         self._id: Final = entity_id
@@ -132,6 +123,7 @@ class _EntityBase(ABC):
         return str(self._id)
 
     @property
+    @abstractmethod
     def status(
         self,
     ) -> (
@@ -141,8 +133,7 @@ class _EntityBase(ABC):
         | EvoTcsDictT
         | EvoTcsInfoDictT
     ):
-        """Return the latest config of the entity."""
-        return self._status
+        """Return the latest status of the entity."""
 
 
 class _DeviceBase(_EntityBase):
@@ -167,6 +158,11 @@ class _DeviceBase(_EntityBase):
         return self.location.client.logger
 
     # Status (state) attrs & methods...
+
+    @property
+    def status(self) -> EvoDevInfoDictT:
+        """Return the latest status of the entity."""
+        return self._status
 
     @property  # emulate the v2 API...
     def temperature_status(self) -> EvoTemperatureStatusT:
@@ -194,8 +190,6 @@ class _DeviceBase(_EntityBase):
 
 class HotWater(_DeviceBase):  # Hotwater version of a Device
     """Instance of a TCS's DHW zone."""
-
-    _status: EvoDevInfoDictT
 
     def __init__(self, tcs: ControlSystem, config: EvoDevInfoDictT, /) -> None:
         super().__init__(tcs, config)
@@ -286,8 +280,6 @@ class HotWater(_DeviceBase):  # Hotwater version of a Device
 
 class Zone(_DeviceBase):  # Zone version of a Device
     """Instance of a TCS's heating zone."""
-
-    _status: EvoDevInfoDictT
 
     def __init__(self, tcs: ControlSystem, config: EvoDevInfoDictT, /) -> None:
         super().__init__(tcs, config)
@@ -448,7 +440,7 @@ class ControlSystem(_EntityBase):
         return self.location.name
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> _TzInfo:
         """Return a tzinfo-compliant object for this TCS (that of its location)."""
         return self.location.tzinfo
 
@@ -467,57 +459,9 @@ class ControlSystem(_EntityBase):
     def one_touch_buttons(self) -> tuple[str, ...]:
         return tuple(self.status.get(SZ_ONE_TOUCH_BUTTONS, ()))
 
-    async def _put_mode(self, tcs_mode: TccSetTcsModeT) -> CommTask:
-        """Set the TCS mode."""
-
-        return await CommTask.from_put(
-            self._auth,
-            URL_TCS_MODE.format(location_id=self.id),
-            json=tcs_mode,
-        )
-
-    async def reset(self) -> None:
-        """Set the TCS to auto mode (and DHW/all zones to FollowSchedule mode)."""
-
-        raise NotImplementedError  # TODO: via set_mode() of TCS and its children
-
-    async def set_mode(
-        self, mode: TccSystemMode, /, *, until: dt | None = None
-    ) -> CommTask:
-        """Set the TCS to a mode, either indefinitely, or for a set time.
-
-        Return the PUT's comm task (await its `wait()` to wait for the change to take effect).
-        """
-
-        request: TccSetTcsModeT = {S1_QUICK_ACTION: mode}
-        if until:  # the vendor treats it as the location's local time
-            request[S1_QUICK_ACTION_NEXT_TIME] = as_local_str(until, self.tzinfo)
-
-        return await self._put_mode(request)
-
-    async def set_auto(self) -> CommTask:
-        """Set the TCS to normal mode."""
-        return await self.set_mode(TccSystemMode.AUTO)
-
-    async def set_away(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to away mode."""
-        return await self.set_mode(TccSystemMode.AWAY, until=until)
-
-    async def set_custom(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to custom mode."""
-        return await self.set_mode(TccSystemMode.CUSTOM, until=until)
-
-    async def set_dayoff(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to dayoff mode."""
-        return await self.set_mode(TccSystemMode.DAY_OFF, until=until)
-
-    async def set_eco(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the TCS to economy mode."""
-        return await self.set_mode(TccSystemMode.AUTO_WITH_ECO, until=until)
-
-    async def set_heatingoff(self, /, *, until: dt | None = None) -> CommTask:
-        """Set the system to heating off mode."""
-        return await self.set_mode(TccSystemMode.HEATING_OFF, until=until)
+    # NOTE: there are no methods to set the TCS's mode (e.g. set_mode(), reset()): the
+    # vendor does not support the v1 API's only URL to do so, PUT evoTouchSystems (it is
+    # a 404), nor any other (see: tests/tests_api/v1/test_tcs_put.py)
 
     def _get_zone(self, zon_id: int | str) -> Zone:
         """Return the TCS's zone by its id, idx or name."""
@@ -608,7 +552,7 @@ class Gateway(_EntityBase):
         return self._config[SZ_MAC_ID]
 
 
-def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> tzinfo:
+def _fixed_offset_tzinfo(time_zone_info: EvoTimeZoneInfoDictT) -> _TzInfo:
     """Return a tzinfo with the location's current UTC offset (so it ignores DST)."""
     return timezone(td(minutes=time_zone_info[SZ_CURRENT_OFFSET_MINUTES]))
 
@@ -646,7 +590,7 @@ class Location(_EntityBase):
         config: EvoTcsInfoDictT,
         /,
         *,
-        tzinfo: tzinfo | None = None,
+        tzinfo: _TzInfo | None = None,
     ) -> None:
         super().__init__(config[SZ_LOCATION_ID])
 
@@ -692,7 +636,7 @@ class Location(_EntityBase):
         return self._status
 
     @property
-    def tzinfo(self) -> tzinfo:
+    def tzinfo(self) -> _TzInfo:
         """Return a tzinfo-compliant object for this Location (as for the v2 API)."""
         return self._tzinfo
 

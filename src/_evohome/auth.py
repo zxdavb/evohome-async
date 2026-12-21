@@ -7,10 +7,11 @@ import logging
 from abc import ABC, abstractmethod
 from http import HTTPMethod, HTTPStatus
 from json import JSONDecodeError
-from typing import TYPE_CHECKING, ClassVar, Final, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Final
 
 import aiohttp
 import probatio as vol
+from typing_extensions import TypedDict  # for closed=True (PEP 728), until 3.15
 
 from . import exceptions as exc
 from .const import ERR_MSG_LOOKUP_BASE, HINT_CHECK_NETWORK, HOSTNAME, ContentType
@@ -36,11 +37,13 @@ _S2_PARAMETER_NAME: Final = "parameterName"  # as in the v2 vendor's JSON
 _SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
 
 
-class _ApiCallDetails(TypedDict, total=False):
+class _ApiCallDetails(TypedDict, total=False, closed=True):
     """The details of an ApiCallFailedError (as a TypedDict, so it is precisely typed).
 
     So that `**details` cannot be mistaken (e.g. by mypy) for another keyword argument
-    of the exception, such as `reason`.
+    of the exception, such as `reason`. It is closed (PEP 728), so that a type checker
+    knows it has no other keys (e.g. ty, which would otherwise allow for extra keys of
+    type object, so not `str`, when it is unpacked).
     """
 
     code: str  # the vendor's error code (if any), e.g. "DeviceIsLost"

@@ -6,11 +6,10 @@ import json
 from datetime import UTC, datetime as dt, timedelta as td
 from typing import TYPE_CHECKING
 
+import aiohttp
 import pytest
 
 from evohome_cli.auth import TokenCacheManager
-from evohomeasync import EvohomeClient as EvohomeClientV1
-from evohomeasync2 import EvohomeClient as EvohomeClientV2
 
 from .const import TEST_PASSWORD, TEST_USERNAME, TIMEOUT_REAL_AIOHTTP
 
@@ -18,28 +17,19 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
     from pathlib import Path
 
-    import aiohttp
-
     from evohome_cli.auth import CacheDataT
 
 
 @pytest.fixture  # @pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def client_session(
-    use_real_aiohttp: bool,  # noqa: FBT001 (is a fixture)
-) -> AsyncGenerator[aiohttp.ClientSession]:
-    """Yield an aiohttp.ClientSession, which may be faked."""
+async def client_session() -> AsyncGenerator[aiohttp.ClientSession]:
+    """Yield an aiohttp.ClientSession (for the vendor's servers).
 
-    if use_real_aiohttp:
-        import aiohttp  # noqa: PLC0415
+    The offline suites (tests/tests, tests/tests_api) override this with their own.
+    """
 
-        client_session = aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=TIMEOUT_REAL_AIOHTTP)
-        )
-
-    else:
-        from .tests_rf.faked_server import ClientSession, FakedServer  # noqa: PLC0415
-
-        client_session = ClientSession(faked_server=FakedServer({}, {}))  # type: ignore[assignment]
+    client_session = aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=TIMEOUT_REAL_AIOHTTP)
+    )
 
     try:
         yield client_session
@@ -147,35 +137,3 @@ async def credentials_manager(
         yield manager
     finally:
         await manager.save_to_cache()  # for next run of tests
-
-
-@pytest.fixture
-async def ec1(
-    credentials_manager: TokenCacheManager,
-) -> AsyncGenerator[EvohomeClientV1]:
-    """Yield an instance of a v1 EvohomeClient."""
-
-    ec1 = EvohomeClientV1(credentials_manager)
-
-    # await ec1.update()
-
-    try:
-        yield ec1
-    finally:
-        pass
-
-
-@pytest.fixture
-async def ec2(
-    credentials_manager: TokenCacheManager,
-) -> AsyncGenerator[EvohomeClientV2]:
-    """Yield an instance of a v2 EvohomeClient."""
-
-    ec2 = EvohomeClientV2(credentials_manager)
-
-    # await ec2.update()
-
-    try:
-        yield ec2
-    finally:
-        pass

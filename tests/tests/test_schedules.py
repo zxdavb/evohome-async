@@ -26,7 +26,10 @@ SCHEDULES_DIR = Path(__file__).parent / "schedules"
 
 
 def schedule_file(filename: str) -> JsonObjectType:
-    return load_fixture(SCHEDULES_DIR / filename)  # type: ignore[return-value]
+    data = load_fixture(SCHEDULES_DIR / filename)
+    if not isinstance(data, dict):
+        pytest.fail(f"Fixture is not a JSON object: {filename}")
+    return data
 
 
 SCHEDULE = convert_keys_to_snake_case(
@@ -119,7 +122,7 @@ def test_schema_schedule_zone() -> None:
 def test_find_switchpoints() -> None:
     """Test the find_switchpoints method."""
 
-    schedule: list[EvoZonScheduleDayOfWeekT] = SCHEDULE["daily_schedules"]  # type: ignore[assignment]
+    schedule = _schedule()
 
     assert _find_switchpoints(schedule, DayOfWeek.MONDAY, "00:00:00") == (
         {"heat_setpoint": 14.8, "time_of_day": "21:30:00"},

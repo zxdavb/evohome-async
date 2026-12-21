@@ -6,6 +6,16 @@ ClientConnectionError, i.e. an ApiCallFailedError of CONNECTION_FAILED).
 
 The client fixtures (ec1, ec2) register the GETs of their setup on `mock`, set up the
 client, and then clear its record of requests: so a test sees only its own requests.
+
+The conventions of these tests:
+- a request is asserted via `mock.assert_called_once_with(url, method, json=...)`,
+  whose kwargs are a partial match: so pass `json=` explicitly (an absent body is
+  `json=None`), lest any body pass
+- an error is asserted by its exception class, and its `status`, `reason` and
+  `details["code"]`
+- a recorded response is literal JSON, typed as its `Final[Tcc*T]` (see the vendor.py
+  of v1/ and v2/), with its ids, names and addresses redacted
+- a test with more than 5 parameters makes them keyword-only (for PLR0917)
 """
 
 from __future__ import annotations

@@ -55,6 +55,11 @@ Specifically:
 - The single existing mypy override is for vendored third-party code and is not
   a precedent for application code.
 
+mypy is the authoritative type checker. [ty](https://docs.astral.sh/ty/) also runs
+(`ty check`, and in CI), but is informational only: its CI job never fails. Fix a ty
+diagnostic when the fix is also right for mypy, but do **not** add `# ty: ignore`
+comments or `[tool.ty.rules]` overrides to quieten one.
+
 If you believe a rule is genuinely wrong for a specific case, raise it in the PR
 description for discussion — do not silently suppress it.
 
@@ -88,6 +93,12 @@ The project convention is to alias:
 
 Never call blocking I/O in an async code path. The `ASYNC` ruff rules enforce
 this.
+
+This rule is for the library (`src/_evohome`, `src/evohomeasync`,
+`src/evohomeasync2`), which shares its event loop with its host (e.g. HA). The CLI
+(`src/evohome_cli`) runs one command at a time, with nothing else on its event loop,
+so it may use click's own (sync) file handling, such as `click.File` for
+`--input-file`/`--output-file`: do not make its I/O async just to follow this rule.
 
 ### 4. Use the project's exception hierarchy
 
@@ -274,16 +285,21 @@ async def test_dhw_set_off(
 ## Project structure
 
 ```text
-cli/
-  evohome_cli/        # CLI tool (excluded from coverage)
 src/
   _evohome/           # Shared internals (auth, comm tasks, exceptions, helpers, timezone)
+  evohome_cli/        # CLI tool (excluded from coverage)
   evohomeasync/       # Legacy v1 API client (backward compat)
   evohomeasync2/      # Primary v2 API client — most work happens here
 tests/
-  tests/              # Main test suite
-  tests_rf/           # Request/response fixture tests
+  tests/              # Main test suite: the client, mostly mocked above the wire
+  tests_api/          # The vendor's APIs: each URL, request & response, mocked on the wire
+    v1/, v2/          # ...each with vendor.py: its endpoints, conventions & recordings
+  tests_live/         # Replays the tests_api requests against the vendor's servers
 ```
+
+`tests_live` is skipped unless `_DBG_USE_REAL_AIOHTTP` (in `tests/const.py`) is set and
+the credentials are in `TEST_USERNAME` / `TEST_PASSWORD`; its PUTs change the system
+under test (see `tests/tests_live/conftest.py`).
 
 The **library** (`_evohome`, `evohomeasync`, `evohomeasync2`) is the published
 deliverable. The CLI is a developer convenience and is explicitly excluded from
