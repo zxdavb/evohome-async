@@ -8,29 +8,40 @@ import pytest
 
 from evohomeasync import EvohomeClient as EvohomeClientV1
 from tests.const import URL_BASE_V1
+from tests.managers import SessionManager, session_manager_with_valid_session
 
 from .vendor import DHW_ID, LOC_ID, USR_ID, USR_INFO, USR_LOCS, ZON_ID
 
 if TYPE_CHECKING:
-    from evohome_cli.auth import TokenCacheManager
+    import aiohttp
+
     from evohomeasync import ControlSystem, HotWater, Location, Zone
     from tests.aioresponses import AioResponses
 
 
 @pytest.fixture
+def session_manager(
+    credentials: tuple[str, str],
+    client_session: aiohttp.ClientSession,
+) -> SessionManager:
+    """Return an in-memory session manager, with a valid session id (of the test's own)."""
+    return session_manager_with_valid_session(credentials, client_session)
+
+
+@pytest.fixture
 async def ec1(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     mock: AioResponses,
 ) -> EvohomeClientV1:
     """Return a v1 client, set up (config & status), with no record of its requests.
 
-    Its session id is in the token cache, so is not requested.
+    Its session id is valid (see session_manager), so is not requested.
     """
 
     mock.get(f"{URL_BASE_V1}/accountInfo", payload=USR_INFO)
     mock.get(f"{URL_BASE_V1}/locations?userId={USR_ID}&allData=True", payload=USR_LOCS)
 
-    ec1 = EvohomeClientV1(credentials_manager)
+    ec1 = EvohomeClientV1(session_manager)
 
     await ec1.setup()
 

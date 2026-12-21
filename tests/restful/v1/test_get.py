@@ -51,10 +51,10 @@ from .vendor import (
 )
 
 if TYPE_CHECKING:
-    from evohome_cli.auth import TokenCacheManager
     from evohomeasync import ControlSystem
     from evohomeasync.schemas import TccFailureResponseT
     from tests.aioresponses import AioResponses
+    from tests.managers import SessionManager
 
 
 URL_ACCOUNT_INFO = f"{URL_BASE_V1}/accountInfo"
@@ -62,7 +62,7 @@ URL_LOCATIONS = f"{URL_BASE_V1}/locations?userId={USR_ID}&allData=True"
 
 
 async def test_setup(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     mock: AioResponses,
 ) -> None:
     """setup() GETs the user's account, then (with its userID) their locations."""
@@ -70,10 +70,10 @@ async def test_setup(
     mock.get(URL_ACCOUNT_INFO, payload=USR_INFO)
     mock.get(URL_LOCATIONS, payload=USR_LOCS)
 
-    ec1 = EvohomeClientV1(credentials_manager)
+    ec1 = EvohomeClientV1(session_manager)
     await ec1.setup()
 
-    headers = HEADERS_BASE | {"sessionId": credentials_manager.session_id}
+    headers = HEADERS_BASE | {"sessionId": session_manager.session_id}
 
     assert list(mock.requests) == [  # in this order
         (HTTPMethod.GET, URL_ACCOUNT_INFO),

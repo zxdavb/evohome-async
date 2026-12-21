@@ -6,6 +6,9 @@ ClientConnectionError, i.e. an ApiCallFailedError of CONNECTION_FAILED).
 
 The client fixtures (ec1, ec2) register the GETs of their setup on `mock`, set up the
 client, and then clear its record of requests: so a test sees only its own requests.
+Their credentials managers (session_manager, token_manager) are in-memory, one per API,
+as a consumer's are (see tests/managers.py): so each test starts with a valid session
+id / access token of its own, and no test depends on another.
 
 The conventions of these tests:
 - a request is asserted via `mock.assert_called_once_with(url, method, json=...)`,
@@ -20,7 +23,6 @@ The conventions of these tests:
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -30,34 +32,12 @@ from tests.aioresponses import AioResponses
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
-    from pathlib import Path
-
-    from evohome_cli.auth import CacheDataT
 
 
 @pytest.fixture(scope="session")
 def use_real_aiohttp() -> bool:
-    """Return False: these tests never reach the vendor (see `mock`).
-
-    So the token cache is a temporary one (see cache_path).
-    """
+    """Return False: these tests never reach the vendor (see `mock`)."""
     return False
-
-
-@pytest.fixture
-def cache_path(
-    cache_data_valid: CacheDataT,
-    tmp_path: Path,
-) -> Path:
-    """Return the path to a token cache of the test's own (with unexpired tokens).
-
-    It is not shared, as the client saves its tokens to it (e.g. after a test of
-    authentication has cleared them), so no test depends on another.
-    """
-
-    cache_path = tmp_path / ".evo-cache.tst"
-    cache_path.write_text(json.dumps(cache_data_valid))
-    return cache_path
 
 
 @pytest.fixture

@@ -70,10 +70,10 @@ from .vendor import (
 )
 
 if TYPE_CHECKING:
-    from evohome_cli.auth import TokenCacheManager
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
     from evohomeasync2.schemas.account import TccFailureResponseT
     from tests.aioresponses import AioResponses
+    from tests.managers import TokenManager
 
 
 _RETRY_AFTER: Final = 60  # seconds
@@ -89,7 +89,7 @@ URL_LOC_STATUS = (
 
 
 async def test_setup(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     mock: AioResponses,
 ) -> None:
     """setup() GETs the user's account, then (with its userId) their locations."""
@@ -97,12 +97,10 @@ async def test_setup(
     mock.get(URL_USR_ACCOUNT, payload=USR_ACCOUNT)
     mock.get(URL_USR_LOCATIONS, payload=USR_LOCATIONS)
 
-    ec2 = EvohomeClientV2(credentials_manager)
+    ec2 = EvohomeClientV2(token_manager)
     await ec2.setup()
 
-    headers = HEADERS_BASE | {
-        "Authorization": f"bearer {credentials_manager.access_token}"
-    }
+    headers = HEADERS_BASE | {"Authorization": f"bearer {token_manager.access_token}"}
 
     assert list(mock.requests) == [  # in this order
         (HTTPMethod.GET, URL_USR_ACCOUNT),
