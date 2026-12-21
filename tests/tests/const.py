@@ -22,17 +22,6 @@ MSG_INVALID_SESSION: Final = (
     '401 Unauthorized, response=[{"code": "Unauthorized", "message": "Unauthorized"}]'
 )
 
-MSG_INVALID_TOKEN: Final = (
-    "The access_token has been rejected (will re-authenticate): "  # noqa: S105
-    "GET https://tccna.resideo.com/WebAPI/emea/api/v1/userAccount: "
-    '401 Unauthorized, response=[{"code": "Unauthorized", "message": "Unauthorized"}]'
-)
-
-
-LOG_01 = ("evohome_cli.auth", logging.DEBUG, "Fetching access_token...")
-LOG_02 = ("evohome_cli.auth", logging.DEBUG, " - authenticating with the refresh_token")  # fmt: off
-LOG_03 = ("evohome_cli.auth", logging.DEBUG, "Expired/invalid refresh_token")
-LOG_04 = ("evohome_cli.auth", logging.DEBUG, " - authenticating with client_id/secret")  # fmt: off
 
 LOG_21 = ("evohome_cli.auth", logging.DEBUG, "Fetching session_id...")
 LOG_24 = ("evohome_cli.auth", logging.DEBUG, " - authenticating with client_id/secret")  # fmt: off
@@ -41,5 +30,3 @@ LOG_90 = ("evohome_cli.auth", logging.DEBUG, HINT_BAD_CREDS)
 LOG_99 = ("evohome_cli.auth", logging.DEBUG, HINT_CHECK_NETWORK)
 
 LOG_00 = ("evohomeasync.auth", logging.WARNING, MSG_INVALID_SESSION)
-
-LOG_20 = ("evohomeasync2.auth", logging.WARNING, MSG_INVALID_TOKEN)
