@@ -16,7 +16,6 @@ URL_ACCOUNT_INFO: Final = "accountInfo"
 URL_COMM_TASK: Final = "commTasks?commTaskId={comm_task_id}"
 URL_DHW_MODE: Final = "devices/{device_id}/thermostat/changeableValues"
 URL_LOCATIONS: Final = "locations?userId={user_id}&allData=True"
-URL_TCS_MODE: Final = "evoTouchSystems?locationId={location_id}"  # removed: a 404
 URL_ZON_MODE: Final = "devices/{device_id}/thermostat/changeableValues/heatSetpoint"
 
 SZ_ALLOWED_MODES: Final = "allowed_modes"
