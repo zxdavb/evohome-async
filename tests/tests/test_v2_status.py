@@ -245,8 +245,8 @@ async def test_location_absent(
     """A 401 from the location's status is a StaleConfigError.
 
     Auth re-authenticates if the access token is rejected (see
-    test_v2_auth_rejected.py), so a 401 that it raises is because the location is no
-    longer the user's.
+    tests/restful/v2/test_reauth.py), so a 401 that it raises is because the location
+    is no longer the user's.
     """
 
     loc = get_loc(ec2)
