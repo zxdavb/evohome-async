@@ -519,6 +519,81 @@ async def test_response_null(
         ec2._token_manager.clear_access_token()  # is cached; don't leak to next test
 
 
+@pytest.mark.parametrize("body", ["{not json", b"\xff{not json"], ids=["json", "utf8"])
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (HTTPStatus.OK, exc.ApiCallErrorReason.RESPONSE_NOT_JSON),
+        (HTTPStatus.INTERNAL_SERVER_ERROR, exc.ApiCallErrorReason.SERVER_ERROR),
+    ],
+    ids=["200", "500"],
+)
+async def test_response_malformed(
+    ec2: EvohomeClient,
+    status: HTTPStatus,
+    reason: exc.ApiCallErrorReason,
+    body: str | bytes,
+) -> None:
+    """Test a response that is application/json, but malformed, is an ApiCallFailedError.
+
+    Its reason is RESPONSE_NOT_JSON, unless its status is an error (e.g. a 500), which
+    is then its reason (as for any other body of such a response).
+    """
+
+    # pre-requisite data (a valid access token)
+    ec2._token_manager._access_token = _TEST_ACCESS_TOKEN
+    ec2._token_manager._access_token_expires = dt.now(tz=UTC) + td(minutes=15)
+    ec2._token_manager._refresh_token = _TEST_REFRESH_TOKEN
+
+    try:
+        with aioresponses() as rsp:
+            rsp.get(f"{URL_BASE_V2}/userAccount", status=status, body=body)
+
+            with pytest.raises(exc.ApiCallFailedError) as err:
+                await ec2.auth.request(HTTPMethod.GET, "userAccount")
+
+        assert type(err.value) is exc.ApiCallFailedError
+        assert err.value.reason is reason
+        assert err.value.details == {}
+        assert "{not json" in str(err.value)  # the body, as is
+
+    finally:
+        ec2._token_manager.clear_access_token()  # is cached; don't leak to next test
+
+
+@pytest.mark.parametrize("body", ["{not json", b"\xff{not json"], ids=["json", "utf8"])
+@pytest.mark.parametrize(
+    ("status", "reason"),
+    [
+        (HTTPStatus.OK, exc.ApiCallErrorReason.RESPONSE_NOT_JSON),
+        (HTTPStatus.INTERNAL_SERVER_ERROR, exc.ApiCallErrorReason.SERVER_ERROR),
+    ],
+    ids=["200", "500"],
+)
+async def test_auth_response_malformed(
+    credentials: tuple[str, str],
+    ec2: EvohomeClient,
+    status: HTTPStatus,
+    reason: exc.ApiCallErrorReason,
+    body: str | bytes,
+) -> None:
+    """Test an auth response that is application/json, but malformed, is as above."""
+
+    assert ec2._token_manager.is_token_valid() is False
+
+    with aioresponses() as rsp:
+        rsp.post(URL_CRED_V2, status=status, body=body)
+
+        with pytest.raises(exc.AuthenticationFailedError) as err:
+            await ec2.setup()  # raises at its first API call
+
+        assert type(err.value) is exc.AuthenticationFailedError
+        assert err.value.reason is reason
+        assert "{not json" in str(err.value)  # the body, as is
+
+    assert ec2._token_manager.is_token_valid() is False
+
+
 async def test_auth_response_invalid(
     credentials: tuple[str, str],
     ec2: EvohomeClient,
