@@ -54,21 +54,17 @@ async def test_system_warnings(
     caplog: pytest.LogCaptureFixture,
     snapshot: SnapshotAssertion,
 ) -> None:
-    """Test the user account schema against the corresponding JSON."""
+    """Test the warnings logged when getting the config, then the status, of a system."""
 
     freezer.move_to("2025-01-01T00:00:00+00:00")
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(fixture_folder)):
         ec2 = EvohomeClientV2(credentials_manager)
 
-        with (
-            caplog.at_level(logging.WARNING),
-            pytest.warns(
-                DeprecationWarning,
-                match=r"use \.setup\(\), then Location\.get_status\(\)",
-            ),
-        ):
-            await ec2.update()
+        with caplog.at_level(logging.WARNING):
+            await ec2.setup()
+            for loc in ec2.locations:
+                await loc.get_status()
 
     assert caplog.record_tuples == snapshot
 

@@ -120,17 +120,28 @@ async def test_v1_get_status(
     with patch("evohomeasync.auth.Auth.get", get):
         ec1 = evo1.EvohomeClient(credentials_manager)
 
-        result = await ec1.get_status()  # also gets the config, as it is first
-        with pytest.warns(
-            DeprecationWarning, match=r"use \.setup\(\), then \.get_status\(\)"
-        ):
-            assert result == await ec1.update()
+        await ec1.get_status()  # also gets the config, as it is first
 
         calls.clear()
         await ec1.get_status()
 
     assert len(calls) == 1
     assert calls[0].startswith("locations?userId=")
+
+
+async def test_v1_update_is_unchanged(
+    credentials_manager: TokenCacheManager,
+) -> None:
+    """Test update() is still get_status()."""
+
+    with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default")):
+        ec1 = evo1.EvohomeClient(credentials_manager)
+
+        result = await ec1.get_status()
+        with pytest.warns(
+            DeprecationWarning, match=r"use \.setup\(\), then \.get_status\(\)"
+        ):
+            assert result == await ec1.update()
 
 
 async def test_v1_setup_once(
