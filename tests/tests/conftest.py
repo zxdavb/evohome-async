@@ -80,9 +80,11 @@ async def client_session() -> AsyncGenerator[aiohttp.ClientSession]:
 def load_fixture(file: Path) -> JsonArrayType | JsonObjectType:
     """Load a file fixture."""
 
-    text = Path(file).read_text()
+    data = json.loads(Path(file).read_text())
 
-    return json.loads(text)  # type: ignore[no-any-return]
+    if not isinstance(data, dict | list):
+        pytest.fail(f"Fixture is not a JSON object or array: {file}")
+    return data
 
 
 FIXTURES_V1 = Path(__file__).parent / "fixtures_v1"
@@ -115,29 +117,47 @@ def _load_schedule_fixture(
         pytest.xfail(f"Fixture file not found: {file_name}")
 
 
+def _load_object_fixture(folder: Path, file_name: str) -> JsonObjectType:
+    """Load a fixture file that is a JSON object."""
+
+    data = _load_fixture(folder, file_name)
+    if not isinstance(data, dict):
+        pytest.fail(f"Fixture is not a JSON object: {file_name}")
+    return data
+
+
+def _load_array_fixture(folder: Path, file_name: str) -> JsonArrayType:
+    """Load a fixture file that is a JSON array."""
+
+    data = _load_fixture(folder, file_name)
+    if not isinstance(data, list):
+        pytest.fail(f"Fixture is not a JSON array: {file_name}")
+    return data
+
+
 def user_info_fixture(folder: Path) -> JsonObjectType:
     """Load the JSON of the v1 user information."""
-    return _load_fixture(folder, "user_info.json")  # type: ignore[return-value]
+    return _load_object_fixture(folder, "user_info.json")
 
 
-def user_locs_fixture(folder: Path) -> JsonObjectType:
+def user_locs_fixture(folder: Path) -> JsonArrayType:
     """Load the JSON of the v1 user installation (locations)."""
-    return _load_fixture(folder, "user_locs.json")  # type: ignore[return-value]
+    return _load_array_fixture(folder, "user_locs.json")
 
 
 def user_account_fixture(folder: Path) -> JsonObjectType:
     """Load the JSON of the user installation."""
-    return _load_fixture(folder, "user_account.json")  # type: ignore[return-value]
+    return _load_object_fixture(folder, "user_account.json")
 
 
 def user_locations_config_fixture(folder: Path) -> JsonArrayType:
     """Load the JSON of the config of a user's installation (a list of locations)."""
-    return _load_fixture(folder, "user_locations.json")  # type: ignore[return-value]
+    return _load_array_fixture(folder, "user_locations.json")
 
 
 def location_status_fixture(folder: Path, loc_id: str) -> JsonObjectType:
     """Load the JSON of the status of a location."""
-    return _load_fixture(folder, f"status_{loc_id}.json")  # type: ignore[return-value]
+    return _load_object_fixture(folder, f"status_{loc_id}.json")
 
 
 def zone_schedule_fixture(folder: Path, zon_type: str, zon_id: str) -> JsonObjectType:
@@ -203,8 +223,8 @@ def auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
 
         pytest.fail(f"Unexpected/unknown URL: {url}")
 
-    async def get[T](  # type: ignore[no-untyped-def]
-        self,  # noqa: ANN001
+    async def get[T](
+        self: object,
         url: str,
         /,
         schema: Validator[T],
