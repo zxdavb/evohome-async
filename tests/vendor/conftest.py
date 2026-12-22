@@ -13,7 +13,8 @@ is offline). After the last test, the location under test is reset (best effort)
 TCS to Auto, and its zones and DHW to FollowSchedule.
 
 So these tests must never run in parallel: they change the same system, whose gateway
-carries out its tasks one at a time, and that reset is once per worker (not per run).
+carries out its tasks one at a time, and that reset is once per worker (not per run). If
+pytest-xdist is used (e.g. -n 4), one worker runs them all: see tests/conftest.py.
 """
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ from __future__ import annotations
 import asyncio
 import os
 import warnings
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import aiohttp
@@ -33,22 +33,6 @@ from tests.const import _DBG_USE_REAL_AIOHTTP, TIMEOUT_REAL_AIOHTTP
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Awaitable, Generator
-
-
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Refuse to run these tests in parallel, via pytest-xdist (e.g. -n 4).
-
-    The other suites can be, even if _DBG_USE_REAL_AIOHTTP, but not with this one.
-    """
-
-    if not _DBG_USE_REAL_AIOHTTP:  # these tests are all skipped
-        return
-
-    # NOTE: this hook is given the tests of every suite that is being run
-    if int(os.getenv("PYTEST_XDIST_WORKER_COUNT", "1")) > 1 and any(
-        item.path.is_relative_to(Path(__file__).parent) for item in items
-    ):
-        raise pytest.UsageError("tests/vendor must not be run in parallel: use -n 0")
 
 
 @pytest.fixture(scope="session")
