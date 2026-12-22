@@ -119,7 +119,7 @@ NOT_THE_USERS_ID: Final = "1234567"
 
 
 # GET /userAccount
-# provenance: tests/tests/fixtures_v2/default/user_account.json (redacted)
+# provenance: tests/fixtures_v2/default/user_account.json (redacted)
 USR_ACCOUNT: Final[TccUsrAccountResponseT] = {
     "userId": USR_ID,
     "username": "username@email.com",
@@ -135,7 +135,7 @@ USR_ACCOUNT: Final[TccUsrAccountResponseT] = {
 
 # GET /location/installationInfo?userId={USR_ID}&includeTemperatureControlSystems=True
 # provenance: the old tests_rf/faked_server/const.py (MOCK_FULL_CONFIG, of the test
-# system, with its 9 zones cut to 2), and tests/tests/fixtures_v2/default (for its DHW)
+# system, with its 9 zones cut to 2), and tests/fixtures_v2/default (for its DHW)
 # (redacted)
 USR_LOCATIONS: Final[list[TccLocConfigResponseT]] = [
     {
@@ -305,7 +305,7 @@ USR_LOCATIONS: Final[list[TccLocConfigResponseT]] = [
 
 # GET /location/{LOC_ID}/status?includeTemperatureControlSystems=True
 # provenance: the old tests_rf/faked_server/const.py (MOCK_LOCN_STATUS, with its 9
-# zones cut to 2), and tests/tests/fixtures_v2/default/status_2738909.json (for its DHW)
+# zones cut to 2), and tests/fixtures_v2/default/status_2738909.json (for its DHW)
 # (redacted)
 LOC_STATUS: Final[TccLocStatusResponseT] = {
     "locationId": LOC_ID,

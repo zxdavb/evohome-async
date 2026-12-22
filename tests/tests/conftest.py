@@ -88,8 +88,8 @@ def load_fixture(file: Path) -> JsonArrayType | JsonObjectType:
     return data
 
 
-FIXTURES_V1 = Path(__file__).parent / "fixtures_v1"
-FIXTURES_V2 = Path(__file__).parent / "fixtures_v2"
+FIXTURES_V1 = Path(__file__).parent.parent / "fixtures_v1"
+FIXTURES_V2 = Path(__file__).parent.parent / "fixtures_v2"
 
 
 def _load_fixture(folder: Path, file_name: str) -> JsonArrayType | JsonObjectType:
