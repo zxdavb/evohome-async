@@ -351,11 +351,7 @@ class _TccModeMixin:
             raise_timespan_not_in_future(until)
 
         # the controller extends a period of less than one day to the coming midnight
-        if (
-            self.location.client.logger.isEnabledFor(logging.WARNING)
-            and timing_mode is TimingMode.PERIOD
-            and timespan < _ONE_DAY
-        ):
+        if timing_mode is TimingMode.PERIOD and timespan < _ONE_DAY:
             log_timespan_too_short()
 
         # the vendor accepts a timespan that is not a (positive) multiple of the entry's
