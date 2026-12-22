@@ -43,7 +43,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from _evohome.const import HINT_BAD_CREDS
-from _evohome.helpers import describe_secrets
+from _evohome.helpers import redact_to_types
 from evohomeasync2 import (
     ApiCallErrorReason,
     ApiConnectionFailedError,
@@ -526,7 +526,7 @@ async def test_password_grant_token_invalid(
     assert token_manager.is_token_valid() is False
 
     assert "payload may be invalid" in caplog.text
-    assert describe_secrets(payload) in caplog.text  # so it can be debugged
+    assert redact_to_types(payload) in caplog.text  # so it can be debugged
 
     for secret in (TOKEN["access_token"], TOKEN["refresh_token"]):
         assert str(secret) not in err.value.message
@@ -654,4 +654,42 @@ async def test_auth_response_malformed(
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
     assert "not json" not in err.value.message  # the body can't be redacted
+    assert token_manager.access_token == ""
+
+
+@pytest.mark.parametrize(
+    ("body", "type_"),
+    [('["SECRET"]', "list"), ('"SECRET"', "str"), ("123", "int")],
+    ids=["list", "str", "int"],
+)
+async def test_auth_response_not_object(
+    token_manager: TokenManager,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    body: str,
+    type_: str,
+) -> None:
+    """A 200 whose JSON is not an object is an AuthenticationFailedError.
+
+    Its message has only the type of the JSON, as that can't be redacted.
+    """
+
+    _clear_tokens(token_manager)
+
+    mock.post(URL_CRED_V2, body=body)
+
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(AuthenticationFailedError) as err,
+    ):
+        await token_manager.fetch_access_token()
+
+    assert type(err.value) is AuthenticationFailedError
+    assert err.value.status is None  # the request did not fail
+    assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
+    assert err.value.message == (
+        f"Authenticator response is invalid: it is not a JSON object: <{type_}>"
+    )
+    assert "SECRET" not in caplog.text
     assert token_manager.access_token == ""

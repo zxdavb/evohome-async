@@ -151,7 +151,7 @@ change actually matters to work in progress, and after each release.
 
   | Ruleset | Target | Rules |
   | --- | --- | --- |
-  | Protect main branch | `~DEFAULT_BRANCH` | deletion, non-fast-forward, pull request (0 approvals), required status checks (`lint-ok`, `test-ok`, `type-ok`, strict) |
+  | Protect main branch | `~DEFAULT_BRANCH` | deletion, non-fast-forward, pull request (0 approvals), required status checks (`lint-ok`, `test-ok`, `type-ok`, strict), code scanning results (CodeQL: no new alerts of medium severity or higher) |
   | Protect dev branch | `refs/heads/dev` | as above, minus strict; plus a repository-admin bypass for emergencies |
   | Version tag protection | `refs/tags/v*` | required status checks (`lint-ok`, `test-ok`, `type-ok`) before a version tag can be pushed — in addition to the CI ancestry check in `validate-tag.yml` |
 

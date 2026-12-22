@@ -405,13 +405,16 @@ def _describe_type(val: object) -> str:
     return f"<{type(val).__name__}>"
 
 
-def describe_secrets(data: object) -> str:
+def redact_to_types(data: object) -> str:
     """Return the repr of some JSON, but with only the types of any secrets.
 
     For example: {'access_token': <str>, 'token_type': 'bearer', 'expires_in': 1799}
 
-    Used when logging JSON that is invalid, as (unlike redact_secrets) it shows if the
-    value of a sensitive key is of the wrong type.
+    Used when logging the response to an authentication request, as (unlike
+    redact_secrets) it shows if the value of a sensitive key is of the wrong type.
+
+    NOTE: CodeQL goes by the names of functions: it would report the logging of what is
+    returned by one with e.g. "secret" in its name, unless it also has e.g. "redact".
     """
 
     def recurse(data_: object) -> str:

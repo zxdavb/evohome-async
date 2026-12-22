@@ -73,6 +73,31 @@ async def _failed_auth_error(
     )
 
 
+def _json_object(body: object, rsp: aiohttp.ClientResponse, /) -> Mapping[str, object]:
+    """Return the body of an authentication response, if it is a JSON object (a dict).
+
+    Else, raise an AuthenticationFailedError. Its message does not have the body, which
+    can't be redacted (as it has no keys to say if it is a secret).
+    """
+
+    if body is None:  # an unanticipated edge-case
+        raise exc.AuthenticationFailedError(
+            "Authenticator response is null",
+            reason=ApiCallErrorReason.RESPONSE_NOT_JSON,
+            response=rsp,
+        )
+
+    if not isinstance(body, dict):  # is valid JSON, but e.g. [] or "abc"
+        raise exc.AuthenticationFailedError(
+            "Authenticator response is invalid: it is not a JSON object: "
+            f"<{type(body).__name__}>",
+            reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
+            response=rsp,
+        )
+
+    return body
+
+
 class CredentialsManagerBase(ABC):
     """A base class for managing the credentials used for HTTP authentication."""
 
@@ -155,14 +180,7 @@ class CredentialsManagerBase(ABC):
                     response=rsp,
                 )
 
-            raw = await rsp.json()
-            if raw is None:  # an unanticipated edge-case
-                raise exc.AuthenticationFailedError(
-                    "Authenticator response is null",
-                    reason=ApiCallErrorReason.RESPONSE_NOT_JSON,
-                    response=rsp,
-                )
-            response: Mapping[str, object] = raw
+            response = _json_object(await rsp.json(), rsp)
 
         except (
             aiohttp.ContentTypeError,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from _evohome.helpers import camel_to_snake, describe_secrets, redact_secrets
+from _evohome.helpers import camel_to_snake, redact_secrets, redact_to_types
 from evohomeasync import schemas as v1
 from evohomeasync.auth import SZ_SESSION_ID_EXPIRES
 from evohomeasync2.schemas import const as v2
@@ -180,7 +180,7 @@ def test_redact_secrets_other_keys(key: str) -> None:
     ],
     ids=["token", "types", "nested", "str", "list"],
 )
-def test_describe_secrets(data: object, expected: str) -> None:
+def test_redact_to_types(data: object, expected: str) -> None:
     """Test only the types of any secrets are shown, and the other values as is."""
 
-    assert describe_secrets(data) == expected
+    assert redact_to_types(data) == expected
