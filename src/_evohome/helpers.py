@@ -49,18 +49,43 @@ TCC_TIMESPAN_REGEX: Final = re.compile(
 _REDACTED_EMAIL_ADDRESS = "no-reply@redacted.xxx"
 _REDACTED_STRING = "********"
 
-_REDACTED_KEYS = (  # also keys with 'name' in them
-    "city",
-    "crc",
-    "mac",
-    "macid",
-    "postcode",
-    "securityquestion1",
-    "securityquestion2",
-    "securityquestion3",
-    "streetaddress",
-    "telephone",
-    "zipcode",
+
+def _normalise_key(key: str) -> str:
+    """Return a key in a form that is the same for camelCase and snake_case."""
+    return key.lower().replace("_", "")
+
+
+# The value of a key is redacted if the key (once normalised) includes any of these
+# fragments, so that keys not yet known are covered too: it is better to redact too
+# much than too little (if it is too much, add the key to the allowlist).
+_REDACTION_BLOCKLIST: Final = tuple(
+    _normalise_key(fragment)
+    for fragment in (
+        "address",  # e.g. streetAddress
+        "city",
+        "crc",
+        "email",
+        "mac",  # e.g. macID, mac_id
+        "name",  # e.g. username, locationOwnerName
+        "password",
+        "phone",  # e.g. telephone
+        "postcode",
+        "security",  # e.g. securityQuestion1
+        "session_id",  # e.g. sessionId, session_id
+        "token",  # e.g. access_token
+        "zipcode",
+    )
+)
+
+# ...unless it is one of these (these are whole keys, once normalised)
+_REDACTION_ALLOWLIST: Final = tuple(
+    _normalise_key(key)
+    for key in (
+        "display_name",  # of a time zone
+        "parameter_name",  # of a vendor's error, e.g. "SystemMode"
+        "session_id_expires",  # a datetime
+        "token_type",  # of an access token, e.g. "bearer"
+    )
 )
 
 
@@ -326,8 +351,25 @@ def redact(value: bool | int | str) -> bool | int | str | None:  # noqa: FBT001
 
 def _should_redact(key: str) -> bool:
     """Return True if a dict key indicates its value may be a secret."""
-    # unfortunately, also redacts 'displayName' (is under 'timeZone')
-    return "name" in key.lower() or key.lower() in _REDACTED_KEYS
+    key = _normalise_key(key)
+    if key in _REDACTION_ALLOWLIST:
+        return False
+    return any(fragment in key for fragment in _REDACTION_BLOCKLIST)
+
+
+def _redact_value(key: str, val: Any) -> Any:
+    """Redact a value under a sensitive key."""
+    if val is None:
+        return None
+    if isinstance(val, bool | int):
+        return redact(val)
+    if not isinstance(val, str):  # e.g. a dict (not expected, but must not raise)
+        return _REDACTED_STRING
+    if REGEX_EMAIL_ADDRESS.match(val):
+        return _REDACTED_EMAIL_ADDRESS
+    if "name" in key.lower():
+        return val[:2].ljust(len(val), "*")
+    return "".join("*" if char != " " else " " for char in val)
 
 
 def redact_secrets[T](data: T) -> T:
@@ -335,16 +377,6 @@ def redact_secrets[T](data: T) -> T:
 
     Used when logging JSON received from the vendor API.
     """
-
-    def _redact(key: str, val: Any) -> Any:
-        """Redact a value under a sensitive key."""
-        if not isinstance(val, str):
-            return redact(val)
-        if REGEX_EMAIL_ADDRESS.match(val):
-            return _REDACTED_EMAIL_ADDRESS
-        if "name" in key.lower():
-            return val[:2].ljust(len(val), "*")
-        return "".join("*" if char != " " else " " for char in val)
 
     def recurse(data_: Any) -> Any:
         if isinstance(data_, list):  # or Sequence?
@@ -357,8 +389,49 @@ def redact_secrets[T](data: T) -> T:
             return data_
 
         return {
-            k: _redact(k, v) if _should_redact(k) else recurse(v)
+            k: _redact_value(k, v) if _should_redact(k) else recurse(v)
             for k, v in data_.items()
         }
 
     return data if _DBG_DONT_REDACT_SECRETS else recurse(data)
+
+
+def _describe_type(val: object) -> str:
+    """Return the type of a value (but None as is, and whether a string is empty)."""
+    if val is None:
+        return "None"
+    if val == "":
+        return "<str: empty>"
+    return f"<{type(val).__name__}>"
+
+
+def describe_secrets(data: object) -> str:
+    """Return the repr of some JSON, but with only the types of any secrets.
+
+    For example: {'access_token': <str>, 'token_type': 'bearer', 'expires_in': 1799}
+
+    Used when logging JSON that is invalid, as (unlike redact_secrets) it shows if the
+    value of a sensitive key is of the wrong type.
+    """
+
+    def recurse(data_: object) -> str:
+        if isinstance(data_, list):
+            return f"[{', '.join(recurse(i) for i in data_)}]"
+
+        if not isinstance(data_, Mapping):
+            return repr(data_)
+
+        return (
+            "{"
+            + ", ".join(
+                f"{k!r}: {_describe_type(v) if _should_redact(k) else recurse(v)}"
+                for k, v in data_.items()
+            )
+            + "}"
+        )
+
+    if _DBG_DONT_REDACT_SECRETS:
+        return repr(data)
+    if not isinstance(data, Mapping | list):  # has no key to say if it is a secret
+        return _describe_type(data)
+    return recurse(data)

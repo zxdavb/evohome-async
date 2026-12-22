@@ -57,18 +57,15 @@ if TYPE_CHECKING:
     from .helpers import Validator
 
 
-# for the message of an error with the body of a 200: unlike what is logged by request(),
-# it can't be redacted (as it is not JSON), but is kept, as it is useful for debugging
-_NOT_REDACTED: Final = (
-    "(WARNING: not redacted, so may include secrets/personal information)"
-)
-
-
 async def _payload(rsp: aiohttp.ClientResponse | None) -> str:
-    """Return the body of a response, as a string (for the message of an error).
+    """Return a description of the body of a response (for the message of an error).
 
-    It must not raise: it is called by the handlers of the errors of a request, so a
-    body that is not valid JSON (despite its content type) is returned as is.
+    The message of an error is likely to be logged, so must not include any secrets or
+    personal information. So a body is included only if it is JSON (as then it can be
+    redacted), otherwise only its size and content type are. The body itself is still
+    available, via the error's `response` attr.
+
+    It must not raise: it is called by the handlers of the errors of a request.
     """
 
     if rsp is None:
@@ -77,14 +74,16 @@ async def _payload(rsp: aiohttp.ClientResponse | None) -> str:
     try:
         if rsp.content_type == ContentType.JSON:
             try:
-                return json.dumps(await rsp.json())
+                body = await rsp.json()
             except (JSONDecodeError, UnicodeDecodeError):  # e.g. "{not json"
-                pass  # so return it as is (below)
-        return await rsp.text(errors="replace")  # e.g. text/plain, text/html
+                pass
+            else:
+                if isinstance(body, dict | list):  # else, has no keys to redact by
+                    return json.dumps(redact_secrets(body))
+        body = await rsp.text(errors="replace")  # not read(): it may've been released
+        return f"<{len(body)} characters of {rsp.content_type}, not shown>"
 
-    except aiohttp.ClientPayloadError:
-        return "<no response>"
-    except aiohttp.ClientError:
+    except aiohttp.ClientError:  # e.g. ClientPayloadError
         return "<no response>"
 
 
@@ -407,8 +406,7 @@ class AbstractAuth(ABC):
             # can't assert content_length != 0 with aioresponses, so skip that check
             if rsp.content_type != ContentType.JSON:  # usu. "text/plain", "text/html"
                 raise exc.ApiCallFailedError(
-                    f"{method} {url}: response is not JSON {_NOT_REDACTED}: "
-                    f"{await _payload(rsp)}",
+                    f"{method} {url}: response is not JSON: {await _payload(rsp)}",
                     reason=ApiCallErrorReason.RESPONSE_NOT_JSON,
                     response=rsp,
                 )
@@ -424,8 +422,7 @@ class AbstractAuth(ABC):
 
         except (aiohttp.ContentTypeError, JSONDecodeError, UnicodeDecodeError) as err:
             raise exc.ApiCallFailedError(
-                f"{method} {url}: response is not valid JSON {_NOT_REDACTED}: "
-                f"{await _payload(rsp)}",
+                f"{method} {url}: response is not valid JSON: {await _payload(rsp)}",
                 reason=ApiCallErrorReason.RESPONSE_NOT_JSON,
                 response=rsp,
             ) from err

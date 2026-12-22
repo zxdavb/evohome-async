@@ -10,6 +10,7 @@ import probatio as vol
 
 from . import exceptions as exc
 from .exceptions import ApiCallErrorReason
+from .helpers import redact_secrets
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -77,7 +78,8 @@ class AbstractCommTask(ABC):
             comm_task = cls._SCH_TASK(response)
         except vol.Invalid as err:
             raise exc.CommTaskFailedError(  # the PUT may yet take effect, or not
-                f"PUT {url}: response is not a comm task: {response}: {err}",
+                f"PUT {url}: response is not a comm task: "
+                f"{redact_secrets(response)}: {err}",
                 reason=ApiCallErrorReason.COMM_TASK_INVALID,
             ) from err
 
