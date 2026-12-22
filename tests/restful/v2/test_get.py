@@ -372,7 +372,10 @@ async def test_get_unknown_path(
     assert err.value.status == HTTPStatus.NOT_FOUND
     assert err.value.reason is ApiCallErrorReason.REQUEST_REJECTED
     assert err.value.details == {}  # there is no code, as there is no JSON
-    assert f"<{len(HTML_NOT_FOUND)} bytes of text/html, not shown>" in err.value.message
+    assert (
+        f"<{len(HTML_NOT_FOUND)} characters of text/html, not shown>"
+        in err.value.message
+    )
 
 
 async def test_get_without_query_key(
@@ -510,7 +513,7 @@ async def test_response_malformed(
     assert err.value.details == {}  # there is no code, as there is no JSON
     assert "not json" not in err.value.message  # the body can't be redacted
     assert err.value.message.endswith(
-        f"<{len(body)} bytes of application/json, not shown>"
+        f"<{len(body)} characters of application/json, not shown>"
     )
 
     # the body is still available to the caller
@@ -534,7 +537,7 @@ async def test_response_not_json(
 
     assert err.value.status is None  # the request did not fail
     assert err.value.reason is ApiCallErrorReason.RESPONSE_NOT_JSON
-    assert err.value.message.endswith(": <20 bytes of text/plain, not shown>")
+    assert err.value.message.endswith(": <20 characters of text/plain, not shown>")
 
     # the body is still available to the caller
     assert err.value.response is not None

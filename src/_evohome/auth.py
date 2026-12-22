@@ -80,7 +80,8 @@ async def _payload(rsp: aiohttp.ClientResponse | None) -> str:
             else:
                 if isinstance(body, dict | list):  # else, has no keys to redact by
                     return json.dumps(redact_secrets(body))
-        return f"<{len(await rsp.read())} bytes of {rsp.content_type}, not shown>"
+        body = await rsp.text(errors="replace")  # not read(): it may've been released
+        return f"<{len(body)} characters of {rsp.content_type}, not shown>"
 
     except aiohttp.ClientError:  # e.g. ClientPayloadError
         return "<no response>"
