@@ -655,3 +655,39 @@ async def test_auth_response_malformed(
     assert err.value.details == {}  # there is no code, as there is no JSON
     assert "not json" not in err.value.message  # the body can't be redacted
     assert token_manager.access_token == ""
+
+
+@pytest.mark.parametrize(
+    ("body", "type_"),
+    [('["SECRET"]', "list"), ('"SECRET"', "str"), ("123", "int")],
+    ids=["list", "str", "int"],
+)
+async def test_auth_response_not_object(
+    token_manager: TokenManager,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    body: str,
+    type_: str,
+) -> None:
+    """A 200 whose JSON is not an object is an AuthenticationFailedError.
+
+    Its message has only the type of the JSON, as that can't be redacted.
+    """
+
+    _clear_tokens(token_manager)
+
+    mock.post(URL_CRED_V2, body=body)
+
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(AuthenticationFailedError) as err,
+    ):
+        await token_manager.fetch_access_token()
+
+    assert type(err.value) is AuthenticationFailedError
+    assert err.value.status is None  # the request did not fail
+    assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
+    assert err.value.message.endswith(f"is not a JSON object: <{type_}>")
+    assert "SECRET" not in caplog.text
+    assert token_manager.access_token == ""
