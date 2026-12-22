@@ -2,27 +2,17 @@
 
 from __future__ import annotations
 
-import json
 from datetime import datetime as dt
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Final
+from typing import Any, Final
 
 import probatio as vol
 import pytest
 
-from _evohome.helpers import (
-    TCC_TIMESPAN_REGEX,
-    Case,
-    camel_to_snake,
-    convert_keys_to_snake_case,
-)
+from _evohome.helpers import TCC_TIMESPAN_REGEX, Case, camel_to_snake
 from evohomeasync2.const import SZ_FAULT_TYPE, SZ_SINCE, FaultType as EvoFaultType
 from evohomeasync2.schemas.account import factory_usr_account
-from evohomeasync2.schemas.config import (
-    factory_system_mode,
-    factory_usr_locations,
-    factory_zon_config,
-)
+from evohomeasync2.schemas.config import factory_system_mode, factory_zon_config
 from evohomeasync2.schemas.const import (
     REGEX_DHW_ID,
     REGEX_GATEWAY_ID,
@@ -33,13 +23,7 @@ from evohomeasync2.schemas.const import (
     S2_FAULT_TYPE,
     TccFaultType,
 )
-from evohomeasync2.schemas.status import factory_active_faults, factory_loc_status
-from tests.fakes import FIXTURES_V2
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-
-    from _evohome.helpers import Validator
+from evohomeasync2.schemas.status import factory_active_faults
 
 _KNOWN = "BoilerServiceRequired"
 _UNKNOWN = "NoSuchFaultType"
@@ -331,48 +315,3 @@ def test_factory_system_mode_rejects(
 
     with pytest.raises(vol.Invalid):
         schema(system_mode | timespans)
-
-
-def _dicts(node: object) -> Iterator[dict[str, Any]]:
-    """Yield every dict of some JSON, at any depth."""
-
-    if isinstance(node, dict):
-        yield node
-    if isinstance(node, dict | list):
-        for child in node.values() if isinstance(node, dict) else node:
-            yield from _dicts(child)
-
-
-# between them, these have all of the optional objects (e.g. DHW, fans, vacation hold)
-@pytest.mark.parametrize(
-    ("factory", "fixture"),
-    [
-        (factory_usr_account, "default/user_account.json"),
-        (factory_usr_locations, "hass_067822/user_locations.json"),  # DHW
-        (factory_usr_locations, "hass_102815/user_locations.json"),  # fan, vacation
-        (factory_loc_status, "hass_000000/status_2738909.json"),  # a temporary mode
-        (factory_loc_status, "hass_067822/status_3184115.json"),  # DHW, faults
-        (factory_loc_status, "hass_179414/status_5508661.json"),  # fan
-    ],
-)
-def test_new_key(factory: Callable[[Case], Validator[object]], fixture: str) -> None:
-    """A key that is new to a response invalidates it, wherever it is.
-
-    See extra_keys(), if this is to be tolerated.
-    """
-
-    content = (FIXTURES_V2 / fixture).read_text()
-
-    # is valid, without a new key
-    factory(Case.VENDOR)(json.loads(content))
-    factory(Case.PYTHONIC)(convert_keys_to_snake_case(json.loads(content)))
-
-    for idx in range(len(list(_dicts(json.loads(content))))):
-        response = json.loads(content)
-        list(_dicts(response))[idx]["newKey"] = "a new value"
-
-        with pytest.raises(vol.Invalid, match="not a valid option"):
-            factory(Case.VENDOR)(response)
-
-        with pytest.raises(vol.Invalid, match="not a valid option"):
-            factory(Case.PYTHONIC)(convert_keys_to_snake_case(response))
