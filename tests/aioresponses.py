@@ -1,25 +1,31 @@
 """Minimal aioresponses-compatible mocker for aiohttp.ClientSession.
 
 Drop-in replacement for the aioresponses library, limited to the subset of its
-API used by this test suite. The interface is intentionally identical so that
-reverting to the real aioresponses package only requires changing the import.
+API used by this test suite. What is here behaves as it does there (as of 0.7.9), and
+nothing is added, so that the suite can be switched to the real package by having this
+module import from it instead.
 
 Motivation: aioresponses constructs aiohttp.ClientResponse directly. aiohttp
 3.14 made stream_writer a required constructor argument, breaking that approach.
 This mocker avoids the problem by returning a duck-typed stub instead.
 
-As a real request (and the real aioresponses), each request yields to the event loop
-before it is answered, so concurrent callers interleave (e.g. queue on a lock).
+In particular, as there:
+- a request does not yield to the event loop, unless its callback does so
+- assert_called_with() is of the last request of that method & URL (not of the last
+  request of all), and compares all of its kwargs
+
+Its assert_any_call() is deliberately absent: there, it ignores any kwargs. Instead, use
+assert_called_with(), or look in requests.
 """
 
 from __future__ import annotations
 
-import asyncio
+import copy
 import inspect
 import json
 from collections import defaultdict
 from http import HTTPMethod, HTTPStatus
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, NamedTuple, Self
 from unittest.mock import patch
 
 import aiohttp
@@ -28,6 +34,19 @@ from yarl import URL
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+
+class RequestCall(NamedTuple):
+    """A request, as it was made (its method & URL are its key in requests)."""
+
+    args: tuple[Any, ...]
+    kwargs: dict[str, Any]
+
+
+def normalize_url(url: str | URL) -> URL:
+    """Return the URL with its query sorted (so the order of its params is ignored)."""
+    url = URL(url)
+    return url.with_query(sorted(url.query.items()))
 
 
 class _MockResponse:
@@ -41,7 +60,7 @@ class _MockResponse:
         payload: Any,
         headers: dict[str, str] | None = None,
         *,
-        body: str | bytes | None = None,
+        body: str | bytes = "",
         content_type: str = "application/json",
         exception: BaseException | None = None,
         callback: Callable[..., object] | None = None,
@@ -49,8 +68,9 @@ class _MockResponse:
         self.method = method
         self.url = URL(url)
         self.status = status
-        self._payload = payload
-        # if not None, the raw body (e.g. HTML, or malformed JSON), and not the payload
+        # the raw body (e.g. HTML, or malformed JSON) is used only if there is no payload
+        if payload is not None:
+            body = json.dumps(payload)
         self._body = body.encode() if isinstance(body, str) else body
         self.content_type = content_type
         # if not None, raised by the request (e.g. a TimeoutError), so there is no response
@@ -58,13 +78,11 @@ class _MockResponse:
         # if not None, called (as callback(url, **kwargs)) when the request is made
         self.callback = callback
         self.headers: CIMultiDictProxy[str] = CIMultiDictProxy(
-            CIMultiDict(headers or {})
+            CIMultiDict({"Content-Type": content_type} | (headers or {}))
         )
 
     async def read(self) -> bytes:
-        if self._body is not None:
-            return self._body
-        return json.dumps(self._payload).encode()
+        return self._body
 
     async def json(self, *, content_type: str | None = "application/json") -> Any:
         if content_type is not None and self.content_type != content_type:
@@ -79,9 +97,9 @@ class _MockResponse:
                 status=self.status,
                 message=f"Attempt to decode JSON with mimetype: {self.content_type}",
             )
-        if self._body is not None:  # may raise, as would aiohttp (e.g. "{not json")
-            return json.loads(self._body.decode())
-        return self._payload
+        if not self._body.strip():  # as would aiohttp
+            return None
+        return json.loads(self._body.decode())  # may raise (e.g. "{not json")
 
     async def text(self, errors: str = "strict") -> str:
         return (await self.read()).decode(errors=errors)
@@ -117,15 +135,24 @@ class AioResponses:
             rsp.post(url, status=200, payload={...})
             ...
             rsp.assert_called_once_with(url, HTTPMethod.POST, headers=..., data=...)
+
+    The requests made are in requests, by method & (normalized) URL, in order.
     """
 
     def __init__(self) -> None:
-        self._registered: dict[tuple[str, str], list[_MockResponse]] = defaultdict(list)
-        self.requests: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+        self._registered: dict[tuple[str, URL], list[_MockResponse]] = defaultdict(list)
+        self.requests: dict[tuple[str, URL], list[RequestCall]] = {}
         self._patcher: Any = None
 
-    def _key(self, method: str | HTTPMethod, url: str | URL) -> tuple[str, str]:
-        return (str(method).upper(), str(URL(str(url))))
+    def _key(self, method: str, url: str | URL) -> tuple[str, URL]:
+        return (method.upper(), normalize_url(url))
+
+    def _request_call(self, method: str, **kwargs: Any) -> RequestCall:
+        """Return a request with its default kwargs, copied (lest they are mutated)."""
+        kwargs.setdefault("allow_redirects", True)
+        if method == HTTPMethod.POST:
+            kwargs.setdefault("data", None)
+        return RequestCall((), copy.deepcopy(kwargs))
 
     def __enter__(self) -> Self:
         self._patcher = patch(
@@ -146,9 +173,7 @@ class AioResponses:
         **kwargs: Any,
     ) -> _MockResponse:
         key = self._key(method, str_or_url)
-        self.requests[key].append(kwargs)
-
-        await asyncio.sleep(0)  # as a real request would, yield to the event loop
+        self.requests.setdefault(key, []).append(self._request_call(method, **kwargs))
 
         if self._registered[key]:
             rsp = self._registered[key].pop(0)
@@ -174,7 +199,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | bytes | None = None,
+        body: str | bytes = "",
         content_type: str = "application/json",
         exception: BaseException | None = None,
         callback: Callable[..., object] | None = None,
@@ -201,7 +226,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | bytes | None = None,
+        body: str | bytes = "",
         content_type: str = "application/json",
         exception: BaseException | None = None,
         callback: Callable[..., object] | None = None,
@@ -225,7 +250,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | bytes | None = None,
+        body: str | bytes = "",
         content_type: str = "application/json",
         exception: BaseException | None = None,
         callback: Callable[..., object] | None = None,
@@ -249,7 +274,7 @@ class AioResponses:
         status: int | HTTPStatus = HTTPStatus.OK,
         payload: Any = None,
         headers: dict[str, str] | None = None,
-        body: str | bytes | None = None,
+        body: str | bytes = "",
         content_type: str = "application/json",
         exception: BaseException | None = None,
         callback: Callable[..., object] | None = None,
@@ -266,30 +291,18 @@ class AioResponses:
             callback=callback,
         )
 
-    def _call_matches(self, actual: dict[str, Any], expected: dict[str, Any]) -> bool:
-        return all(actual.get(k) == v for k, v in expected.items())
-
-    def assert_called_once_with(
-        self, url: str, method: str | HTTPMethod, **kwargs: Any
-    ) -> None:
+    def assert_called_once_with(self, url: str, method: str, **kwargs: Any) -> None:
+        """Assert that there was only one request of all, and it was as specified."""
         total = sum(len(calls) for calls in self.requests.values())
         assert total == 1, f"Expected exactly 1 call, got {total}"
-        self.assert_any_call(url, method, **kwargs)
+        self.assert_called_with(url, method, **kwargs)
 
-    def assert_called_with(
-        self, url: str, method: str | HTTPMethod, **kwargs: Any
-    ) -> None:
-        self.assert_any_call(url, method, **kwargs)
-
-    def assert_any_call(
-        self, url: str, method: str | HTTPMethod, **kwargs: Any
-    ) -> None:
-        key = self._key(method, url)
-        calls = self.requests.get(key, [])
+    def assert_called_with(self, url: str, method: str, **kwargs: Any) -> None:
+        """Assert that the last request of this method & URL was as specified."""
+        calls = self.requests.get(self._key(method, url))
         assert calls, f"No calls made to {method} {url}"
-        assert any(self._call_matches(c, kwargs) for c in calls), (
-            f"No call to {method} {url} matched kwargs {kwargs}.\nActual: {calls}"
-        )
+        actual, expected = calls[-1], self._request_call(method, **kwargs)
+        assert actual == expected, f"{method} {url}: {actual} != {expected}"
 
 
 aioresponses = AioResponses

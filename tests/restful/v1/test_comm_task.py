@@ -54,6 +54,7 @@ from evohomeasync.schemas import (
     _TaskIdT,
 )
 from tests.const import URL_BASE_V1
+from tests.managers import HEADERS_AUTH_V1
 
 from .vendor import DHW_ID, GWY_ID, ZON_ID
 
@@ -109,7 +110,10 @@ async def test_from_put(
     )
 
     mock.assert_called_once_with(
-        f"{URL_BASE_V1}/{url}", HTTPMethod.PUT, json={"status": "Scheduled"}
+        f"{URL_BASE_V1}/{url}",
+        HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V1,
+        json={"status": "Scheduled"},
     )
     assert task.id == str(TASK_ID)  # the client keeps it as a str
 
@@ -134,7 +138,9 @@ async def test_get_state(
 
     result = await CommTask(ec1.auth, str(TASK_ID)).get_state()
 
-    mock.assert_called_once_with(URL_TASK, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        URL_TASK, HTTPMethod.GET, headers=HEADERS_AUTH_V1, json=None
+    )
     assert result is state
 
 

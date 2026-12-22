@@ -45,6 +45,7 @@ from evohomeasync2 import (
 )
 from evohomeasync2.schemas.const import TccFailureCode
 from tests.const import URL_BASE_V2
+from tests.managers import HEADERS_AUTH_V2
 
 from .vendor import (
     DHW_ID,
@@ -77,7 +78,9 @@ async def test_zone_get_schedule(
 
     schedule = await zone.get_schedule()
 
-    mock.assert_called_once_with(URL_ZON_SCHEDULE, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        URL_ZON_SCHEDULE, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
 
     assert [d["day_of_week"] for d in schedule] == list(DayOfWeek)  # Monday first
     assert schedule[0]["switchpoints"][0] == {
@@ -96,7 +99,9 @@ async def test_dhw_get_schedule(
 
     schedule = await dhw.get_schedule()
 
-    mock.assert_called_once_with(URL_DHW_SCHEDULE, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        URL_DHW_SCHEDULE, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
 
     assert [d["day_of_week"] for d in schedule] == list(DayOfWeek)
     assert schedule[0]["switchpoints"][0] == {
@@ -116,7 +121,9 @@ async def test_zone_set_schedule(
 
     task = await zone.set_schedule(await zone.get_schedule())
 
-    mock.assert_any_call(URL_ZON_SCHEDULE, HTTPMethod.PUT, json=ZON_SCHEDULE)
+    mock.assert_called_with(
+        URL_ZON_SCHEDULE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=ZON_SCHEDULE
+    )
     assert task.id == TASK["id"]
 
 
@@ -131,7 +138,9 @@ async def test_dhw_set_schedule(
 
     task = await dhw.set_schedule(await dhw.get_schedule())
 
-    mock.assert_any_call(URL_DHW_SCHEDULE, HTTPMethod.PUT, json=DHW_SCHEDULE)
+    mock.assert_called_with(
+        URL_DHW_SCHEDULE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=DHW_SCHEDULE
+    )
     assert task.id == TASK["id"]
 
 
@@ -227,7 +236,9 @@ async def test_put_schedule_without_days(
     with pytest.raises(ApiCallRejectedError) as err:
         await zone._auth.put(f"temperatureZone/{ZON_ID}/schedule", {})
 
-    mock.assert_called_once_with(URL_ZON_SCHEDULE, HTTPMethod.PUT, json={})
+    mock.assert_called_once_with(
+        URL_ZON_SCHEDULE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json={}
+    )
     assert err.value.details == {"code": TccFailureCode.DAY_OF_WEEK_MISSING}
 
 
@@ -249,5 +260,7 @@ async def test_put_schedule_null(
     with pytest.raises(ApiCallRejectedError) as err:
         await zone._auth.request(HTTPMethod.PUT, f"temperatureZone/{ZON_ID}/schedule")
 
-    mock.assert_called_once_with(URL_ZON_SCHEDULE, HTTPMethod.PUT, json=None)
+    mock.assert_called_once_with(
+        URL_ZON_SCHEDULE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=None
+    )
     assert err.value.details == {"code": TccFailureCode.PARAMETER_IS_MISSING}

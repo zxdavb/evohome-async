@@ -39,6 +39,7 @@ from evohomeasync2 import ApiCallFailedError, ApiCallRejectedError, DhwState, Zo
 from evohomeasync2.schemas.const import TccDhwState, TccFailureCode, TccZoneMode
 from evohomeasync2.schemas.state import TccSetDhwModeT
 from tests.const import URL_BASE_V2
+from tests.managers import HEADERS_AUTH_V2
 
 from .vendor import DHW_ID, NOT_THE_USERS_ID, USR_ACCOUNT
 
@@ -104,7 +105,9 @@ async def test_put_mode(
 
     task = await dhw._put_mode(mode, state=state, until_time=until)
 
-    mock.assert_called_once_with(URL_DHW_STATE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_DHW_STATE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=body
+    )
     assert task.id == TASK["id"]
 
 
@@ -174,7 +177,9 @@ async def test_set_mode(
 
     await call(dhw)
 
-    mock.assert_called_once_with(URL_DHW_STATE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_DHW_STATE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=body
+    )
 
 
 @pytest.mark.parametrize(
@@ -272,7 +277,9 @@ async def test_put_mode_parameter_is_missing(
     with pytest.raises(ApiCallRejectedError) as err:
         await dhw._auth.put(url, {})
 
-    mock.assert_called_once_with(URL_DHW_STATE, HTTPMethod.PUT, json={})
+    mock.assert_called_once_with(
+        URL_DHW_STATE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json={}
+    )
     assert err.value.details == {"code": TccFailureCode.PARAMETER_IS_MISSING}
 
 

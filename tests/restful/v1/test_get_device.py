@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.const import URL_BASE_V1
+from tests.managers import HEADERS_AUTH_V1
 
 from .vendor import (
     DEVICES,
@@ -133,7 +134,9 @@ async def test_get(
 
     result = await ec1.auth.request(HTTPMethod.GET, url)
 
-    mock.assert_called_once_with(f"{URL_BASE_V1}/{url}", HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        f"{URL_BASE_V1}/{url}", HTTPMethod.GET, headers=HEADERS_AUTH_V1, json=None
+    )
 
     entity = result[0] if isinstance(result, list) else result
     assert isinstance(entity, dict)

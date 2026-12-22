@@ -27,6 +27,7 @@ from evohomeasync2 import (
 )
 from evohomeasync2.schemas.const import TccFailureCode
 from tests.const import URL_BASE_V2
+from tests.managers import HEADERS_AUTH_V2
 
 from .vendor import TCS_ID
 
@@ -80,7 +81,9 @@ async def test_request_failed(
     with pytest.raises(ApiCallFailedError) as err:
         await auth.request(method, URL, json=json)
 
-    mock.assert_called_once_with(f"{URL_BASE_V2}/{URL}", method, json=json)
+    mock.assert_called_once_with(
+        f"{URL_BASE_V2}/{URL}", method, headers=HEADERS_AUTH_V2, json=json
+    )
 
     assert type(err.value) is expected
     assert err.value.status == status
