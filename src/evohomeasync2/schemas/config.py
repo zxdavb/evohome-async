@@ -115,8 +115,13 @@ if TYPE_CHECKING:
 _MAX_HEAT_SETPOINT_LOWER: Final = 21.0
 _MAX_HEAT_SETPOINT_UPPER: Final = 35.0
 
-_MIN_HEAT_SETPOINT_LOWER: Final = 4.5
+# a ghost zone may have a minHeatSetpoint of 0.0 (see #391): it has to be valid, as it is
+# only after validation that such a zone is identified, and ignored
+_MIN_HEAT_SETPOINT_GHOST: Final = 0.0
+
+_MIN_HEAT_SETPOINT_LOWER: Final = 4.5  # evohome is 5.0
 _MIN_HEAT_SETPOINT_UPPER: Final = 21.0
+
 
 _VALUE_RESOLUTIONS: Final = (0.1, 0.5, 1.0)  # of a zone's setpoint (and its schedule's)
 
@@ -467,7 +472,7 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             ),
             vol.Required(fnc(S2_MIN_HEAT_SETPOINT)): vol.All(
                 float,
-                vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MIN_HEAT_SETPOINT_UPPER),
+                vol.Range(min=_MIN_HEAT_SETPOINT_GHOST, max=_MIN_HEAT_SETPOINT_UPPER),
             ),
             vol.Required(fnc(S2_CAN_CONTROL_COOL)): bool,
             vol.Optional(fnc(S2_MAX_COOL_SETPOINT)): float,  # TODO
