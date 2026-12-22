@@ -38,6 +38,8 @@ from evohomeasync import (
 from evohomeasync.main import SCH_GET_ACCOUNT_INFO, SCH_GET_ACCOUNT_LOCS
 from evohomeasync.schemas import TccFailureCode
 from tests.const import HEADERS_BASE, URL_BASE_V1
+from tests.managers import HEADERS_AUTH_V1
+from tests.restful.helpers import key
 
 from .vendor import (
     DHW_ID,
@@ -77,11 +79,13 @@ async def test_setup(
     headers = HEADERS_BASE | {"sessionId": session_manager.session_id}
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.GET, URL_ACCOUNT_INFO),
-        (HTTPMethod.GET, URL_LOCATIONS),
+        key(HTTPMethod.GET, URL_ACCOUNT_INFO),
+        key(HTTPMethod.GET, URL_LOCATIONS),
     ]
-    mock.assert_any_call(URL_ACCOUNT_INFO, HTTPMethod.GET, headers=headers, json=None)
-    mock.assert_any_call(URL_LOCATIONS, HTTPMethod.GET, headers=headers, json=None)
+    mock.assert_called_with(
+        URL_ACCOUNT_INFO, HTTPMethod.GET, headers=headers, json=None
+    )
+    mock.assert_called_with(URL_LOCATIONS, HTTPMethod.GET, headers=headers, json=None)
 
     # the config, as parsed (its int ids are kept as strs)...
     assert ec1.user_id == str(USR_ID)
@@ -108,7 +112,9 @@ async def test_get_status(
 
     temps = await tcs.get_temperatures()  # calls get_status()
 
-    mock.assert_called_once_with(URL_LOCATIONS, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        URL_LOCATIONS, HTTPMethod.GET, headers=HEADERS_AUTH_V1, json=None
+    )
 
     zon_dev = USR_LOCS[0]["devices"][1]  # its 128.0 is not available
     assert temps == {
@@ -147,8 +153,8 @@ async def test_get_not_the_users(
         await ec1.auth.get(url, schema=SCH_GET_ACCOUNT_LOCS)
 
     assert list(mock.requests) == [  # in this order (so no POST)
-        (HTTPMethod.GET, f"{URL_BASE_V1}/{url}"),
-        (HTTPMethod.GET, URL_ACCOUNT_INFO),
+        key(HTTPMethod.GET, f"{URL_BASE_V1}/{url}"),
+        key(HTTPMethod.GET, URL_ACCOUNT_INFO),
     ]
 
     assert err.value.status == HTTPStatus.UNAUTHORIZED
@@ -175,7 +181,9 @@ async def test_get_timeout(
     with pytest.raises(ApiCallFailedError) as err:
         await ec1.auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
 
-    mock.assert_called_once_with(URL_ACCOUNT_INFO, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        URL_ACCOUNT_INFO, HTTPMethod.GET, headers=HEADERS_AUTH_V1, json=None
+    )
 
     assert type(err.value) is ApiConnectionFailedError
     assert err.value.reason is ApiCallErrorReason.CONNECTION_FAILED

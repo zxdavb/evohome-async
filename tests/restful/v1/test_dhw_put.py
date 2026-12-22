@@ -41,6 +41,7 @@ import pytest
 from evohomeasync import ApiCallRejectedError
 from evohomeasync.schemas import TccDhwMode, TccFailureCode, _TaskIdT
 from tests.const import URL_BASE_V1
+from tests.managers import HEADERS_AUTH_V1
 
 from .vendor import DHW_ID
 
@@ -92,7 +93,9 @@ async def test_set_dhw(
 
     await call(dhw)
 
-    mock.assert_called_once_with(URL_DHW_MODE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_DHW_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V1, json=body
+    )
 
 
 async def test_put_mode_only(
@@ -109,7 +112,9 @@ async def test_put_mode_only(
 
     await dhw._auth.put(url, {"mode": TccDhwMode.DHW_OFF})
 
-    mock.assert_called_once_with(URL_DHW_MODE, HTTPMethod.PUT, json={"mode": "DHWOff"})
+    mock.assert_called_once_with(
+        URL_DHW_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V1, json={"mode": "DHWOff"}
+    )
 
 
 @pytest.mark.parametrize(

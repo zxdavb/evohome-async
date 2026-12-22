@@ -47,6 +47,7 @@ from evohomeasync2.schemas.config import (
 )
 from evohomeasync2.schemas.const import TccFailureCode
 from tests.const import URL_BASE_V2
+from tests.managers import HEADERS_AUTH_V2
 
 from .vendor import (
     DHW_CONFIG,
@@ -174,7 +175,9 @@ async def test_get(
 
     result = await ec2.auth.get(url, schema=schema)
 
-    mock.assert_called_once_with(f"{URL_BASE_V2}/{url}", HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        f"{URL_BASE_V2}/{url}", HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
     assert id_key in result
     if id_ is not None:
         assert result[id_key] == id_
@@ -212,7 +215,9 @@ async def test_get_sans_tcss(
 
     result = await ec2.auth.request(HTTPMethod.GET, url)
 
-    mock.assert_called_once_with(f"{URL_BASE_V2}/{url}", HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        f"{URL_BASE_V2}/{url}", HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
     assert isinstance(result, dict)
     assert "temperature_control_systems" not in str(result)
 
@@ -233,7 +238,9 @@ async def test_location_get_config(
 
     result = await loc._get_config()
 
-    mock.assert_called_once_with(url, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        url, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
     assert result["location_info"]["location_id"] == LOC_ID
     assert loc.config["time_zone"]["time_zone_id"] == "GMTStandardTime"
 
@@ -252,7 +259,9 @@ async def test_zone_get_status(
     with caplog.at_level(logging.WARNING):
         result = await zone._get_status()
 
-    mock.assert_called_once_with(url, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        url, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
     assert result["zone_id"] == ZON_ID
     assert zone.temperature == ZON_STATUS["temperatureStatus"]["temperature"]
     assert "prefer Location.get_status()" in caplog.text
@@ -272,7 +281,9 @@ async def test_dhw_get_status(
     with caplog.at_level(logging.WARNING):
         result = await dhw._get_status()
 
-    mock.assert_called_once_with(url, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        url, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
     assert result["dhw_id"] == DHW_ID
     assert "prefer Location.get_status()" in caplog.text
 

@@ -50,6 +50,7 @@ from evohomeasync.schemas import (
     _TaskIdT,
 )
 from tests.const import URL_BASE_V1
+from tests.managers import HEADERS_AUTH_V1
 
 from .vendor import ZON_ID, ZON_ID_2
 
@@ -113,7 +114,9 @@ async def test_set_heat_setpoint(
 
     task = await zone._set_heat_setpoint(status, value=value, next_time=next_time)
 
-    mock.assert_called_once_with(URL_ZON_MODE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_ZON_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V1, json=body
+    )
     assert task.id == str(TASK["id"])
 
 
@@ -154,7 +157,9 @@ async def test_set_temperature(
 
     await call(zone)
 
-    mock.assert_called_once_with(URL_ZON_MODE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_ZON_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V1, json=body
+    )
 
 
 async def test_changeable_values(
@@ -184,6 +189,7 @@ async def test_changeable_values(
     mock.assert_called_once_with(
         f"{URL_BASE_V1}/{url}",
         HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V1,
         json={
             "mode": "Off",
             "heatSetpoint": {"value": None, "status": "Scheduled", "nextTime": None},

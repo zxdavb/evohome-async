@@ -23,6 +23,7 @@ from evohomeasync2.auth import (
     SZ_REFRESH_TOKEN,
     AbstractTokenManager,
 )
+from tests.const import HEADERS_BASE
 
 if TYPE_CHECKING:
     import aiohttp
@@ -31,6 +32,10 @@ if TYPE_CHECKING:
 FAKE_BEARER: Final = "ncw..."
 FAKE_REFRESH: Final = "ryx..."
 FAKE_SESSION: Final = "123..."
+
+# the headers of a GET or PUT, when sent with the above
+HEADERS_AUTH_V1: Final = HEADERS_BASE | {"sessionId": FAKE_SESSION}
+HEADERS_AUTH_V2: Final = HEADERS_BASE | {"Authorization": f"bearer {FAKE_BEARER}"}
 
 _VALIDITY: Final = td(minutes=15)  # as the vendor's (for its access token)
 

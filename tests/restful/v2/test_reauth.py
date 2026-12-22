@@ -36,6 +36,7 @@ from evohomeasync2.auth import (
 from evohomeasync2.main import SCH_USR_ACCOUNT
 from evohomeasync2.schemas.const import TccFailureCode, TccOAuthError
 from tests.const import URL_BASE_V2, URL_CRED_V2
+from tests.restful.helpers import key
 
 from .vendor import TOKEN, USR_ACCOUNT, USR_ID, ZON_ID
 
@@ -48,7 +49,7 @@ if TYPE_CHECKING:
         TccOAuthErrorResponseT,
         TccTaskResponseT,
     )
-    from tests.aioresponses import AioResponses
+    from tests.aioresponses import AioResponses, RequestCall
     from tests.managers import TokenManager
 
 
@@ -82,10 +83,10 @@ _LOG_REFRESH: Final = (
 
 
 def _bearers(
-    calls: list[dict[str, dict[str, str]]],
+    calls: list[RequestCall],
 ) -> list[str]:
     """Return the access token that was sent with each request."""
-    return [c["headers"]["Authorization"].removeprefix("bearer ") for c in calls]
+    return [c.kwargs["headers"]["Authorization"].removeprefix("bearer ") for c in calls]
 
 
 async def test_token_rejected(
@@ -112,13 +113,17 @@ async def test_token_rejected(
     assert result == TASK
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.PUT, URL_PUT),
-        (HTTPMethod.GET, URL_PROBE),
-        (HTTPMethod.POST, URL_CRED_V2),
+        key(HTTPMethod.PUT, URL_PUT),
+        key(HTTPMethod.GET, URL_PROBE),
+        key(HTTPMethod.POST, URL_CRED_V2),
     ]
-    puts = mock.requests[(HTTPMethod.PUT, URL_PUT)]
+    puts = mock.requests[key(HTTPMethod.PUT, URL_PUT)]
     assert _bearers(puts) == [old_bearer, TOKEN["access_token"]]
-    assert puts[0]["json"] == puts[1]["json"] == {"setpointMode": "FollowSchedule"}
+    assert (
+        puts[0].kwargs["json"]
+        == puts[1].kwargs["json"]
+        == {"setpointMode": "FollowSchedule"}
+    )
 
     assert token_manager.access_token == TOKEN["access_token"]
     assert caplog.record_tuples == [_LOG_REJECTED]
@@ -140,7 +145,7 @@ async def test_probe_url_rejected(
     result = await auth.get("userAccount", schema=SCH_USR_ACCOUNT)
 
     assert result["user_id"] == USR_ID
-    assert _bearers(mock.requests[(HTTPMethod.GET, URL_PROBE)]) == [
+    assert _bearers(mock.requests[key(HTTPMethod.GET, URL_PROBE)]) == [
         old_bearer,
         TOKEN["access_token"],
     ]
@@ -171,10 +176,10 @@ async def test_token_rejected_twice(
     assert err.value.details == {"code": TccFailureCode.UNAUTHORIZED}
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.GET, URL_PROBE),
-        (HTTPMethod.POST, URL_CRED_V2),
+        key(HTTPMethod.GET, URL_PROBE),
+        key(HTTPMethod.POST, URL_CRED_V2),
     ]
-    assert _bearers(mock.requests[(HTTPMethod.GET, URL_PROBE)]) == [
+    assert _bearers(mock.requests[key(HTTPMethod.GET, URL_PROBE)]) == [
         old_bearer,
         TOKEN["access_token"],
     ]
@@ -301,7 +306,10 @@ async def test_token_refreshed_meanwhile(
 
     assert result["user_id"] == USR_ID
 
-    assert list(mock.requests) == [(HTTPMethod.GET, URL_PROBE)]  # so no POST
-    assert _bearers(mock.requests[HTTPMethod.GET, URL_PROBE]) == [old_bearer, refreshed]
+    assert list(mock.requests) == [key(HTTPMethod.GET, URL_PROBE)]  # so no POST
+    assert _bearers(mock.requests[key(HTTPMethod.GET, URL_PROBE)]) == [
+        old_bearer,
+        refreshed,
+    ]
 
     assert token_manager.access_token == refreshed  # not cleared

@@ -12,9 +12,11 @@ as a consumer's are (see tests/managers.py): so each test starts with a valid se
 id / access token of its own, and no test depends on another.
 
 The conventions of these tests:
-- a request is asserted via `mock.assert_called_once_with(url, method, json=...)`,
-  whose kwargs are a partial match: so pass `json=` explicitly (an absent body is
-  `json=None`), lest any body pass
+- a request is asserted via `mock.assert_called_once_with(url, method, headers=...,
+  json=...)`, or, if there are others, via `mock.assert_called_with()` (which is of the
+  last request of that method & URL): all of its kwargs are compared, so each must be
+  given (an absent body is `json=None`)
+- the requests made are in `mock.requests`, by `key(method, url)` (see helpers.py)
 - an error is asserted by its exception class, and its `status`, `reason` and
   `details["code"]`
 - a recorded response is literal JSON, typed as its `Final[Tcc*T]` (see the vendor.py

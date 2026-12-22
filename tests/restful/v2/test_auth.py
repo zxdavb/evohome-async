@@ -64,6 +64,7 @@ from tests.const import (
     URL_CRED_V2,
 )
 from tests.managers import TokenManager
+from tests.restful.helpers import key, yield_to_others
 
 from .vendor import TOKEN, USR_ACCOUNT, USR_ID
 
@@ -258,10 +259,9 @@ async def test_refresh_grant_invalid(
     with caplog.at_level(logging.DEBUG):  # the hint would be logged at DEBUG
         await token_manager.fetch_access_token()
 
-    assert mock.requests[(HTTPMethod.POST, URL_CRED_V2)] == [
-        {"headers": HEADERS_CRED_V2, "data": _REFRESH_GRANT},
-        {"headers": HEADERS_CRED_V2, "data": _PASSWORD_GRANT},
-    ]
+    posts = mock.requests[key(HTTPMethod.POST, URL_CRED_V2)]
+    assert [p.kwargs["data"] for p in posts] == [_REFRESH_GRANT, _PASSWORD_GRANT]
+    assert all(p.kwargs["headers"] == HEADERS_CRED_V2 for p in posts)
     assert token_manager.access_token == TOKEN["access_token"]
 
     assert caplog.record_tuples[:4] == [
@@ -321,9 +321,13 @@ async def test_password_grant_invalid_concurrently(
 
     _clear_tokens(token_manager)
 
-    mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
+    mock.post(
+        URL_CRED_V2,
+        status=HTTPStatus.BAD_REQUEST,
+        payload=_INVALID_GRANT,
+        callback=yield_to_others,  # so the other callers queue behind the first
+    )
 
-    # the POST yields (see mock), so the other callers queue behind the first
     with (
         caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
         patch.object(
@@ -336,7 +340,7 @@ async def test_password_grant_invalid_concurrently(
         )
 
         assert all(isinstance(r, BadUserCredentialsError) for r in results)
-        assert len(mock.requests[(HTTPMethod.POST, URL_CRED_V2)]) == 1
+        assert len(mock.requests[key(HTTPMethod.POST, URL_CRED_V2)]) == 1
         save.assert_not_awaited()
         assert [r.message for r in caplog.records].count(HINT_BAD_CREDS) == 1
 
@@ -346,8 +350,11 @@ async def test_password_grant_invalid_concurrently(
         with pytest.raises(BadUserCredentialsError):
             await token_manager.get_access_token()
 
-    posts = mock.requests[(HTTPMethod.POST, URL_CRED_V2)]
-    assert [p["data"] for p in posts] == [_PASSWORD_GRANT, _PASSWORD_GRANT]  # 2 POSTs
+    posts = mock.requests[key(HTTPMethod.POST, URL_CRED_V2)]
+    assert [p.kwargs["data"] for p in posts] == [
+        _PASSWORD_GRANT,
+        _PASSWORD_GRANT,
+    ]  # 2 POSTs
     assert token_manager.is_token_valid() is False
 
 
@@ -560,6 +567,7 @@ async def test_bearer(
         HTTPMethod.GET,
         headers=HEADERS_BASE
         | {"Authorization": f"bearer {token_manager.access_token}"},
+        json=None,
     )
     assert result["user_id"] == USR_ID
 
@@ -583,13 +591,13 @@ async def test_bearer_fetched(
         await auth.get("userAccount", schema=SCH_USR_ACCOUNT)
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.POST, URL_CRED_V2),
-        (HTTPMethod.GET, f"{URL_BASE_V2}/userAccount"),
+        key(HTTPMethod.POST, URL_CRED_V2),
+        key(HTTPMethod.GET, f"{URL_BASE_V2}/userAccount"),
     ]
-    mock.assert_any_call(
+    mock.assert_called_with(
         URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_PASSWORD_GRANT
     )
-    mock.assert_any_call(
+    mock.assert_called_with(
         f"{URL_BASE_V2}/userAccount",
         HTTPMethod.GET,
         headers=HEADERS_BASE | {"Authorization": f"bearer {TOKEN['access_token']}"},
