@@ -312,7 +312,7 @@ test by what it touches:
 - if the code under test runs inside `Auth.request` or below (i.e. it is on the wire),
   the test belongs in `restful`
 - else, if the test uses any private name (e.g. `_evohome`, `_clear_config`), it belongs
-  in `internal` (`tests/internal/test_public_names.py` checks that `public` uses none)
+  in `internal` (`tests/public/test_public_names.py` checks that `public` uses none)
 - else, in `public`: a change to it is a change to the public API
 
 `vendor` is skipped unless `_DBG_USE_REAL_AIOHTTP` (in `tests/const.py`) is set and

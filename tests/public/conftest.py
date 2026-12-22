@@ -1,7 +1,7 @@
 """Fixtures for the tests of the library's public API, i.e. as a consumer uses it.
 
 These tests use only public names: tests/internal is for those that need others (as
-tests/internal/test_public_names.py checks). The vendor is faked (see tests/fakes.py).
+test_public_names.py checks). The vendor is faked (see tests/fakes.py).
 """
 
 from __future__ import annotations

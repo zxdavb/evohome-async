@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-PUBLIC_SUITE = Path(__file__).parent.parent / "public"
+PUBLIC_SUITE = Path(__file__).parent  # this module included
 
 
 def _is_private(name: str) -> bool:
