@@ -818,7 +818,10 @@ class _ScheduleBase[
                     f"{self}: Invalid schedule: {err}",
                 ) from err
 
-            assert isinstance(schedule, list)  # mypy
+            if not isinstance(schedule, list):  # is valid JSON, but e.g. {} or null
+                raise exc.InvalidSetScheduleError(
+                    f"{self}: Invalid schedule: is not a list of days",
+                )
 
         else:
             raise exc.InvalidSetScheduleError(
