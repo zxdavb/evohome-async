@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from evohomeasync2 import EvohomeClient as EvohomeClientV2
+from evohomeasync2.auth import Auth
 from tests.const import URL_BASE_V2
 from tests.managers import TokenManager, token_manager_with_valid_token
 
@@ -26,6 +27,18 @@ def token_manager(
 ) -> TokenManager:
     """Return an in-memory token manager, with a valid access token (of the test's own)."""
     return token_manager_with_valid_token(credentials, client_session)
+
+
+@pytest.fixture
+def auth(
+    token_manager: TokenManager,
+    client_session: aiohttp.ClientSession,
+) -> Auth:
+    """Return an Auth (of the GETs & PUTs), whose access token is valid (see above).
+
+    For a test of a request as such (rather than of a client's method that makes it).
+    """
+    return Auth(token_manager, client_session)
 
 
 @pytest.fixture

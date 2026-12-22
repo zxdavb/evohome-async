@@ -1,4 +1,8 @@
-"""Test the v2 token manager."""
+"""Test the v2 token manager above the wire (as the CLI's TokenCacheManager).
+
+Its requests (the token POST, and the bearer it gives) are tested in tests/restful/v2
+(test_auth.py and test_reauth.py).
+"""
 
 from __future__ import annotations
 
@@ -7,15 +11,10 @@ import json
 import logging
 import uuid
 from datetime import UTC, datetime as dt, timedelta as td
-from http import HTTPMethod, HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
-from _evohome.const import HINT_BAD_CREDS
 from evohome_cli.auth import TokenCacheManager
-from evohomeasync2 import exceptions as exc
 from evohomeasync2.auth import (
     CREDS_REFRESH_TOKEN,
     SZ_ACCESS_TOKEN,
@@ -23,115 +22,16 @@ from evohomeasync2.auth import (
     SZ_REFRESH_TOKEN,
 )
 from evohomeasync2.schemas.const import OAUTH_GRANT_TYPE, OAUTH_REFRESH_TOKEN
-from tests.aioresponses import aioresponses
-from tests.const import HEADERS_CRED_V2, URL_CRED_V2
-
-from .test_v2_urls_cred import POST_CREDS  # HACK, should be in const.py, or a fixture
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     import aiohttp
+    import pytest
     from freezegun.api import FrozenDateTimeFactory
 
     from evohome_cli.auth import CacheDataT
     from evohomeasync2.auth import EvoAccessTokenEntryT
-
-
-async def test_get_auth_token(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    cache_path: Path,
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """Test .get_access_token() and .is_access_token_valid() methods."""
-
-    def server_response() -> dict[str, int | str]:
-        """Return the server response to a valid authorization request."""
-        return {
-            "access_token": str(uuid.uuid4()),
-            "token_type": "bearer",
-            "expires_in": 1800,
-            "refresh_token": str(uuid.uuid4()),
-        }
-
-    # start with an empty cache
-    token_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-
-    #
-    # have not yet called get_access_token (so not loaded cache either)
-    assert token_manager.is_token_valid() is False
-
-    with aioresponses() as rsp:
-        response = {
-            "error": "invalid_grant",
-        }
-        rsp.post(URL_CRED_V2, status=HTTPStatus.UNAUTHORIZED, payload=response)
-
-        with pytest.raises(exc.BadUserCredentialsError):
-            await token_manager.get_access_token()
-
-        rsp.assert_called_once_with(POST_CREDS[0], POST_CREDS[1], **POST_CREDS[2])
-
-    assert token_manager.is_token_valid() is False
-
-    #
-    # test HTTPStatus.OK
-    payload = server_response()
-
-    with aioresponses() as rsp:
-        rsp.post(URL_CRED_V2, payload=payload)
-
-        assert await token_manager.get_access_token() == payload["access_token"]
-
-        rsp.assert_called_once_with(POST_CREDS[0], POST_CREDS[1], **POST_CREDS[2])
-
-    assert token_manager.is_token_valid() is True
-
-    #
-    # check doesn't invoke the URL again, as session_id still valid
-    freezer.tick(600)  # advance time by 5 minutes
-
-    with patch("aiohttp.ClientSession.post", new_callable=AsyncMock) as mok:
-        assert await token_manager.get_access_token() == payload["access_token"]
-
-        mok.assert_not_called()
-
-    assert token_manager.is_token_valid() is True
-
-    #
-    # check does invoke the URL, as access token now expired
-    freezer.tick(1200)  # advance time by another 10 minutes, 15 total
-
-    assert token_manager.is_token_valid() is False
-
-    #
-    # check does invoke the URL, as access token now expired
-    data_token = {  # to assert POST was called with this data
-        "grant_type": "refresh_token",
-        "scope": "EMEA-V1-Basic EMEA-V1-Anonymous",
-        "refresh_token": payload["refresh_token"],
-    }
-    payload = server_response()
-
-    with aioresponses() as rsp:
-        rsp.post(URL_CRED_V2, payload=payload)
-
-        assert await token_manager.get_access_token() == payload["access_token"]
-
-        rsp.assert_called_once_with(
-            URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=data_token
-        )
-
-    assert token_manager.is_token_valid() is True
-
-    #
-    # test clear_access_token()
-    token_manager.clear_access_token()
-
-    assert token_manager.is_token_valid() is False
 
 
 async def test_token_manager(  # noqa: PLR0917  # pytest injects fixtures by keyword
@@ -295,61 +195,6 @@ async def test_concurrent_get_access_token_fetches_once(
     save.assert_awaited_once()
 
 
-_INVALID_GRANT: Final = {"error": "invalid_grant"}
-
-
-async def test_concurrent_get_access_token_failure(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    cache_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Test that concurrent callers of .get_access_token() share a failed fetch."""
-
-    token_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-
-    real_fetch = token_manager._fetch_access_token
-
-    async def _fetch_access_token(credentials: dict[str, str]) -> None:
-        for _ in range(3):  # yield, so that the other callers queue behind this one
-            await asyncio.sleep(0)
-        await real_fetch(credentials)  # the real request, so _post_request() raises
-
-    with (
-        aioresponses() as rsp,
-        caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
-        patch.object(
-            token_manager, "_fetch_access_token", side_effect=_fetch_access_token
-        ) as fetch,
-        patch.object(
-            token_manager, "save_access_token", new_callable=AsyncMock
-        ) as save,
-    ):
-        rsp.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
-
-        results = await asyncio.gather(
-            *(token_manager.get_access_token() for _ in range(5)),
-            return_exceptions=True,
-        )
-
-        assert all(isinstance(r, exc.BadUserCredentialsError) for r in results)
-        assert fetch.call_count == 1
-        save.assert_not_awaited()
-        assert [r.message for r in caplog.records].count(HINT_BAD_CREDS) == 1
-
-        # a failure is shared only with the callers queued behind it, not later ones
-        fetch.reset_mock()
-        rsp.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
-        with pytest.raises(exc.BadUserCredentialsError):
-            await token_manager.get_access_token()
-
-        fetch.assert_called_once()
-
-    assert token_manager.is_token_valid() is False
-
-
 def test_credential_locks_are_independent(
     client_session: aiohttp.ClientSession,
     credentials: tuple[str, str],
@@ -387,50 +232,6 @@ def test_access_token_round_trip(
     assert manager.is_token_valid() is True
 
     assert manager.export_access_token() == tokens
-
-
-async def test_rejected_refresh_token_is_not_bad_credentials(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    cache_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Test an invalid_grant of a refresh token is not one of the user's credentials.
-
-    Only the client_id/secret are user credentials, so the token manager falls back to
-    them (it is not a BadUserCredentialsError, and there is no hint to check them).
-    """
-
-    token_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-    token_manager.import_access_token(
-        {
-            "access_token": "-- expired access token --",
-            "access_token_expires": (dt.now(tz=UTC) - td(minutes=1)).isoformat(),
-            "refresh_token": "-- rejected refresh token --",
-        }
-    )
-
-    with (
-        aioresponses() as rsp,
-        caplog.at_level(logging.DEBUG),  # the hint would be logged at DEBUG
-        patch.object(token_manager, "save_access_token", new_callable=AsyncMock),
-    ):
-        rsp.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
-        rsp.post(
-            URL_CRED_V2,
-            payload={
-                "access_token": "-- access token --",
-                "token_type": "bearer",
-                "expires_in": 1800,
-                "refresh_token": "-- refresh token --",
-            },
-        )
-
-        assert await token_manager.get_access_token() == "-- access token --"
-
-    assert HINT_BAD_CREDS not in [r.message for r in caplog.records]
 
 
 async def test_cache_keeps_a_refresh_token(
