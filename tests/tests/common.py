@@ -3,13 +3,28 @@
 from __future__ import annotations
 
 import inspect
+import json
 from datetime import datetime as dt
 from functools import cached_property
+from typing import TYPE_CHECKING
 
 import yaml
 from freezegun.api import FakeDatetime  # to check schedules, setpoints
 
 from _evohome import exceptions as exc
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+def has_status(folder: Path) -> bool:
+    """Return False if a v2 fixture has locations, but no status (it is config-only).
+
+    Such a fixture can't instantiate a client, so is of no use to most tests.
+    """
+
+    locations = json.loads((folder / "user_locations.json").read_text())
+    return not locations or any(folder.glob("status_*.json"))
 
 
 def datetime_representer(dumper: yaml.Dumper, data: dt) -> yaml.nodes.ScalarNode:

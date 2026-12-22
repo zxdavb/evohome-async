@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 from unittest.mock import patch
@@ -21,7 +20,7 @@ from evohomeasync2.const import (
     SZ_ZONE_ID,
 )
 
-from .common import serializable_attrs
+from .common import has_status, serializable_attrs
 from .conftest import FIXTURES_V2 as FIXTURES
 from .const import PUT_RESPONSE_V2
 
@@ -57,18 +56,11 @@ _CONFIG_FIXTURES: Final = ("default",)
 _RESTORE_FIXTURES: Final = ("default", "system_007")
 
 
-def _has_status(folder: Path) -> bool:
-    """Return False if a fixture has locations, but no status (it is config-only)."""
-
-    locations = json.loads((folder / "user_locations.json").read_text())
-    return not locations or any(folder.glob("status_*.json"))
-
-
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     folders = sorted(
         p
         for p in Path(FIXTURES).glob("*")
-        if p.is_dir() and not p.name.startswith("_") and _has_status(p)
+        if p.is_dir() and not p.name.startswith("_") and has_status(p)
     )
 
     names: tuple[str, ...] | None = {

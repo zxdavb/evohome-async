@@ -11,6 +11,7 @@ import pytest
 
 from evohomeasync2 import EvohomeClient as EvohomeClientV2
 
+from .common import has_status
 from .conftest import FIXTURES_V2 as FIXTURES, auth_get, load_fixture
 
 if TYPE_CHECKING:
@@ -22,7 +23,9 @@ if TYPE_CHECKING:
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     folders = [
-        p for p in Path(FIXTURES).glob("*") if p.is_dir() and not p.name.startswith("_")
+        p
+        for p in Path(FIXTURES).glob("*")
+        if p.is_dir() and not p.name.startswith("_") and has_status(p)
     ]
 
     if not folders:
