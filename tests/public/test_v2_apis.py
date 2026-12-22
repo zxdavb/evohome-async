@@ -68,17 +68,28 @@ async def test_ctl_set_mode_sans_until(
 
 # Test input flexibility (accept str/StrEnum mode/state, dt|str until)...
 
+# NOTE: a StrEnum is equal to its str, so also check that a str is coerced (via `is`)
 
-async def test_dhw_set_state_accepts_str_inputs(
+
+@pytest.mark.parametrize(
+    ("state", "until"),
+    [
+        pytest.param(DhwState.ON, dt(2025, 7, 13, 12, 0, tzinfo=UTC), id="enum"),
+        pytest.param("on", "2025-07-13T12:00:00Z", id="str"),
+    ],
+)
+async def test_dhw_set_state(
     put_requests: AsyncMock,
     dhw: HotWater,
     freezer: FrozenDateTimeFactory,
+    state: DhwState | str,
+    until: dt | str,
 ) -> None:
-    """A string state and an ISO-string until are accepted and normalised."""
+    """Test set_state() accepts a state & until as either type (and normalises them)."""
 
     freezer.move_to("2025-07-10T12:00:00Z")
 
-    await dhw.set_state("on", until="2025-07-13T12:00:00Z")  # instead of DhwState.ON
+    await dhw.set_state(state, until=until)
 
     EXPECTED_JSON = {
         "mode": ZoneMode.TEMPORARY_OVERRIDE,
@@ -87,6 +98,7 @@ async def test_dhw_set_state_accepts_str_inputs(
     }
 
     assert put_requests.call_args[1] == {"json": EXPECTED_JSON}
+    assert put_requests.call_args[1]["json"]["state"] is DhwState.ON
 
 
 @pytest.mark.parametrize(
@@ -231,21 +243,21 @@ async def test_ctl_set_mode_temporary(
     assert json["time_until"] == expected  # the same instant, whatever its TZ
 
 
+@pytest.mark.parametrize("system_mode", [SystemMode.AWAY, "away"], ids=["enum", "str"])
 async def test_ctl_set_mode_permanent(
     put_requests: AsyncMock,
     tcs: ControlSystem,
+    system_mode: SystemMode | str,
 ) -> None:
-    """Test set_mode() without a duration/period sets the mode indefinitely.
-
-    A snake_case string mode is accepted (and coerced to the StrEnum).
-    """
+    """Test set_mode() without a duration/period sets the mode indefinitely."""
 
     url = f"temperatureControlSystem/{tcs.id}/mode"
     mode = {"system_mode": SystemMode.AWAY, "permanent": True}
 
-    await tcs.set_mode("away")  # instead of SystemMode.AWAY
+    await tcs.set_mode(system_mode)
 
     put_requests.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
+    assert put_requests.call_args[1]["json"]["system_mode"] is SystemMode.AWAY
 
 
 # no known system has such a mode, so this one is made up
@@ -881,13 +893,19 @@ async def test_zon_set_mode_warns_temperature(
     assert match in caplog.text
 
 
-async def test_zon_set_mode_accepts_strings(
+@pytest.mark.parametrize(
+    "mode",
+    [ZoneMode.PERMANENT_OVERRIDE, "permanent_override"],
+    ids=["enum", "str"],
+)
+async def test_zon_set_mode_permanent(
     put_requests: AsyncMock,
     zone: Zone,
+    mode: ZoneMode | str,
 ) -> None:
-    """Test a zone's set_mode() PUTs a string mode as a ZoneMode, indefinitely."""
+    """Test a zone's set_mode() PUTs a mode as a ZoneMode, indefinitely."""
 
-    await zone.set_mode("permanent_override", temperature=20.5)
+    await zone.set_mode(mode, temperature=20.5)
 
     put_requests.assert_awaited_once_with(
         HTTPMethod.PUT,
@@ -897,18 +915,30 @@ async def test_zon_set_mode_accepts_strings(
             "heat_setpoint_value": 20.5,
         },
     )
+    json = put_requests.call_args[1]["json"]
+    assert json["setpoint_mode"] is ZoneMode.PERMANENT_OVERRIDE
 
 
-async def test_dhw_set_mode_accepts_strings(
+@pytest.mark.parametrize(
+    ("mode", "state"),
+    [(ZoneMode.PERMANENT_OVERRIDE, DhwState.ON), ("permanent_override", "on")],
+    ids=["enum", "str"],
+)
+async def test_dhw_set_mode_permanent(
     put_requests: AsyncMock,
     dhw: HotWater,
+    mode: ZoneMode | str,
+    state: DhwState | str,
 ) -> None:
-    """Test a DHW's set_mode() PUTs string mode/state as enums, indefinitely."""
+    """Test a DHW's set_mode() PUTs a mode & state as enums, indefinitely."""
 
-    await dhw.set_mode("permanent_override", state="on")
+    await dhw.set_mode(mode, state=state)
 
     put_requests.assert_awaited_once_with(
         HTTPMethod.PUT,
         f"domesticHotWater/{dhw.id}/state",
         json={"mode": ZoneMode.PERMANENT_OVERRIDE, "state": DhwState.ON},
     )
+    json = put_requests.call_args[1]["json"]
+    assert json["mode"] is ZoneMode.PERMANENT_OVERRIDE
+    assert json["state"] is DhwState.ON
