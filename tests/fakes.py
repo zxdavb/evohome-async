@@ -113,7 +113,10 @@ FIXTURES_V2 = Path(__file__).parent / "fixtures_v2"
 
 
 def _load_fixture(folder: Path, file_name: str) -> JsonArrayType | JsonObjectType:
-    """Load a fixture file; fail the test if not present (no default/fallback)."""
+    """Load a fixture file; fail the test if it is not present.
+
+    There is no fallback to the default folder.
+    """
 
     try:
         return load_fixture(folder / file_name)
