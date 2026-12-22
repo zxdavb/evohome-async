@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import json
 import logging
-import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -12,17 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from evohomeasync2 import EvohomeClient as EvohomeClientV2
-from evohomeasync2.schemas.const import (
-    S2_GATEWAYS,
-    S2_MIN_HEAT_SETPOINT,
-    S2_MODEL_TYPE,
-    S2_SETPOINT_CAPABILITIES,
-    S2_TEMPERATURE_CONTROL_SYSTEMS,
-    S2_ZONE_ID,
-    S2_ZONES,
-    TccZoneModelType,
-)
-from tests.common import get_tcs, has_status
+from tests.common import has_status
 from tests.fakes import FIXTURES_V2 as FIXTURES, auth_get, load_fixture
 
 if TYPE_CHECKING:
@@ -81,39 +69,6 @@ async def test_system_warnings(
                 await loc.get_status()
 
     assert caplog.record_tuples == snapshot
-
-
-async def test_ghost_zone_with_min_setpoint_of_zero(
-    token_manager: TokenManager,
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A ghost zone is ignored, with a warning, even if its minHeatSetpoint is 0.0.
-
-    It must not fail validation, as then none of the user's locations would load (#391).
-    """
-
-    folder = Path(FIXTURES) / "hass_110065"  # has 6 zones, the last is a ghost
-    shutil.copy(folder / "user_account.json", tmp_path)
-
-    locations = json.loads((folder / "user_locations.json").read_text())
-    tcs = locations[0][S2_GATEWAYS][0][S2_TEMPERATURE_CONTROL_SYSTEMS][0]
-
-    *zones, ghost = tcs[S2_ZONES]
-    assert ghost[S2_MODEL_TYPE] == TccZoneModelType.UNKNOWN
-    ghost[S2_SETPOINT_CAPABILITIES][S2_MIN_HEAT_SETPOINT] = 0.0
-
-    (tmp_path / "user_locations.json").write_text(json.dumps(locations))
-
-    with (
-        patch("evohomeasync2.auth.Auth.get", auth_get(tmp_path)),
-        caplog.at_level(logging.WARNING),
-    ):
-        ec2 = EvohomeClientV2(token_manager)
-        await ec2.setup()
-
-    assert [z.id for z in get_tcs(ec2).zones] == [z[S2_ZONE_ID] for z in zones]
-    assert f"zone_id='{ghost[S2_ZONE_ID]}' ignored" in caplog.text
 
 
 async def test_multi_location_warning_once_per_config_load(

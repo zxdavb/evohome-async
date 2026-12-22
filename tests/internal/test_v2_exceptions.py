@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from datetime import UTC, datetime as dt
 from http import HTTPStatus
 from pathlib import Path
@@ -13,15 +14,19 @@ import pytest
 
 from _evohome import exceptions as _exc
 from _evohome.exceptions import DEFAULT_RETRY_AFTER
+from _evohome.helpers import Case, convert_keys_to_snake_case
 from evohomeasync2 import ControlSystem, EvohomeClient, Zone, exceptions as exc
 from evohomeasync2.const import (
     SZ_GATEWAYS,
+    SZ_MIN_HEAT_SETPOINT,
     SZ_MODEL_TYPE,
+    SZ_SETPOINT_CAPABILITIES,
     SZ_TEMPERATURE_CONTROL_SYSTEMS,
     SZ_ZONE_ID,
     SZ_ZONES,
     ZoneModelType,
 )
+from evohomeasync2.schemas.config import factory_zon_config
 from tests.common import exceptions_constructed, get_zon
 from tests.const import TEST_LOC_IDX
 from tests.fakes import FIXTURES_V2 as FIXTURES
@@ -202,6 +207,22 @@ async def test_ghost_zone(
         Zone(zone.tcs, config)
 
     assert exc_info.value.reason is exc.ResponseErrorReason.ZONE_MODEL_UNKNOWN
+
+
+def test_ghost_zone_min_setpoint() -> None:
+    """Test a ghost zone's config is valid, even with a min_heat_setpoint of 0 (#391).
+
+    If it were not, none of the user's config would load.
+    """
+
+    file = Path(FIXTURES) / "hass_110065" / "user_locations.json"
+    config = convert_keys_to_snake_case(json.loads(file.read_text()))
+
+    ghost = config[0][SZ_GATEWAYS][0][SZ_TEMPERATURE_CONTROL_SYSTEMS][0][SZ_ZONES][-1]
+    ghost[SZ_SETPOINT_CAPABILITIES][SZ_MIN_HEAT_SETPOINT] = 0.0
+
+    zone = factory_zon_config(Case.PYTHONIC)(ghost)
+    assert zone[SZ_MODEL_TYPE] is ZoneModelType.UNKNOWN
 
 
 async def test_ghost_zone_skipped(
