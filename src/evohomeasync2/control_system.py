@@ -41,6 +41,7 @@ from .zone import ActiveFaultsBase, Zone, _TccModeMixin
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Iterable
     from datetime import datetime as dt, timedelta as td
 
     from _evohome.helpers import Validator
@@ -74,6 +75,25 @@ def _sched_id(schedule: EvoScheduleDhwT | EvoScheduleZoneT) -> str:
     if SZ_ZONE_ID in schedule:
         return schedule[SZ_ZONE_ID]
     return schedule[SZ_DHW_ID]
+
+
+def _malformed(schedules: Iterable[object], /, *, match_by_name: bool) -> list[int]:
+    """Return the index of each schedule without what is needed to match & restore it.
+
+    Their days are not checked, as they are by the vendor (as for a set_schedule()).
+    """
+
+    keys = (SZ_ZONE_ID, SZ_DHW_ID, *((SZ_NAME,) if match_by_name else ()))
+
+    return [
+        idx
+        for idx, sch in enumerate(schedules)
+        if not (
+            isinstance(sch, dict)
+            and any(isinstance(sch.get(k), str) for k in keys)
+            and isinstance(sch.get(SZ_DAILY_SCHEDULES), list)
+        )
+    ]
 
 
 class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
@@ -544,6 +564,9 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         The default is to match a schedule to its zone/dhw by id (names are ignored).
         With match_by_name, a zone is matched by name (ids are ignored), and the DHW by
         type.
+
+        If any schedule is malformed, will raise an InvalidSetScheduleError before any
+        are restored.
         """
 
         async def restore_by_id(schedule: EvoScheduleDhwT | EvoScheduleZoneT) -> bool:
@@ -596,7 +619,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
                 await zone.set_schedule(json.dumps(schedule[SZ_DAILY_SCHEDULES]))
 
             else:
-                id_ = _sched_id(schedule)
+                id_ = schedule.get(SZ_ZONE_ID)  # may have only a name
 
                 self._logger.warning(
                     f"Ignoring schedule of {id_} ({name}): unknown name"
@@ -605,6 +628,13 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
                 return False
 
             return True
+
+        # check them all first, so that a malformed one can't cause a partial restore
+        if malformed := _malformed(schedules, match_by_name=bool(match_by_name)):
+            raise exc.InvalidSetScheduleError(
+                f"{self}: Invalid schedule: schedules{malformed} must each have an id"
+                " (or a name, if matching by name), and a list of days",
+            )
 
         self._logger.info(
             f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"
