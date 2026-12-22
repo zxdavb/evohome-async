@@ -49,15 +49,19 @@ TCC_TIMESPAN_REGEX: Final = re.compile(
 _REDACTED_EMAIL_ADDRESS = "no-reply@redacted.xxx"
 _REDACTED_STRING = "********"
 
-_REDACTED_KEYS = (  # also keys with 'name' in them
+_REDACTED_KEYS = (  # without any underscores; also keys with 'name' in them
+    "accesstoken",
     "city",
     "crc",
     "mac",
     "macid",
+    "password",
     "postcode",
+    "refreshtoken",
     "securityquestion1",
     "securityquestion2",
     "securityquestion3",
+    "sessionid",
     "streetaddress",
     "telephone",
     "zipcode",
@@ -326,8 +330,26 @@ def redact(value: bool | int | str) -> bool | int | str | None:  # noqa: FBT001
 
 def _should_redact(key: str) -> bool:
     """Return True if a dict key indicates its value may be a secret."""
+    key = key.lower().replace("_", "")  # so is the same for camelCase and snake_case
+    if key == "parametername":  # of a vendor's error, e.g. "SystemMode"
+        return False
     # unfortunately, also redacts 'displayName' (is under 'timeZone')
-    return "name" in key.lower() or key.lower() in _REDACTED_KEYS
+    return "name" in key or key in _REDACTED_KEYS
+
+
+def _redact_value(key: str, val: Any) -> Any:
+    """Redact a value under a sensitive key."""
+    if val is None:
+        return None
+    if isinstance(val, bool | int):
+        return redact(val)
+    if not isinstance(val, str):  # e.g. a dict (not expected, but must not raise)
+        return _REDACTED_STRING
+    if REGEX_EMAIL_ADDRESS.match(val):
+        return _REDACTED_EMAIL_ADDRESS
+    if "name" in key.lower():
+        return val[:2].ljust(len(val), "*")
+    return "".join("*" if char != " " else " " for char in val)
 
 
 def redact_secrets[T](data: T) -> T:
@@ -335,16 +357,6 @@ def redact_secrets[T](data: T) -> T:
 
     Used when logging JSON received from the vendor API.
     """
-
-    def _redact(key: str, val: Any) -> Any:
-        """Redact a value under a sensitive key."""
-        if not isinstance(val, str):
-            return redact(val)
-        if REGEX_EMAIL_ADDRESS.match(val):
-            return _REDACTED_EMAIL_ADDRESS
-        if "name" in key.lower():
-            return val[:2].ljust(len(val), "*")
-        return "".join("*" if char != " " else " " for char in val)
 
     def recurse(data_: Any) -> Any:
         if isinstance(data_, list):  # or Sequence?
@@ -357,7 +369,7 @@ def redact_secrets[T](data: T) -> T:
             return data_
 
         return {
-            k: _redact(k, v) if _should_redact(k) else recurse(v)
+            k: _redact_value(k, v) if _should_redact(k) else recurse(v)
             for k, v in data_.items()
         }
 

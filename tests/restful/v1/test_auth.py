@@ -325,11 +325,15 @@ async def test_session_response_invalid(
     session_manager: SessionManager,
     mock: AioResponses,
 ) -> None:
-    """A 200 without a session id is an AuthenticationFailedError (of its response)."""
+    """A 200 without all of a (valid) session is an AuthenticationFailedError.
+
+    Its message does not have the response, as that may include a session id.
+    """
 
     session_manager.clear_session_id()
 
-    mock.post(URL_CRED_V1, payload={"userInfo": {}})  # no sessionId
+    # there is a session id, but no (valid) user info
+    mock.post(URL_CRED_V1, payload={"sessionId": "SECRET-ID", "userInfo": None})
 
     with pytest.raises(AuthenticationFailedError) as err:
         await session_manager.fetch_session_id()
@@ -337,6 +341,7 @@ async def test_session_response_invalid(
     assert type(err.value) is AuthenticationFailedError
     assert err.value.status is None  # the request did not fail
     assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
+    assert "SECRET-ID" not in err.value.message
     assert session_manager.session_id == ""
 
 
@@ -529,5 +534,5 @@ async def test_auth_response_malformed(
     assert err.value.status == err_status
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
-    assert "{not json" in err.value.message  # the body, as is
+    assert "not json" not in err.value.message  # the body can't be redacted
     assert session_manager.session_id == ""

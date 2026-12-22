@@ -190,7 +190,8 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
             isinstance(session_id, str) and isinstance(user_info, Mapping)
         ):
             raise exc.AuthenticationFailedError(
-                f"Authenticator response is invalid: {response}",
+                "Authenticator response is invalid: it lacks a valid "  # don't show it
+                f"{SZ_SESSION_ID} and/or {SZ_USER_INFO}",
                 reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
             )
 

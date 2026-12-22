@@ -37,3 +37,39 @@ def test_redact_secrets() -> None:
     }
 
     assert data["name"] == "My Home"  # a copy was redacted
+
+
+def test_redact_secrets_credentials() -> None:
+    """Test the credentials are redacted, but not the details of a vendor's error."""
+
+    data = [
+        {"access_token": "abc", "refresh_token": "def", "expires_in": 1799},
+        {"sessionId": "ghi", "password": "jkl"},
+        {"session_id": "ghi", "street_address": "1 Main"},  # as converted
+        {"code": "ParameterIsMissing", "parameterName": "SystemMode"},
+    ]
+
+    assert redact_secrets(data) == [
+        {"access_token": "***", "refresh_token": "***", "expires_in": 1799},
+        {"sessionId": "***", "password": "***"},
+        {"session_id": "***", "street_address": "* ****"},
+        {"code": "ParameterIsMissing", "parameterName": "SystemMode"},
+    ]
+
+
+def test_redact_secrets_unexpected_types() -> None:
+    """Test a sensitive key with a value of an unexpected type does not raise."""
+
+    data: dict[str, object] = {
+        "name": None,
+        "city": {"a": "secret"},
+        "mac": ["secret"],
+        "crc": 1.5,
+    }
+
+    assert redact_secrets(data) == {
+        "name": None,
+        "city": "********",
+        "mac": "********",
+        "crc": "********",
+    }

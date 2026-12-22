@@ -526,6 +526,10 @@ async def test_password_grant_token_invalid(
 
     assert "payload may be invalid" in caplog.text
 
+    for secret in (TOKEN["access_token"], TOKEN["refresh_token"]):
+        assert str(secret) not in err.value.message
+        assert str(secret) not in caplog.text
+
 
 async def test_password_grant_null(
     token_manager: TokenManager,
@@ -647,5 +651,5 @@ async def test_auth_response_malformed(
     assert err.value.status == err_status
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
-    assert "{not json" in err.value.message  # the body, as is
+    assert "not json" not in err.value.message  # the body can't be redacted
     assert token_manager.access_token == ""

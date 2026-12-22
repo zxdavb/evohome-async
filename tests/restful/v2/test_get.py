@@ -372,7 +372,7 @@ async def test_get_unknown_path(
     assert err.value.status == HTTPStatus.NOT_FOUND
     assert err.value.reason is ApiCallErrorReason.REQUEST_REJECTED
     assert err.value.details == {}  # there is no code, as there is no JSON
-    assert "404 - File or directory not found." in err.value.message
+    assert f"<{len(HTML_NOT_FOUND)} bytes of text/html, not shown>" in err.value.message
 
 
 async def test_get_without_query_key(
@@ -508,10 +508,14 @@ async def test_response_malformed(
     assert err.value.status == err_status
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
-    assert "{not json" in err.value.message  # the body, as is
+    assert "not json" not in err.value.message  # the body can't be redacted
+    assert err.value.message.endswith(
+        f"<{len(body)} bytes of application/json, not shown>"
+    )
 
-    # there is a warning only if the request did not fail (so its body may be data)
-    assert ("not redacted" in err.value.message) is (status == HTTPStatus.OK)
+    # the body is still available to the caller
+    assert err.value.response is not None
+    assert "{not json" in await err.value.response.text(errors="replace")
 
 
 async def test_response_not_json(
@@ -520,7 +524,7 @@ async def test_response_not_json(
 ) -> None:
     """A 200 that is not application/json is an ApiCallFailedError.
 
-    Its message has the body as is, with a warning that it is not redacted.
+    Its message does not have the body, as that can't be redacted.
     """
 
     mock.get(URL_USR_ACCOUNT, body="Down for maintenance", content_type="text/plain")
@@ -530,8 +534,11 @@ async def test_response_not_json(
 
     assert err.value.status is None  # the request did not fail
     assert err.value.reason is ApiCallErrorReason.RESPONSE_NOT_JSON
-    assert "not redacted" in err.value.message
-    assert err.value.message.endswith(": Down for maintenance")
+    assert err.value.message.endswith(": <20 bytes of text/plain, not shown>")
+
+    # the body is still available to the caller
+    assert err.value.response is not None
+    assert await err.value.response.text() == "Down for maintenance"
 
 
 async def test_response_null(

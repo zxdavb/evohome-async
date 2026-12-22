@@ -245,7 +245,8 @@ class AbstractTokenManager(CredentialsManagerBase, ABC):
             and isinstance(refresh_token, str)
         ):
             raise exc.AuthenticationFailedError(
-                f"Authenticator response is invalid: {response}",
+                "Authenticator response is invalid: it lacks a valid "  # don't show it
+                f"{OAUTH_ACCESS_TOKEN}, {OAUTH_EXPIRES_IN} and/or {OAUTH_REFRESH_TOKEN}",
                 reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
             )
 
