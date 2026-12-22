@@ -131,7 +131,16 @@ def test_redact_secrets_unknown_keys(key: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "key", ["code", "locationId", "parameterName", "parameter_name", "userId"]
+    "key",
+    [
+        "code",
+        "displayName",
+        "display_name",
+        "locationId",
+        "parameterName",
+        "parameter_name",
+        "userId",
+    ],
 )
 def test_redact_secrets_other_keys(key: str) -> None:
     """Test a key that is not sensitive (e.g. is in the allowlist) is not redacted."""

@@ -15,6 +15,7 @@ from .exceptions import (
     RequestErrorReason,
     ResponseErrorReason,
 )
+from .time_zone import SZ_DISPLAY_NAME
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -77,6 +78,7 @@ _REDACTION_BLOCKLIST: Final = (
 # ...unless it is one of these (these are whole keys, once normalised)
 _REDACTION_ALLOWLIST: Final = frozenset(
     {
+        _normalise_key(SZ_DISPLAY_NAME),  # of a time zone
         _normalise_key(_SZ_PARAMETER_NAME),  # of a vendor's error, e.g. "SystemMode"
     }
 )
@@ -347,7 +349,6 @@ def _should_redact(key: str) -> bool:
     key = _normalise_key(key)
     if key in _REDACTION_ALLOWLIST:
         return False
-    # unfortunately, also redacts 'displayName' (is under 'timeZone')
     return any(fragment in key for fragment in _REDACTION_BLOCKLIST)
 
 
