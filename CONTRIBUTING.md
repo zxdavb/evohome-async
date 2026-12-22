@@ -311,7 +311,7 @@ test by what it touches:
 
 - if the code under test runs inside `Auth.request` or below (i.e. it is on the wire),
   the test belongs in `restful`
-- else, if the test uses any private name (e.g. `_evohome`, `_clear_config`), it belongs
+- else, if the test uses any private name (e.g. `_evohome`, `_get_status`), it belongs
   in `internal` (`tests/public/test_public_names.py` checks that `public` uses none)
 - else, in `public`: a change to it is a change to the public API
 

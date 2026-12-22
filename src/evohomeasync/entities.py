@@ -55,7 +55,7 @@ from .const import (
     URL_DHW_MODE,
     URL_ZON_MODE,
 )
-from .exceptions import ClientStateErrorReason, RequestErrorReason
+from .exceptions import ClientStateErrorReason
 from .schemas import (
     S1_MODE,
     S1_NEXT_TIME,
@@ -462,28 +462,6 @@ class ControlSystem(_EntityBase):
     # NOTE: there are no methods to set the TCS's mode (e.g. set_mode(), reset()): the
     # vendor does not support the v1 API's only URL to do so, PUT evoTouchSystems (it is
     # a 404), nor any other (see: tests/restful/v1/test_tcs_put.py)
-
-    def _get_zone(self, zon_id: int | str) -> Zone:
-        """Return the TCS's zone by its id, idx or name."""
-
-        if isinstance(zon_id, int):
-            zon_id = str(zon_id)
-
-        dev = self.zone_by_id.get(zon_id)
-
-        if dev is None:
-            dev = self.zone_by_idx.get(zon_id)
-
-        if dev is None:
-            dev = self.zone_by_name.get(zon_id)
-
-        if dev is None:
-            raise exc.BadApiRequestError(
-                f"no zone {zon_id} in {self}",
-                reason=RequestErrorReason.ZONE_UNKNOWN,
-            )
-
-        return dev
 
     async def get_temperatures(
         self,

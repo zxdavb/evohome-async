@@ -101,15 +101,6 @@ class EvohomeClient:
         if self._locations is None:
             await self._get_config()
 
-    def _clear_config(self) -> None:
-        """Clear the user information & the config of their locations."""
-
-        self._user_info = None
-        self._user_locs = None
-
-        self._locations = None
-        self._location_by_id = None
-
     @deprecated(
         "EvohomeClient.update() is deprecated: use .setup(), then Location.get_status()"
     )
