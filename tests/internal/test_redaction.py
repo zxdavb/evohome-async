@@ -6,6 +6,7 @@ import pytest
 
 from _evohome.helpers import camel_to_snake, describe_secrets, redact_secrets
 from evohomeasync import schemas as v1
+from evohomeasync.auth import SZ_SESSION_ID_EXPIRES
 from evohomeasync2.schemas import const as v2
 
 
@@ -135,21 +136,20 @@ def test_redact_secrets_unknown_keys(key: str) -> None:
 @pytest.mark.parametrize(
     "key",
     [
-        "code",
-        "displayName",
-        "display_name",
-        "locationId",
-        "parameterName",
-        "parameter_name",
-        "session_id_expires",
-        "token_type",
-        "userId",
+        SZ_SESSION_ID_EXPIRES,  # in the allowlist
+        v2.OAUTH_TOKEN_TYPE,  # in the allowlist
+        v2.S2_CODE,
+        v2.S2_DISPLAY_NAME,  # in the allowlist
+        v2.S2_LOCATION_ID,
+        v2.S2_PARAMETER_NAME,  # in the allowlist
+        v2.S2_USER_ID,
     ],
 )
 def test_redact_secrets_other_keys(key: str) -> None:
-    """Test a key that is not sensitive (e.g. is in the allowlist) is not redacted."""
+    """Test a key that is not sensitive is not redacted, in either case."""
 
-    assert redact_secrets({key: "value"}) == {key: "value"}
+    for key_ in (key, camel_to_snake(key)):
+        assert redact_secrets({key_: "value"}) == {key_: "value"}
 
 
 @pytest.mark.parametrize(

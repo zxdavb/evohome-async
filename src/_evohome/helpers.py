@@ -15,7 +15,6 @@ from .exceptions import (
     RequestErrorReason,
     ResponseErrorReason,
 )
-from .time_zone import SZ_DISPLAY_NAME
 
 if TYPE_CHECKING:
     from datetime import tzinfo
@@ -50,11 +49,6 @@ TCC_TIMESPAN_REGEX: Final = re.compile(
 _REDACTED_EMAIL_ADDRESS = "no-reply@redacted.xxx"
 _REDACTED_STRING = "********"
 
-# as in the v1 & v2 clients (which can't be imported here, as they import this module)
-_SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
-_SZ_SESSION_ID_EXPIRES: Final = "session_id_expires"
-_SZ_TOKEN_TYPE: Final = "token_type"  # noqa: S105
-
 
 def _normalise_key(key: str) -> str:
     """Return a key in a form that is the same for camelCase and snake_case."""
@@ -87,10 +81,10 @@ _REDACTION_BLOCKLIST: Final = tuple(
 _REDACTION_ALLOWLIST: Final = tuple(
     _normalise_key(key)
     for key in (
-        SZ_DISPLAY_NAME,  # of a time zone
-        _SZ_PARAMETER_NAME,  # of a vendor's error, e.g. "SystemMode"
-        _SZ_SESSION_ID_EXPIRES,  # a datetime
-        _SZ_TOKEN_TYPE,  # of an access token, e.g. "bearer"
+        "display_name",  # of a time zone
+        "parameter_name",  # of a vendor's error, e.g. "SystemMode"
+        "session_id_expires",  # a datetime
+        "token_type",  # of an access token, e.g. "bearer"
     )
 )
 
