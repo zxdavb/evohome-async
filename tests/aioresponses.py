@@ -7,19 +7,27 @@ reverting to the real aioresponses package only requires changing the import.
 Motivation: aioresponses constructs aiohttp.ClientResponse directly. aiohttp
 3.14 made stream_writer a required constructor argument, breaking that approach.
 This mocker avoids the problem by returning a duck-typed stub instead.
+
+As a real request (and the real aioresponses), each request yields to the event loop
+before it is answered, so concurrent callers interleave (e.g. queue on a lock).
 """
 
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 from collections import defaultdict
 from http import HTTPMethod, HTTPStatus
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self
 from unittest.mock import patch
 
 import aiohttp
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class _MockResponse:
@@ -36,6 +44,7 @@ class _MockResponse:
         body: str | bytes | None = None,
         content_type: str = "application/json",
         exception: BaseException | None = None,
+        callback: Callable[..., object] | None = None,
     ) -> None:
         self.method = method
         self.url = URL(url)
@@ -46,6 +55,8 @@ class _MockResponse:
         self.content_type = content_type
         # if not None, raised by the request (e.g. a TimeoutError), so there is no response
         self.exception = exception
+        # if not None, called (as callback(url, **kwargs)) when the request is made
+        self.callback = callback
         self.headers: CIMultiDictProxy[str] = CIMultiDictProxy(
             CIMultiDict(headers or {})
         )
@@ -97,8 +108,10 @@ class AioResponses:
     """Minimal aioresponses-compatible context manager.
 
     Usage mirrors the real aioresponses library (a non-JSON response, e.g. a 404's
-    HTML, is registered with body= and content_type=, and a request that fails, e.g.
-    a TimeoutError, with exception=, as there):
+    HTML, is registered with body= and content_type=, a request that fails, e.g. a
+    TimeoutError, with exception=, and a function to call when a request is made (e.g.
+    to act as another task would, while the request is in flight) with callback=,
+    as there):
 
         with aioresponses() as rsp:
             rsp.post(url, status=200, payload={...})
@@ -135,8 +148,16 @@ class AioResponses:
         key = self._key(method, str_or_url)
         self.requests[key].append(kwargs)
 
+        await asyncio.sleep(0)  # as a real request would, yield to the event loop
+
         if self._registered[key]:
             rsp = self._registered[key].pop(0)
+            if rsp.callback is not None:
+                result = rsp.callback(URL(str(str_or_url)), **kwargs)
+                if inspect.isawaitable(result):
+                    result = await result
+                # the real aioresponses' CallbackResult (a response) is not supported
+                assert result is None, "a callback must return None"
             if rsp.exception is not None:
                 raise rsp.exception
             return rsp
@@ -156,6 +177,7 @@ class AioResponses:
         body: str | bytes | None = None,
         content_type: str = "application/json",
         exception: BaseException | None = None,
+        callback: Callable[..., object] | None = None,
     ) -> None:
         key = self._key(method, url)
         self._registered[key].append(
@@ -168,6 +190,7 @@ class AioResponses:
                 body=body,
                 content_type=content_type,
                 exception=exception,
+                callback=callback,
             )
         )
 
@@ -181,6 +204,7 @@ class AioResponses:
         body: str | bytes | None = None,
         content_type: str = "application/json",
         exception: BaseException | None = None,
+        callback: Callable[..., object] | None = None,
     ) -> None:
         self._register(
             "GET",
@@ -191,6 +215,7 @@ class AioResponses:
             body=body,
             content_type=content_type,
             exception=exception,
+            callback=callback,
         )
 
     def put(
@@ -203,6 +228,7 @@ class AioResponses:
         body: str | bytes | None = None,
         content_type: str = "application/json",
         exception: BaseException | None = None,
+        callback: Callable[..., object] | None = None,
     ) -> None:
         self._register(
             "PUT",
@@ -213,6 +239,7 @@ class AioResponses:
             body=body,
             content_type=content_type,
             exception=exception,
+            callback=callback,
         )
 
     def post(
@@ -225,6 +252,7 @@ class AioResponses:
         body: str | bytes | None = None,
         content_type: str = "application/json",
         exception: BaseException | None = None,
+        callback: Callable[..., object] | None = None,
     ) -> None:
         self._register(
             "POST",
@@ -235,6 +263,7 @@ class AioResponses:
             body=body,
             content_type=content_type,
             exception=exception,
+            callback=callback,
         )
 
     def _call_matches(self, actual: dict[str, Any], expected: dict[str, Any]) -> bool:

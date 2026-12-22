@@ -19,7 +19,6 @@ import logging
 from datetime import UTC, datetime as dt, timedelta as td
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Final
-from unittest.mock import patch
 
 import aiohttp
 import pytest
@@ -38,7 +37,7 @@ from tests.const import URL_BASE_V1, URL_CRED_V1
 from .vendor import SESSION, USR_ID, USR_INFO, ZON_ID
 
 if TYPE_CHECKING:
-    from aiohttp.typedefs import StrOrURL
+    from yarl import URL
 
     from evohomeasync import EvohomeClient as EvohomeClientV1
     from evohomeasync.schemas import TccFailureResponseT, TccTaskResponseT
@@ -195,25 +194,27 @@ async def test_session_id_refreshed_meanwhile(
     old_session_id = session_manager.session_id
     refreshed = "C0FFEE00-1234-1234-1234-A708947D6399"
 
-    real_is_credential_rejected = ec1.auth._is_credential_rejected
-
-    async def is_credential_rejected(url: StrOrURL) -> bool:
-        # while the request was in flight, another task refreshed the session id
+    def refresh_session_id(
+        url: URL,
+        **kwargs: object,
+    ) -> None:
+        # while the request is in flight, another task refreshes the session id
         session_manager.import_session_id(
             {
                 SZ_SESSION_ID: refreshed,
                 SZ_SESSION_ID_EXPIRES: (dt.now(tz=UTC) + td(minutes=15)).isoformat(),
             }
         )
-        return await real_is_credential_rejected(url)
 
-    mock.get(URL_PROBE, status=HTTPStatus.UNAUTHORIZED, payload=UNAUTHORIZED)
+    mock.get(
+        URL_PROBE,
+        status=HTTPStatus.UNAUTHORIZED,
+        payload=UNAUTHORIZED,
+        callback=refresh_session_id,
+    )
     mock.get(URL_PROBE, payload=USR_INFO)
 
-    with patch.object(
-        ec1.auth, "_is_credential_rejected", side_effect=is_credential_rejected
-    ):
-        result = await ec1.auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
+    result = await ec1.auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
 
     assert result["user_id"] == USR_ID
 

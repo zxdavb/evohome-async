@@ -391,21 +391,12 @@ async def test_session_concurrent_failure(
 
     session_manager.clear_session_id()
 
-    real_fetch = session_manager._fetch_session_id
-
-    async def _fetch_session_id(credentials: dict[str, str]) -> None:
-        for _ in range(3):  # yield, so that the other callers queue behind this one
-            await asyncio.sleep(0)
-        await real_fetch(credentials)
-
     body = _EMAIL_OR_PASSWORD_INCORRECT
     mock.post(URL_CRED_V1, status=HTTPStatus.UNAUTHORIZED, payload=body)
 
+    # the POST yields (see mock), so the other callers queue behind the first
     with (
         caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
-        patch.object(
-            session_manager, "_fetch_session_id", side_effect=_fetch_session_id
-        ),
         patch.object(
             session_manager, "save_session_id", new_callable=AsyncMock
         ) as save,

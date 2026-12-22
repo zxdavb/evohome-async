@@ -16,7 +16,6 @@ import json
 import logging
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Final
-from unittest.mock import AsyncMock, patch
 
 import aiohttp
 import pytest
@@ -41,6 +40,8 @@ from tests.const import URL_BASE_V2, URL_CRED_V2
 from .vendor import TOKEN, USR_ACCOUNT, USR_ID, ZON_ID
 
 if TYPE_CHECKING:
+    from yarl import URL
+
     from evohomeasync2.auth import Auth
     from evohomeasync2.schemas.account import (
         TccFailureResponseT,
@@ -265,38 +266,42 @@ async def test_unable_to_reauthenticate(
 async def test_token_refreshed_meanwhile(
     auth: Auth,
     token_manager: TokenManager,
+    mock: AioResponses,
 ) -> None:
-    """A rejected token is not cleared if another task has since refreshed it."""
+    """A rejected token is not cleared if another task has since refreshed it.
+
+    So the request is made again with the refreshed one (and none is fetched).
+    """
 
     old_bearer = token_manager.access_token
     refreshed = "-- refreshed --"
-    unauthorized = ApiCallFailedError("401", status=HTTPStatus.UNAUTHORIZED)
 
-    async def make_request(
-        method: HTTPMethod,
-        url: str,
+    def refresh_token(
+        url: URL,
         **kwargs: object,
-    ) -> object:
-        if token_manager.access_token == old_bearer:
-            # while this request is in flight, another task refreshes the token
-            token_manager.import_access_token(
-                {
-                    SZ_ACCESS_TOKEN: refreshed,
-                    SZ_ACCESS_TOKEN_EXPIRES: (
-                        token_manager.access_token_expires.isoformat()
-                    ),
-                    SZ_REFRESH_TOKEN: token_manager.refresh_token,
-                }
-            )
-            raise unauthorized
-        return USR_ACCOUNT
+    ) -> None:
+        # while the request is in flight, another task refreshes the token
+        token_manager.import_access_token(
+            {
+                SZ_ACCESS_TOKEN: refreshed,
+                SZ_ACCESS_TOKEN_EXPIRES: token_manager.access_token_expires.isoformat(),
+                SZ_REFRESH_TOKEN: token_manager.refresh_token,
+            }
+        )
 
-    with (
-        patch.object(auth, "_make_request", AsyncMock(side_effect=make_request)) as req,
-        patch.object(token_manager, "fetch_access_token") as fetch,
-    ):
-        await auth.request(HTTPMethod.GET, "userAccount")
+    mock.get(
+        URL_PROBE,
+        status=HTTPStatus.UNAUTHORIZED,
+        payload=_UNAUTHORIZED,
+        callback=refresh_token,
+    )
+    mock.get(URL_PROBE, payload=USR_ACCOUNT)
 
-    assert [c.args[1] for c in req.await_args_list] == ["userAccount"] * 2  # retried
-    fetch.assert_not_awaited()
+    result = await auth.get("userAccount", schema=SCH_USR_ACCOUNT)
+
+    assert result["user_id"] == USR_ID
+
+    assert list(mock.requests) == [(HTTPMethod.GET, URL_PROBE)]  # so no POST
+    assert _bearers(mock.requests[HTTPMethod.GET, URL_PROBE]) == [old_bearer, refreshed]
+
     assert token_manager.access_token == refreshed  # not cleared
