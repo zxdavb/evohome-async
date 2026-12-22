@@ -8,7 +8,7 @@ from datetime import UTC, datetime as dt, timedelta as td
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final, overload
 
-from .const import _DBG_DONT_REDACT_SECRETS, REGEX_EMAIL_ADDRESS
+from .const import _DBG_DONT_REDACT_SECRETS, _SZ_PARAMETER_NAME, REGEX_EMAIL_ADDRESS
 from .exceptions import (
     BadApiRequestError,
     BadApiResponseError,
@@ -49,51 +49,37 @@ TCC_TIMESPAN_REGEX: Final = re.compile(
 _REDACTED_EMAIL_ADDRESS = "no-reply@redacted.xxx"
 _REDACTED_STRING = "********"
 
-# the sensitive keys that have none of the fragments, below (these are private, as the
-# v1 & v2 clients each have their own constants for their keys, but can't be used here)
-_SZ_CITY: Final = "city"
-_SZ_CRC: Final = "crc"
-_SZ_MAC: Final = "mac"
-_SZ_MAC_ID: Final = "mac_id"
-_SZ_POSTCODE: Final = "postcode"
-_SZ_SESSION_ID: Final = "session_id"
-_SZ_ZIPCODE: Final = "zipcode"
-
 
 def _normalise_key(key: str) -> str:
     """Return a key in a form that is the same for camelCase and snake_case."""
     return key.lower().replace("_", "")
 
 
-# these must match the whole key, as they're too short/common to be fragments: e.g.
-# "city" is in capacity, "mac" is in machine (and "code" would match an error's code)
-_REDACTED_KEYS: Final = frozenset(
-    _normalise_key(key)
-    for key in (
-        _SZ_CITY,
-        _SZ_CRC,
-        _SZ_MAC,
-        _SZ_MAC_ID,
-        _SZ_POSTCODE,
-        _SZ_SESSION_ID,
-        _SZ_ZIPCODE,
-    )
-)
-
-# any key that includes one of these (once normalised) is sensitive, even if unknown: it
-# is better to redact too much than too little
-_REDACTED_KEY_FRAGMENTS: Final = (
+# The value of a key is redacted if the key (once normalised) includes any of these, so
+# that keys not yet known are covered too: it is better to redact too much than too
+# little (if it is too much, add the key to the allowlist).
+_REDACTION_BLOCKLIST: Final = (
     "address",  # e.g. streetAddress
+    "city",
+    "crc",
     "email",
+    "mac",  # e.g. macID
     "name",  # e.g. username, locationOwnerName
     "password",
     "phone",  # e.g. telephone
+    "postcode",
     "securityquestion",  # e.g. securityQuestion1
+    "sessionid",
     "token",  # e.g. access_token
+    "zipcode",
 )
 
-# ...except for these: e.g. the parameterName of a vendor's error is "SystemMode"
-_NOT_REDACTED_KEYS: Final = frozenset({_normalise_key("parameter_name")})
+# ...unless it is one of these (these are whole keys, once normalised)
+_REDACTION_ALLOWLIST: Final = frozenset(
+    {
+        _normalise_key(_SZ_PARAMETER_NAME),  # of a vendor's error, e.g. "SystemMode"
+    }
+)
 
 
 # Datetimes (and TimeSpans)...
@@ -359,10 +345,10 @@ def redact(value: bool | int | str) -> bool | int | str | None:  # noqa: FBT001
 def _should_redact(key: str) -> bool:
     """Return True if a dict key indicates its value may be a secret."""
     key = _normalise_key(key)
-    if key in _NOT_REDACTED_KEYS:
+    if key in _REDACTION_ALLOWLIST:
         return False
     # unfortunately, also redacts 'displayName' (is under 'timeZone')
-    return key in _REDACTED_KEYS or any(f in key for f in _REDACTED_KEY_FRAGMENTS)
+    return any(fragment in key for fragment in _REDACTION_BLOCKLIST)
 
 
 def _redact_value(key: str, val: Any) -> Any:

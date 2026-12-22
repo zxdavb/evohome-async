@@ -14,7 +14,13 @@ import probatio as vol
 from typing_extensions import TypedDict  # for closed=True (PEP 728), until 3.15
 
 from . import exceptions as exc
-from .const import ERR_MSG_LOOKUP_BASE, HINT_CHECK_NETWORK, HOSTNAME, ContentType
+from .const import (
+    _SZ_PARAMETER_NAME,
+    ERR_MSG_LOOKUP_BASE,
+    HINT_CHECK_NETWORK,
+    HOSTNAME,
+    ContentType,
+)
 from .exceptions import ApiCallErrorReason
 from .helpers import (
     convert_dtms_to_utc_str,
@@ -34,7 +40,6 @@ _SZ_ERROR: Final = "error"
 # the other keys of each error of a list (only some v2 errors have a parameterName)
 _SZ_MESSAGE: Final = "message"
 _S2_PARAMETER_NAME: Final = "parameterName"  # as in the v2 vendor's JSON
-_SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
 
 
 class _ApiCallDetails(TypedDict, total=False, closed=True):
