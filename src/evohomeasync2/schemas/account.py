@@ -42,7 +42,7 @@ from .const import (
     S2_USERNAME,
     TccCommTaskState,
 )
-from .helpers import factory_enum_or_str
+from .helpers import extra_keys, factory_enum_or_str
 
 if TYPE_CHECKING:
     from _evohome.helpers import Validator
@@ -250,7 +250,7 @@ def factory_usr_account(
             vol.Required(fnc(S2_COUNTRY)): str,
             vol.Required(fnc(S2_LANGUAGE)): str,
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
