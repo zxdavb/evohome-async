@@ -68,17 +68,14 @@ def mock_put() -> Iterator[AsyncMockT]:
 @pytest.mark.parametrize(
     ("until", "next_time"),
     [
-        # in winter, UTC is the local time (GMT)...
-        (dt(2026, 1, 15, 12, 0, tzinfo=UTC), "2026-01-15T12:00:00"),
-        # ...but, in summer, the local time is an hour ahead of UTC (BST)
-        (dt(2026, 7, 1, 12, 0, tzinfo=UTC), "2026-07-01T13:00:00"),
-        # an aware datetime in another TZ is converted to the location's TZ
+        # an aware datetime in another TZ is converted to the location's TZ (for one
+        # in UTC, in winter & in summer, see restful/v1/test_zone_put.py)
         (
             dt(2026, 7, 1, 14, 0, tzinfo=ZoneInfo("Europe/Berlin")),
             "2026-07-01T13:00:00",
         ),
     ],
-    ids=("winter", "summer", "other_tz"),
+    ids=("other_tz",),
 )
 async def test_zone_next_time(
     ec1: EvohomeClientV1,

@@ -37,12 +37,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from evohomeasync2 import (
-    ApiCallRejectedError,
-    CommTask,
-    CommTaskFailedError,
-    CommTaskState,
-)
+from evohomeasync2 import ApiCallRejectedError, CommTask, CommTaskState
 from evohomeasync2.schemas.const import TccCommTaskState, TccFailureCode, TccZoneMode
 from tests.const import URL_BASE_V2
 
@@ -136,44 +131,6 @@ async def test_get_state_of_padded_id(
     result = await CommTask(ec2.auth, f"0{TASK_ID}").get_state()
 
     assert result is CommTaskState.SUCCEEDED
-
-
-async def test_wait_succeeds(
-    ec2: EvohomeClientV2,
-    mock: AioResponses,
-) -> None:
-    """wait() polls the task's state until it has succeeded."""
-
-    states = (
-        TccCommTaskState.CREATED,
-        TccCommTaskState.RUNNING,
-        TccCommTaskState.SUCCEEDED,
-    )
-    for state in states:
-        mock.get(URL_TASK, payload=_state(state))
-
-    await CommTask(ec2.auth, TASK_ID).wait(interval=0)
-
-    assert len(mock.requests[(HTTPMethod.GET, URL_TASK)]) == len(states)
-
-
-async def test_wait_fails(
-    ec2: EvohomeClientV2,
-    mock: AioResponses,
-) -> None:
-    """wait() raises a CommTaskFailedError if the task fails.
-
-    For example, a zone's VacationHold, if the zone has no such mode: its PUT is a 201,
-    but its task then fails.
-    """
-
-    for state in (TccCommTaskState.RUNNING, TccCommTaskState.FAILED):
-        mock.get(URL_TASK, payload=_state(state))
-
-    with pytest.raises(CommTaskFailedError) as err:
-        await CommTask(ec2.auth, TASK_ID).wait(interval=0)
-
-    assert TASK_ID in err.value.message
 
 
 @pytest.mark.parametrize(

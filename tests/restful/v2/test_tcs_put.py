@@ -169,6 +169,34 @@ async def test_put_mode_temporary(
             },
             id="away_until",
         ),
+        pytest.param(  # a mode that can be temporary, but without an until
+            lambda tcs: tcs.set_away(),
+            {"systemMode": "Away", "permanent": True},
+            id="set_away",
+        ),
+        pytest.param(
+            lambda tcs: tcs.set_custom(),
+            {"systemMode": "Custom", "permanent": True},
+            id="set_custom",
+        ),
+        pytest.param(
+            lambda tcs: tcs.set_dayoff(until=dt(2026, 11, 3, tzinfo=UTC)),
+            {
+                "systemMode": "DayOff",
+                "permanent": False,
+                "timeUntil": "2026-11-03T00:00:00Z",
+            },
+            id="set_dayoff_until",
+        ),
+        pytest.param(
+            lambda tcs: tcs.set_eco(until=dt(2026, 11, 1, 15, tzinfo=UTC)),
+            {
+                "systemMode": "AutoWithEco",
+                "permanent": False,
+                "timeUntil": "2026-11-01T15:00:00Z",
+            },
+            id="set_eco_until",
+        ),
     ],
 )
 async def test_set_mode(
