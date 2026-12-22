@@ -49,23 +49,51 @@ TCC_TIMESPAN_REGEX: Final = re.compile(
 _REDACTED_EMAIL_ADDRESS = "no-reply@redacted.xxx"
 _REDACTED_STRING = "********"
 
-_REDACTED_KEYS = (  # without any underscores; also keys with 'name' in them
-    "accesstoken",
-    "city",
-    "crc",
-    "mac",
-    "macid",
-    "password",
-    "postcode",
-    "refreshtoken",
-    "securityquestion1",
-    "securityquestion2",
-    "securityquestion3",
-    "sessionid",
-    "streetaddress",
-    "telephone",
-    "zipcode",
+# the sensitive keys that have none of the fragments, below (these are private, as the
+# v1 & v2 clients each have their own constants for their keys, but can't be used here)
+_SZ_CITY: Final = "city"
+_SZ_CRC: Final = "crc"
+_SZ_MAC: Final = "mac"
+_SZ_MAC_ID: Final = "mac_id"
+_SZ_POSTCODE: Final = "postcode"
+_SZ_SESSION_ID: Final = "session_id"
+_SZ_ZIPCODE: Final = "zipcode"
+
+
+def _normalise_key(key: str) -> str:
+    """Return a key in a form that is the same for camelCase and snake_case."""
+    return key.lower().replace("_", "")
+
+
+# these must match the whole key, as they're too short/common to be fragments: e.g.
+# "city" is in capacity, "mac" is in machine (and "code" would match an error's code)
+_REDACTED_KEYS: Final = frozenset(
+    _normalise_key(key)
+    for key in (
+        _SZ_CITY,
+        _SZ_CRC,
+        _SZ_MAC,
+        _SZ_MAC_ID,
+        _SZ_POSTCODE,
+        _SZ_SESSION_ID,
+        _SZ_ZIPCODE,
+    )
 )
+
+# any key that includes one of these (once normalised) is sensitive, even if unknown: it
+# is better to redact too much than too little
+_REDACTED_KEY_FRAGMENTS: Final = (
+    "address",  # e.g. streetAddress
+    "email",
+    "name",  # e.g. username, locationOwnerName
+    "password",
+    "phone",  # e.g. telephone
+    "securityquestion",  # e.g. securityQuestion1
+    "token",  # e.g. access_token
+)
+
+# ...except for these: e.g. the parameterName of a vendor's error is "SystemMode"
+_NOT_REDACTED_KEYS: Final = frozenset({_normalise_key("parameter_name")})
 
 
 # Datetimes (and TimeSpans)...
@@ -330,11 +358,11 @@ def redact(value: bool | int | str) -> bool | int | str | None:  # noqa: FBT001
 
 def _should_redact(key: str) -> bool:
     """Return True if a dict key indicates its value may be a secret."""
-    key = key.lower().replace("_", "")  # so is the same for camelCase and snake_case
-    if key == "parametername":  # of a vendor's error, e.g. "SystemMode"
+    key = _normalise_key(key)
+    if key in _NOT_REDACTED_KEYS:
         return False
     # unfortunately, also redacts 'displayName' (is under 'timeZone')
-    return "name" in key or key in _REDACTED_KEYS
+    return key in _REDACTED_KEYS or any(f in key for f in _REDACTED_KEY_FRAGMENTS)
 
 
 def _redact_value(key: str, val: Any) -> Any:

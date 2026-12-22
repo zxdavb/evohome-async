@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from _evohome.helpers import redact_secrets
+import pytest
+
+from _evohome.helpers import camel_to_snake, redact_secrets
+from evohomeasync import schemas as v1
+from evohomeasync2.schemas import const as v2
 
 
 def test_redact_secrets() -> None:
@@ -73,3 +77,63 @@ def test_redact_secrets_unexpected_types() -> None:
         "mac": "********",
         "crc": "********",
     }
+
+
+@pytest.mark.parametrize(
+    "key",
+    sorted(
+        {
+            v1.S1_CITY,
+            v1.S1_FIRSTNAME,
+            v1.S1_LASTNAME,
+            v1.S1_LOCATION_OWNER_NAME,
+            v1.S1_LOCATION_OWNER_USER_NAME,
+            v1.S1_MAC_ID,
+            v1.S1_NAME,
+            v1.S1_PASSWORD,
+            v1.S1_SECURITY_QUESTION_1,
+            v1.S1_SECURITY_QUESTION_2,
+            v1.S1_SECURITY_QUESTION_3,
+            v1.S1_SESSION_ID,
+            v1.S1_STREET_ADDRESS,
+            v1.S1_TASK_MAC_ID,
+            v1.S1_TELEPHONE,
+            v1.S1_USERNAME,
+            v1.S1_ZIPCODE,
+            v2.OAUTH_ACCESS_TOKEN,
+            v2.OAUTH_PASSWORD,
+            v2.OAUTH_REFRESH_TOKEN,
+            v2.OAUTH_USERNAME,
+            v2.S2_CITY,
+            v2.S2_CRC,
+            v2.S2_FIRSTNAME,
+            v2.S2_LASTNAME,
+            v2.S2_MAC,
+            v2.S2_NAME,
+            v2.S2_POSTCODE,
+            v2.S2_STREET_ADDRESS,
+            v2.S2_USERNAME,
+        }
+    ),
+)
+def test_redact_secrets_vendor_keys(key: str) -> None:
+    """Test the vendor's sensitive keys are redacted, in either case."""
+
+    for key_ in (key, camel_to_snake(key)):
+        assert redact_secrets({key_: "secret"})[key_] != "secret"
+
+
+@pytest.mark.parametrize("key", ["emailAddress", "mobilePhone", "id_token"])
+def test_redact_secrets_unknown_keys(key: str) -> None:
+    """Test a key that is not known, but is likely to be sensitive, is redacted."""
+
+    assert redact_secrets({key: "secret"}) == {key: "******"}
+
+
+@pytest.mark.parametrize(
+    "key", ["capacity", "code", "locationId", "machine", "parameter_name", "userId"]
+)
+def test_redact_secrets_other_keys(key: str) -> None:
+    """Test a key that only resembles a sensitive one is not redacted."""
+
+    assert redact_secrets({key: "value"}) == {key: "value"}
