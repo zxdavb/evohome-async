@@ -14,15 +14,10 @@ import probatio as vol
 from typing_extensions import TypedDict  # for closed=True (PEP 728), until 3.15
 
 from . import exceptions as exc
-from .const import (
-    _SZ_PARAMETER_NAME,
-    ERR_MSG_LOOKUP_BASE,
-    HINT_CHECK_NETWORK,
-    HOSTNAME,
-    ContentType,
-)
+from .const import ERR_MSG_LOOKUP_BASE, HINT_CHECK_NETWORK, HOSTNAME, ContentType
 from .exceptions import ApiCallErrorReason
 from .helpers import (
+    _SZ_PARAMETER_NAME,
     convert_dtms_to_utc_str,
     convert_keys_to_camel_case,
     convert_keys_to_snake_case,

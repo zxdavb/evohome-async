@@ -8,7 +8,7 @@ from datetime import UTC, datetime as dt, timedelta as td
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final, overload
 
-from .const import _DBG_DONT_REDACT_SECRETS, _SZ_PARAMETER_NAME, REGEX_EMAIL_ADDRESS
+from .const import _DBG_DONT_REDACT_SECRETS, REGEX_EMAIL_ADDRESS
 from .exceptions import (
     BadApiRequestError,
     BadApiResponseError,
@@ -51,6 +51,7 @@ _REDACTED_EMAIL_ADDRESS = "no-reply@redacted.xxx"
 _REDACTED_STRING = "********"
 
 # as in the v1 & v2 clients (which can't be imported here, as they import this module)
+_SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
 _SZ_SESSION_ID_EXPIRES: Final = "session_id_expires"
 _SZ_TOKEN_TYPE: Final = "token_type"  # noqa: S105
 

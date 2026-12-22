@@ -14,8 +14,6 @@ _DBG_DONT_REDACT_SECRETS = False  # default is to redact sensitive JSON in debug
 
 HOSTNAME: Final = "tccna.resideo.com"
 
-_SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
-
 # the messages of NotFetchedError
 _ERR_NO_CONFIG: Final = "{} not available until after EvohomeClient.setup() is called"
 _ERR_NO_STATUS: Final = (
