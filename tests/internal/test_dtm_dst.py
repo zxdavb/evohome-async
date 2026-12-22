@@ -188,6 +188,12 @@ def test_switchpoints_coalesced_in_gap() -> None:
         {"day_of_week": d, "switchpoints": switchpoints} for d in DayOfWeek
     ]
 
+    # 23:00 GMT, the day before: next is tomorrow, and is the last of the three
+    _, (next_dtm, next_val) = _find_switchpoint_dtms(
+        schedule, _utc(28, 3, 23, 0), LONDON
+    )
+    assert (next_dtm.isoformat(), next_val) == ("2026-03-29T02:00:00+01:00", 21.0)
+
     # 00:45 GMT: all three start at 02:00 BST, so next is the last of them
     _, (next_dtm, next_val) = _find_switchpoint_dtms(
         schedule, _utc(29, 3, 0, 45), LONDON

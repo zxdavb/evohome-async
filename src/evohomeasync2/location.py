@@ -407,7 +407,7 @@ class Location(EntityBase[EvoLocStatusT]):
 
             else:
                 self._logger.warning(
-                    f"{self}: gateway_id='{gwy_status[SZ_GATEWAY_ID]} not known"
+                    f"{self}: gateway_id='{gwy_status[SZ_GATEWAY_ID]}' not known"
                     ", (has the location configuration changed?)"
                 )
 

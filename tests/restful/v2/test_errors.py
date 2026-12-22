@@ -144,3 +144,32 @@ async def test_retry_after(
     assert type(err.value) is expected
     assert err.value.status == status
     assert err.value.retry_after == retry_after
+
+
+async def test_errors_incomplete(
+    auth: Auth,
+    mock: AioResponses,
+) -> None:
+    """The errors of a failed request exclude any that lack a (valid) code or message."""
+
+    mock.get(
+        f"{URL_BASE_V2}/userAccount",
+        status=HTTPStatus.BAD_REQUEST,
+        payload=[
+            {"code": "First", "message": "1st"},
+            "not a dict",
+            {"code": "NoMessage"},
+            {"message": "has no code"},
+            {"code": 400, "message": "its code is not a string"},
+            {"code": "NullMessage", "message": None},
+            {"code": "Last", "message": "2nd", "parameterName": "SystemMode"},
+        ],
+    )
+
+    with pytest.raises(ApiCallRejectedError) as err:
+        await auth.request(HTTPMethod.GET, "userAccount")
+
+    assert err.value.errors == (
+        {"code": "First", "message": "1st"},
+        {"code": "Last", "message": "2nd", "parameter_name": "SystemMode"},
+    )

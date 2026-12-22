@@ -43,7 +43,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from _evohome.const import HINT_BAD_CREDS
-from _evohome.exceptions import DEFAULT_RETRY_AFTER
 from evohomeasync2 import (
     ApiCallErrorReason,
     ApiConnectionFailedError,
@@ -64,6 +63,7 @@ from tests.const import (
     URL_BASE_V2,
     URL_CRED_V2,
 )
+from tests.managers import TokenManager
 
 from .vendor import TOKEN, USR_ACCOUNT, USR_ID
 
@@ -73,7 +73,6 @@ if TYPE_CHECKING:
 
     from evohomeasync2.schemas.account import TccOAuthErrorResponseT
     from tests.aioresponses import AioResponses
-    from tests.managers import TokenManager
 
 
 _NOW: Final = "2026-11-13T12:00:00+00:00"
@@ -153,6 +152,24 @@ async def test_password_grant(
     assert token_manager.refresh_token == TOKEN["refresh_token"]
     assert token_manager.access_token_expires == dt.fromisoformat(_NOW) + td(
         seconds=1799
+    )
+
+
+async def test_password_grant_first(
+    credentials: tuple[str, str],
+    client_session: aiohttp.ClientSession,
+    mock: AioResponses,
+) -> None:
+    """A new token manager (it has imported no tokens) POSTs the password grant."""
+
+    token_manager = TokenManager(*credentials, client_session)
+
+    mock.post(URL_CRED_V2, payload=TOKEN)
+
+    assert await token_manager.get_access_token() == TOKEN["access_token"]
+
+    mock.assert_called_once_with(
+        URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_PASSWORD_GRANT
     )
 
 
@@ -337,12 +354,13 @@ async def test_password_grant_invalid_concurrently(
 @pytest.mark.parametrize(
     ("headers", "retry_after"),
     [
-        (None, DEFAULT_RETRY_AFTER),  # as the vendor's 429s have been (no header)
+        (None, 900.0),  # the default, as the vendor's 429s have been (no header)
         ({"Retry-After": "120"}, 120.0),  # as delay-seconds
         ({"Retry-After": "Fri, 13 Nov 2026 12:02:00 GMT"}, 120.0),  # as HTTP-date
-        ({"Retry-After": "a while"}, DEFAULT_RETRY_AFTER),  # not valid
+        ({"Retry-After": "Fri, 13 Nov 2026 12:02:00 -0000"}, 120.0),  # (is also UTC)
+        ({"Retry-After": "a while"}, 900.0),  # not valid, so the default
     ],
-    ids=["no-header", "delay-seconds", "http-date", "invalid"],
+    ids=["no-header", "delay-seconds", "http-date", "http-date-0000", "invalid"],
 )
 async def test_password_grant_rate_limited(
     token_manager: TokenManager,
@@ -453,19 +471,41 @@ async def test_password_grant_timeout(
     assert str(err.value).endswith(": TimeoutError")  # str(TimeoutError()) is ''
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"token_type": "bearer"},
+        {k: v for k, v in TOKEN.items() if k != "access_token"},
+        {k: v for k, v in TOKEN.items() if k != "expires_in"},
+        {k: v for k, v in TOKEN.items() if k != "refresh_token"},
+        TOKEN | {"access_token": None},
+        TOKEN | {"expires_in": "1799"},
+        TOKEN | {"refresh_token": None},
+    ],
+    ids=[
+        "none",
+        "no-access_token",
+        "no-expires_in",
+        "no-refresh_token",
+        "bad-access_token",
+        "bad-expires_in",
+        "bad-refresh_token",
+    ],
+)
 async def test_password_grant_token_invalid(
     token_manager: TokenManager,
     mock: AioResponses,
     caplog: pytest.LogCaptureFixture,
+    payload: dict[str, object],
 ) -> None:
-    """A 200 without an access token (etc.) is an AuthenticationFailedError.
+    """A 200 without all of a (valid) token is an AuthenticationFailedError.
 
     Its reason is AUTH_RESPONSE_INVALID (and the response is logged as invalid).
     """
 
     _clear_tokens(token_manager)
 
-    mock.post(URL_CRED_V2, payload={"token_type": "bearer"})  # no access_token, etc.
+    mock.post(URL_CRED_V2, payload=payload)
 
     with (
         caplog.at_level(logging.WARNING),
@@ -478,6 +518,24 @@ async def test_password_grant_token_invalid(
     assert token_manager.is_token_valid() is False
 
     assert "payload may be invalid" in caplog.text
+
+
+async def test_password_grant_null(
+    token_manager: TokenManager,
+    mock: AioResponses,
+) -> None:
+    """A 200 whose JSON is null is an AuthenticationFailedError (RESPONSE_NOT_JSON)."""
+
+    _clear_tokens(token_manager)
+
+    mock.post(URL_CRED_V2, body="null")
+
+    with pytest.raises(AuthenticationFailedError, match="response is null") as err:
+        await token_manager.fetch_access_token()
+
+    assert type(err.value) is AuthenticationFailedError
+    assert err.value.reason is ApiCallErrorReason.RESPONSE_NOT_JSON
+    assert token_manager.is_token_valid() is False
 
 
 async def test_bearer(

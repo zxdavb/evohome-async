@@ -23,6 +23,7 @@ from evohomeasync2.const import (
     SZ_ACTIVE_FAULTS,
     SZ_DHW,
     SZ_FAULT_TYPE,
+    SZ_GATEWAY_ID,
     SZ_GATEWAYS,
     SZ_SINCE,
     SZ_TEMPERATURE_CONTROL_SYSTEMS,
@@ -237,6 +238,27 @@ async def test_status_unknown_entity_is_tolerated(
 
     assert "zone_id='9999999' not known" in caplog.text
     assert len(tcs.zones) == len(zones) - 1
+
+
+async def test_status_unknown_gateway_is_tolerated(
+    ec2: EvohomeClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A status that has a gateway absent from the config should only log a warning."""
+
+    loc = get_loc(ec2)
+
+    status = await loc._get_status(_update=False)
+    status[SZ_GATEWAYS].append(status[SZ_GATEWAYS][0] | {SZ_GATEWAY_ID: "9999999"})
+
+    loc._update_status(status)
+
+    msg = (
+        f"{loc}: gateway_id='9999999' not known"
+        ", (has the location configuration changed?)"
+    )
+    assert [r.message for r in caplog.records] == [msg]
+    assert len(loc.gateways) == 1
 
 
 _UNAUTHORIZED = exc.ApiCallFailedError(
