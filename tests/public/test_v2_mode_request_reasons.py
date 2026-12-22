@@ -17,8 +17,7 @@ import pytest
 
 from evohomeasync2 import InvalidSetModeError, RequestErrorReason as Reason
 from evohomeasync2.const import DhwState, SystemMode, ZoneMode
-
-from .conftest import FIXTURES_V2 as FIXTURES
+from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
     from evohomeasync2 import ControlSystem, HotWater, Zone

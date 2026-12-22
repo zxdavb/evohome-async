@@ -1,12 +1,16 @@
-"""Fixtures for the offline tests."""
+"""The fake vendor of the offline tests (tests/public, tests/internal).
+
+It answers the library's GETs from a folder of fixtures (fixtures_v1/, fixtures_v2/), and
+fails any request it does not expect. The fixtures here are re-exported by the conftest
+of each suite.
+"""
 
 from __future__ import annotations
 
 import json
-import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, Final, NoReturn
 from unittest.mock import patch
 
 import aiohttp
@@ -35,15 +39,6 @@ type JsonValueType = (
 )
 type JsonArrayType = list["JsonValueType"]
 type JsonObjectType = dict[str, "JsonValueType"]
-
-
-class ClientStub:
-    auth = None
-    _logger = logging.getLogger(__name__)
-
-    @property
-    def logger(self) -> logging.Logger:
-        return self._logger
 
 
 @pytest.fixture(autouse=True)
@@ -88,8 +83,11 @@ def load_fixture(file: Path) -> JsonArrayType | JsonObjectType:
     return data
 
 
-FIXTURES_V1 = Path(__file__).parent.parent / "fixtures_v1"
-FIXTURES_V2 = Path(__file__).parent.parent / "fixtures_v2"
+# the vendor's response to a successful PUT: the id of its comm task
+PUT_RESPONSE_V2: Final = {"id": "1234567890"}
+
+FIXTURES_V1 = Path(__file__).parent / "fixtures_v1"
+FIXTURES_V2 = Path(__file__).parent / "fixtures_v2"
 
 
 def _load_fixture(folder: Path, file_name: str) -> JsonArrayType | JsonObjectType:

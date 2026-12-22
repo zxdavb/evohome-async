@@ -13,8 +13,7 @@ from _evohome.helpers import as_local_dtm
 from _evohome.time_zone import EvoZoneInfo
 from evohomeasync2.const import DayOfWeek
 from evohomeasync2.zone import _find_switchpoint_dtms, _wall_to_aware
-
-from .conftest import FIXTURES_V2 as FIXTURES
+from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory

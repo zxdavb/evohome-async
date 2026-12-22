@@ -23,8 +23,7 @@ import pytest
 from _evohome.exceptions import BadApiRequestError, RequestErrorReason
 from evohomeasync.entities import create_location
 from tests.common import get_loc, get_tcs
-
-from .conftest import FIXTURES_V1 as FIXTURES
+from tests.fakes import FIXTURES_V1 as FIXTURES
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

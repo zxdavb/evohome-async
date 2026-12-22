@@ -25,9 +25,7 @@ from evohomeasync2.const import (
 )
 from tests.common import exceptions_constructed, get_dhw, get_loc, get_tcs, get_zon
 from tests.const import TEST_LOC_IDX
-
-from .conftest import FIXTURES_V2 as FIXTURES, auth_get
-from .const import PUT_RESPONSE_V2
+from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2, auth_get
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory

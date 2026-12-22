@@ -20,9 +20,7 @@ import evohomeasync2 as evo2
 from evohomeasync2 import CommTask, HotWater, Zone
 from evohomeasync2.const import SystemMode, ZoneMode
 from tests.const import EDGE_FIXTURES
-
-from .conftest import FIXTURES_V2 as FIXTURES
-from .const import PUT_RESPONSE_V2
+from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory

@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 import pytest
 import yaml
 
-from .common import serializable_attrs
-from .conftest import FIXTURES_V1 as FIXTURES
+from tests.common import serializable_attrs
+from tests.fakes import FIXTURES_V1 as FIXTURES
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory

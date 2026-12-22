@@ -35,8 +35,7 @@ from _evohome.helpers import Case
 from evohomeasync import schemas as sch1, typedefs as evo1
 from evohomeasync2 import const as const2, typedefs as evo2
 from evohomeasync2.schemas import account, config, const as sch2_const, schedule, status
-
-from .conftest import FIXTURES_V2
+from tests.fakes import FIXTURES_V2
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -12,8 +12,7 @@ from _evohome import exceptions as _exc
 from evohomeasync import EvohomeClient, exceptions as exc
 from evohomeasync.const import SZ_USER_ID
 from tests.common import exceptions_constructed, get_tcs
-
-from .conftest import FIXTURES_V1 as FIXTURES
+from tests.fakes import FIXTURES_V1 as FIXTURES
 
 if TYPE_CHECKING:
     from evohome_cli.auth import TokenCacheManager

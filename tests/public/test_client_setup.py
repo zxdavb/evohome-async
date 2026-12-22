@@ -12,8 +12,7 @@ import evohomeasync as evo1
 import evohomeasync2 as evo2
 from _evohome import exceptions as exc
 from tests.common import get_loc, get_tcs, get_zon
-
-from .conftest import FIXTURES_V1, FIXTURES_V2, auth_get
+from tests.fakes import FIXTURES_V1, FIXTURES_V2, auth_get
 
 if TYPE_CHECKING:
     from pathlib import Path

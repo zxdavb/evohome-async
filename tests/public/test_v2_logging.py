@@ -10,9 +10,8 @@ from unittest.mock import patch
 import pytest
 
 from evohomeasync2 import EvohomeClient as EvohomeClientV2
-
-from .common import has_status
-from .conftest import FIXTURES_V2 as FIXTURES, auth_get, load_fixture
+from tests.common import has_status
+from tests.fakes import FIXTURES_V2 as FIXTURES, auth_get, load_fixture
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory

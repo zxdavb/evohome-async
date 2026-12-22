@@ -36,8 +36,7 @@ from evohomeasync2.schemas.const import (
 )
 from evohomeasync2.schemas.status import factory_loc_status
 from tests.common import get_loc
-
-from .conftest import FIXTURES_V2 as FIXTURES
+from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -21,8 +21,7 @@ from evohomeasync.const import (
     SZ_THERMOSTAT,
 )
 from evohomeasync.schemas import TccSensorStatus
-
-from .conftest import FIXTURES_V1 as FIXTURES
+from tests.fakes import FIXTURES_V1 as FIXTURES
 
 if TYPE_CHECKING:
     from evohomeasync import EvohomeClient

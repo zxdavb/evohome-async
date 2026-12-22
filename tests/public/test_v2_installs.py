@@ -19,10 +19,8 @@ from evohomeasync2.const import (
     SZ_SYSTEM_ID,
     SZ_ZONE_ID,
 )
-
-from .common import has_status, serializable_attrs
-from .conftest import FIXTURES_V2 as FIXTURES
-from .const import PUT_RESPONSE_V2
+from tests.common import has_status, serializable_attrs
+from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
