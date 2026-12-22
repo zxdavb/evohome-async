@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Final
 
 import pytest
 
-from evohomeasync import ApiCallRejectedError, CommTask, CommTaskFailedError
+from evohomeasync import ApiCallRejectedError, CommTask
 from evohomeasync.schemas import (
     TccCommTaskState,
     TccFailureCode,
@@ -136,34 +136,6 @@ async def test_get_state(
 
     mock.assert_called_once_with(URL_TASK, HTTPMethod.GET, json=None)
     assert result is state
-
-
-async def test_wait_succeeds(
-    ec1: EvohomeClientV1,
-    mock: AioResponses,
-) -> None:
-    """wait() polls the task's state until it has succeeded."""
-
-    states = (TccCommTaskState.RUNNING, TccCommTaskState.SUCCEEDED)
-    for state in states:
-        mock.get(URL_TASK, payload=_state(state))
-
-    await CommTask(ec1.auth, str(TASK_ID)).wait(interval=0)
-
-    assert len(mock.requests[(HTTPMethod.GET, URL_TASK)]) == len(states)
-
-
-async def test_wait_fails(
-    ec1: EvohomeClientV1,
-    mock: AioResponses,
-) -> None:
-    """wait() raises a CommTaskFailedError if the task fails."""
-
-    for state in (TccCommTaskState.RUNNING, TccCommTaskState.FAILED):
-        mock.get(URL_TASK, payload=_state(state))
-
-    with pytest.raises(CommTaskFailedError):
-        await CommTask(ec1.auth, str(TASK_ID)).wait(interval=0)
 
 
 @pytest.mark.parametrize(

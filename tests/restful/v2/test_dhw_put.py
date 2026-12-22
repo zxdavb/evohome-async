@@ -129,6 +129,22 @@ async def test_put_mode(
             },
             id="set_off_until",
         ),
+        pytest.param(
+            lambda dhw: dhw.set_off(),
+            {"mode": "PermanentOverride", "state": "Off"},
+            id="set_off",
+        ),
+        pytest.param(
+            lambda dhw: dhw.set_state(
+                DhwState.ON, until=dt(2026, 11, 1, 15, tzinfo=UTC)
+            ),
+            {
+                "mode": "TemporaryOverride",
+                "state": "On",
+                "untilTime": "2026-11-01T15:00:00Z",
+            },
+            id="set_state_until",
+        ),
         pytest.param(  # a duration ends that long from now
             lambda dhw: dhw.set_mode(
                 ZoneMode.TEMPORARY_OVERRIDE, state=DhwState.ON, duration=td(hours=1)
