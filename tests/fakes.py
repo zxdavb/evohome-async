@@ -22,6 +22,12 @@ from _evohome.helpers import convert_keys_to_snake_case
 from evohomeasync import EvohomeClient as EvohomeClientV1
 from evohomeasync2 import EvohomeClient as EvohomeClientV2
 from tests.common import get_loc
+from tests.managers import (
+    SessionManager,
+    TokenManager,
+    session_manager_with_valid_session,
+    token_manager_with_valid_token,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Generator
@@ -29,7 +35,6 @@ if TYPE_CHECKING:
     from aiohttp.typedefs import StrOrURL
 
     from _evohome.helpers import Validator
-    from evohome_cli.auth import TokenCacheManager
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
     from evohomeasync2.auth import Auth
 
@@ -251,14 +256,32 @@ def use_real_aiohttp() -> bool:
 
 
 @pytest.fixture
+def session_manager(
+    credentials: tuple[str, str],
+    client_session: aiohttp.ClientSession,
+) -> SessionManager:
+    """Return an in-memory session manager (v1), with a valid session id."""
+    return session_manager_with_valid_session(credentials, client_session)
+
+
+@pytest.fixture
+def token_manager(
+    credentials: tuple[str, str],
+    client_session: aiohttp.ClientSession,
+) -> TokenManager:
+    """Return an in-memory token manager (v2), with a valid access token."""
+    return token_manager_with_valid_token(credentials, client_session)
+
+
+@pytest.fixture
 async def ec1(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     fixture_folder: Path,
 ) -> AsyncGenerator[EvohomeClientV1]:
-    """Yield an instance of a v2 EvohomeClient."""
+    """Yield an instance of a v1 EvohomeClient."""
 
     with patch("evohomeasync.auth.Auth.get", auth_get(fixture_folder)):
-        ec1 = EvohomeClientV1(credentials_manager)
+        ec1 = EvohomeClientV1(session_manager)
 
         await ec1.setup()
 
@@ -270,13 +293,13 @@ async def ec1(
 
 @pytest.fixture
 async def ec2(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     fixture_folder: Path,
 ) -> AsyncGenerator[EvohomeClientV2]:
     """Yield an instance of a v2 EvohomeClient."""
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(fixture_folder)):
-        ec2 = EvohomeClientV2(credentials_manager)
+        ec2 = EvohomeClientV2(token_manager)
 
         await ec2.setup()
         for loc in ec2.locations:

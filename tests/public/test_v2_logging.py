@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
     from syrupy.assertion import SnapshotAssertion
 
-    from evohome_cli.auth import TokenCacheManager
+    from tests.managers import TokenManager
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -50,7 +50,7 @@ def _num_locations(folder: Path) -> int:
 
 
 async def test_system_warnings(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     fixture_folder: Path,
     freezer: FrozenDateTimeFactory,
     caplog: pytest.LogCaptureFixture,
@@ -61,7 +61,7 @@ async def test_system_warnings(
     freezer.move_to("2025-01-01T00:00:00+00:00")
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(fixture_folder)):
-        ec2 = EvohomeClientV2(credentials_manager)
+        ec2 = EvohomeClientV2(token_manager)
 
         with caplog.at_level(logging.WARNING):
             await ec2.setup()
@@ -72,7 +72,7 @@ async def test_system_warnings(
 
 
 async def test_multi_location_warning_once_per_config_load(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     multi_location_fixtures: Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -99,7 +99,7 @@ async def test_multi_location_warning_once_per_config_load(
         patch("evohomeasync2.auth.Auth.get", auth_get(multi_location_fixtures)),
         caplog.at_level(logging.WARNING),
     ):
-        ec2 = EvohomeClientV2(credentials_manager)
+        ec2 = EvohomeClientV2(token_manager)
 
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
@@ -122,7 +122,7 @@ async def test_multi_location_warning_once_per_config_load(
         assert warnings() == [warning]
 
         # test no warnings are given when status updates are skipped
-        ec2 = EvohomeClientV2(credentials_manager)
+        ec2 = EvohomeClientV2(token_manager)
 
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"

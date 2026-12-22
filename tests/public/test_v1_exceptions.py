@@ -15,7 +15,7 @@ from tests.common import exceptions_constructed, get_tcs
 from tests.fakes import FIXTURES_V1 as FIXTURES
 
 if TYPE_CHECKING:
-    from evohome_cli.auth import TokenCacheManager
+    from tests.managers import SessionManager
 
 _ERR_MSG = "GET url: response failed validation: ..."
 
@@ -37,11 +37,11 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 
 async def test_config_not_fetched(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test the config attrs raise NotFetchedError until update() is called."""
 
-    ec1 = EvohomeClient(credentials_manager)
+    ec1 = EvohomeClient(session_manager)
 
     with pytest.raises(exc.NotFetchedError) as exc_info:
         _ = ec1.user_account
@@ -58,11 +58,11 @@ async def test_config_not_fetched(
 
 
 async def test_invalid_account(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test get_status() raises InvalidGetConfigError if the account fails validation."""
 
-    ec1 = EvohomeClient(credentials_manager)
+    ec1 = EvohomeClient(session_manager)
     error = exc.BadApiResponseError(_ERR_MSG)
 
     with (
@@ -77,11 +77,11 @@ async def test_invalid_account(
 
 
 async def test_invalid_config(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test get_status() raises InvalidGetConfigError if the config fails validation."""
 
-    ec1 = EvohomeClient(credentials_manager)
+    ec1 = EvohomeClient(session_manager)
     error = exc.BadApiResponseError(_ERR_MSG)
     account = {SZ_USER_ID: "1234567"}  # the GET of the account is OK
 

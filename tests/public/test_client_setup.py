@@ -15,19 +15,20 @@ from tests.common import get_loc, get_tcs, get_zon
 from tests.fakes import FIXTURES_V1, FIXTURES_V2, auth_get
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from _evohome.helpers import Validator
-    from evohome_cli.auth import TokenCacheManager
+    from tests.managers import SessionManager, TokenManager
 
 
 async def test_v2_setup(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test setup() gets the config only, and Location.get_status() the status."""
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(FIXTURES_V2 / "default")):
-        ec2 = evo2.EvohomeClient(credentials_manager)
+        ec2 = evo2.EvohomeClient(token_manager)
 
         with pytest.raises(exc.EvohomeError):
             _ = ec2.locations
@@ -48,12 +49,12 @@ async def test_v2_setup(
 
 
 async def test_v2_update_is_unchanged(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test update() is still setup() plus the status of every location."""
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(FIXTURES_V2 / "default")):
-        ec2 = evo2.EvohomeClient(credentials_manager)
+        ec2 = evo2.EvohomeClient(token_manager)
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
@@ -70,12 +71,12 @@ async def test_v2_update_is_unchanged(
 
 
 async def test_v2_update_without_status(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test update(dont_update_status=True) still gets the config only (as setup())."""
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(FIXTURES_V2 / "default")):
-        ec2 = evo2.EvohomeClient(credentials_manager)
+        ec2 = evo2.EvohomeClient(token_manager)
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"
         ):
@@ -89,12 +90,12 @@ async def test_v2_update_without_status(
 
 
 async def test_v1_setup(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test setup() gets the config and, as v1 has them in one GET, the status."""
 
     with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default")):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
 
         with pytest.raises(exc.EvohomeError):
             _ = ec1.locations
@@ -105,7 +106,7 @@ async def test_v1_setup(
 
 
 async def test_v1_get_status(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test get_status() gets the latest status every time it is called."""
 
@@ -117,7 +118,7 @@ async def test_v1_get_status(
         return await mock_get(self, url, schema)
 
     with patch("evohomeasync.auth.Auth.get", get):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
 
         await ec1.get_status()  # also gets the config, as it is first
 
@@ -129,12 +130,12 @@ async def test_v1_get_status(
 
 
 async def test_v1_update_is_unchanged(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test update() is still get_status()."""
 
     with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default")):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
 
         result = await ec1.get_status()
         with pytest.warns(
@@ -144,7 +145,7 @@ async def test_v1_update_is_unchanged(
 
 
 async def test_v1_setup_once(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test setup() makes no API calls once the config is retrieved (as for v2)."""
 
@@ -156,7 +157,7 @@ async def test_v1_setup_once(
         return await mock_get(self, url, schema)
 
     with patch("evohomeasync.auth.Auth.get", get):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
 
         await ec1.setup()  # the user info, and then the config/status of locations
         assert calls[0] == "accountInfo"
@@ -168,17 +169,32 @@ async def test_v1_setup_once(
     assert calls == []
 
 
+# a client of either API, made with the credentials manager of its API
+type _NewClient = Callable[
+    [SessionManager, TokenManager], evo1.EvohomeClient | evo2.EvohomeClient
+]
+
+
+def _new_v1(session_manager: SessionManager, _: TokenManager) -> evo1.EvohomeClient:
+    return evo1.EvohomeClient(session_manager)
+
+
+def _new_v2(_: SessionManager, token_manager: TokenManager) -> evo2.EvohomeClient:
+    return evo2.EvohomeClient(token_manager)
+
+
 @pytest.mark.parametrize(
     ("pkg", "client", "fixtures"),
     [
-        pytest.param("evohomeasync", evo1.EvohomeClient, FIXTURES_V1, id="v1"),
-        pytest.param("evohomeasync2", evo2.EvohomeClient, FIXTURES_V2, id="v2"),
+        pytest.param("evohomeasync", _new_v1, FIXTURES_V1, id="v1"),
+        pytest.param("evohomeasync2", _new_v2, FIXTURES_V2, id="v2"),
     ],
 )
 async def test_vx_setup_fails_cleanly(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
+    token_manager: TokenManager,
     pkg: str,
-    client: type[evo1.EvohomeClient | evo2.EvohomeClient],
+    client: _NewClient,
     fixtures: Path,
 ) -> None:
     """Test a failure while creating the locations leaves no (partial) config.
@@ -189,7 +205,7 @@ async def test_vx_setup_fails_cleanly(
     error = exc.EvohomeError("unable to create the location")
 
     with patch(f"{pkg}.auth.Auth.get", auth_get(fixtures / "default")):
-        ec = client(credentials_manager)
+        ec = client(session_manager, token_manager)
 
         with (
             patch(f"{pkg}.main.create_location", side_effect=error),
@@ -211,12 +227,12 @@ async def test_vx_setup_fails_cleanly(
 
 
 async def test_v2_location_tcs(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test Location.tcs is the TCS of a location (each has 0-1 TCSs)."""
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(FIXTURES_V2 / "system_004")):
-        ec2 = evo2.EvohomeClient(credentials_manager)
+        ec2 = evo2.EvohomeClient(token_manager)
         await ec2.setup()
 
     *locs, loc_sans_gwy = ec2.locations  # the last location has no gateway
@@ -235,25 +251,25 @@ async def test_v2_location_tcs(
     ],
 )
 async def test_v2_location_tcs_none(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     fixture: str,
 ) -> None:
     """Test Location.tcs is None if the location has no TCS."""
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(FIXTURES_V2 / fixture)):
-        ec2 = evo2.EvohomeClient(credentials_manager)
+        ec2 = evo2.EvohomeClient(token_manager)
         await ec2.setup()
 
     assert get_loc(ec2).tcs is None
 
 
 async def test_v1_location_tcs(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test Location.tcs has the location's devices, or is None if it has none."""
 
     with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default")):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
         await ec1.setup()
 
     loc = get_loc(ec1)
@@ -271,7 +287,8 @@ async def test_v1_location_tcs(
 
 
 async def test_vx_user_id(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test the user id is the same via the v1 and v2 APIs (and is a str).
 
@@ -279,18 +296,19 @@ async def test_vx_user_id(
     """
 
     with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "system_009")):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
         await ec1.setup()
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(FIXTURES_V2 / "system_009")):
-        ec2 = evo2.EvohomeClient(credentials_manager)
+        ec2 = evo2.EvohomeClient(token_manager)
         await ec2.setup()
 
     assert ec1.user_id == ec2.user_id == "2512649"
 
 
 async def test_vx_location_tcs(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test each location's gateway/TCS has the same ids via the v1 and v2 APIs.
 
@@ -299,11 +317,11 @@ async def test_vx_location_tcs(
     """
 
     with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "system_009")):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
         await ec1.setup()
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(FIXTURES_V2 / "system_009")):
-        ec2 = evo2.EvohomeClient(credentials_manager)
+        ec2 = evo2.EvohomeClient(token_manager)
         await ec2.setup()
 
     def devices(tcs: evo1.ControlSystem | evo2.ControlSystem | None) -> set[str] | None:
@@ -347,20 +365,21 @@ async def test_vx_location_tcs(
 @pytest.mark.parametrize(
     ("evo_cls", "target", "fixtures"),
     [
-        pytest.param(evo1.EvohomeClient, "evohomeasync", FIXTURES_V1, id="v1"),
-        pytest.param(evo2.EvohomeClient, "evohomeasync2", FIXTURES_V2, id="v2"),
+        pytest.param(_new_v1, "evohomeasync", FIXTURES_V1, id="v1"),
+        pytest.param(_new_v2, "evohomeasync2", FIXTURES_V2, id="v2"),
     ],
 )
 async def test_vx_client_tcs(
-    credentials_manager: TokenCacheManager,
-    evo_cls: type[evo1.EvohomeClient | evo2.EvohomeClient],
+    session_manager: SessionManager,
+    token_manager: TokenManager,
+    evo_cls: _NewClient,
     target: str,
     fixtures: Path,
 ) -> None:
     """Test the deprecated EvohomeClient.tcs is the TCS of the single location."""
 
     with patch(f"{target}.auth.Auth.get", auth_get(fixtures / "default")):
-        ec = evo_cls(credentials_manager)
+        ec = evo_cls(session_manager, token_manager)
         await ec.setup()
 
     with pytest.warns(DeprecationWarning, match=r"use Location\.tcs"):
@@ -373,21 +392,21 @@ async def test_vx_client_tcs(
     ("evo_cls", "target", "fixture", "match"),
     [
         pytest.param(
-            evo1.EvohomeClient,
+            _new_v1,
             "evohomeasync",
             FIXTURES_V1 / "system_009",
             "not a single location",
             id="v1_multi_location",
         ),
         pytest.param(
-            evo2.EvohomeClient,
+            _new_v2,
             "evohomeasync2",
             FIXTURES_V2 / "system_009",
             "not a single location",
             id="v2_multi_location",
         ),
         pytest.param(
-            evo2.EvohomeClient,
+            _new_v2,
             "evohomeasync2",
             FIXTURES_V2 / "null_system_1",
             "has no TCS",
@@ -396,8 +415,10 @@ async def test_vx_client_tcs(
     ],
 )
 async def test_vx_client_tcs_raises(
-    credentials_manager: TokenCacheManager,
-    evo_cls: type[evo1.EvohomeClient | evo2.EvohomeClient],
+    session_manager: SessionManager,
+    token_manager: TokenManager,
+    *,
+    evo_cls: _NewClient,
     target: str,
     fixture: Path,
     match: str,
@@ -405,7 +426,7 @@ async def test_vx_client_tcs_raises(
     """Test the deprecated EvohomeClient.tcs raises if there is no single TCS."""
 
     with patch(f"{target}.auth.Auth.get", auth_get(fixture)):
-        ec = evo_cls(credentials_manager)
+        ec = evo_cls(session_manager, token_manager)
         await ec.setup()
 
     with (
@@ -416,12 +437,12 @@ async def test_vx_client_tcs_raises(
 
 
 async def test_v1_location_get_temperatures(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test the deprecated v1 Location.get_temperatures() is that of its TCS."""
 
     with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default")):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
         await ec1.setup()
 
     loc = ec1.locations[0]
@@ -435,12 +456,12 @@ async def test_v1_location_get_temperatures(
 
 
 async def test_v1_location_get_temperatures_raises(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
 ) -> None:
     """Test the deprecated v1 Location.get_temperatures() raises if it has no TCS."""
 
     with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "system_009")):
-        ec1 = evo1.EvohomeClient(credentials_manager)
+        ec1 = evo1.EvohomeClient(session_manager)
         await ec1.setup()
 
     loc = ec1.location_by_id["3164610"]  # this location has no devices

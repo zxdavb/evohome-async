@@ -14,7 +14,9 @@ from tests.fakes import (
     ec2,
     fail_on_unmocked_request,
     loc,
+    session_manager,
     tcs,
+    token_manager,
     use_real_aiohttp,
     zone,
 )
@@ -27,7 +29,9 @@ __all__ = [  # the fixtures (pytest finds them here)
     "ec2",
     "fail_on_unmocked_request",
     "loc",
+    "session_manager",
     "tcs",
+    "token_manager",
     "use_real_aiohttp",
     "zone",
 ]

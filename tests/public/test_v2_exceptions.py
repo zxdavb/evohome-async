@@ -30,7 +30,7 @@ from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2, auth_get
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohome_cli.auth import TokenCacheManager
+    from tests.managers import TokenManager
 
 _ERR_MSG = "GET url: response failed validation: ..."
 
@@ -52,11 +52,11 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 
 async def test_config_not_fetched(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test the config attrs raise NotFetchedError until update() is called."""
 
-    ec2 = EvohomeClient(credentials_manager)
+    ec2 = EvohomeClient(token_manager)
 
     with pytest.raises(exc.NotFetchedError) as exc_info:
         _ = ec2.tzinfo
@@ -94,12 +94,12 @@ async def test_schedule_not_fetched(
 
 
 async def test_status_not_fetched(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     fixture_folder: Path,
 ) -> None:
     """Test the status attrs raise NotFetchedError until the status is fetched."""
 
-    ec2 = EvohomeClient(credentials_manager)
+    ec2 = EvohomeClient(token_manager)
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(fixture_folder)):
         await ec2.setup()  # i.e. the config only
@@ -123,11 +123,11 @@ async def test_status_not_fetched(
 
 
 async def test_invalid_account(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test setup() raises InvalidGetConfigError if the account fails validation."""
 
-    ec2 = EvohomeClient(credentials_manager)
+    ec2 = EvohomeClient(token_manager)
     error = exc.BadApiResponseError(_ERR_MSG)
 
     with (
@@ -142,11 +142,11 @@ async def test_invalid_account(
 
 
 async def test_invalid_config(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
 ) -> None:
     """Test setup() raises InvalidGetConfigError if the config fails validation."""
 
-    ec2 = EvohomeClient(credentials_manager)
+    ec2 = EvohomeClient(token_manager)
     error = exc.BadApiResponseError(_ERR_MSG)
     account = {SZ_USER_ID: "1234567"}  # the GET of the account is OK
 
