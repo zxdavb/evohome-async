@@ -320,6 +320,10 @@ test by what it touches:
 the credentials are in `TEST_USERNAME` / `TEST_PASSWORD`; its PUTs change the system
 under test (see `tests/vendor/conftest.py`).
 
+Tests run sequentially, unless you ask for them to be run in parallel, e.g.
+`pytest -n 4`. `vendor` must never be: it changes a real system, so it refuses to run
+with more than one worker (unless its tests are to be skipped, as above).
+
 The **library** (`_evohome`, `evohomeasync`, `evohomeasync2`) is the published
 deliverable. The CLI is a developer convenience and is explicitly excluded from
 code coverage.
