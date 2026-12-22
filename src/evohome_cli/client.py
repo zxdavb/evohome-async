@@ -13,8 +13,17 @@ from typing import TYPE_CHECKING, Final, TypedDict
 import aiohttp
 import asyncclick as click
 
+from _evohome.helpers import redact_secrets
 from evohomeasync2 import ControlSystem, EvohomeClient, HotWater, Zone
-from evohomeasync2.const import SZ_NAME, SZ_SCHEDULE, SZ_USERNAME
+from evohomeasync2.const import (
+    SZ_LOCATION_ID,
+    SZ_LOCATION_INFO,
+    SZ_NAME,
+    SZ_SCHEDULE,
+    SZ_USERNAME,
+    URL_USR_LOCATIONS,
+)
+from evohomeasync2.main import SCH_USR_LOCATIONS
 
 from .auth import (
     TokenCacheManager,
@@ -32,6 +41,7 @@ if TYPE_CHECKING:
     from io import TextIOWrapper
 
     from evohomeasync2 import Location
+    from evohomeasync2.typedefs import EvoLocConfigResponseT
 
 # all _DBG_* flags are only for dev/test and should be False for published code
 _DBG_DEBUG_CLI = False  # for debugging of click
@@ -126,6 +136,24 @@ def _get_tcs(ec2: EvohomeClient, loc_idx: int) -> ControlSystem:
     if (tcs := _get_location(ec2, loc_idx).tcs) is None:
         raise click.ClickException(f"No TCS found at loc-idx: {loc_idx}")
     return tcs
+
+
+async def _get_full_config(ec2: EvohomeClient, loc: Location) -> EvoLocConfigResponseT:
+    """Get the full config of a location (i.e. incl. its gateways, TCSs, zones & DHW).
+
+    It is as given by the vendor, so includes any zones that the client ignores (e.g.
+    ghost zones), which those of its entities would not.
+    """
+
+    configs = await ec2.auth.get(
+        URL_USR_LOCATIONS.format(user_id=ec2.user_id), schema=SCH_USR_LOCATIONS
+    )
+
+    for config in configs:
+        if config[SZ_LOCATION_INFO][SZ_LOCATION_ID] == loc.id:
+            return config
+
+    raise click.ClickException(f"{loc} is no longer one of the user's locations")
 
 
 def _write_json(output_file: TextIOWrapper, data: object) -> None:
@@ -295,21 +323,33 @@ async def get_system_mode(
 @cli.command()
 @_loc_idx_option
 @_output_file_option
+@click.option(
+    "--no-redact",
+    is_flag=True,
+    help="Don't redact names (of the user, location & zones) and MAC addresses.",
+)
 @click.pass_context
 async def dump_location(
-    ctx: click.Context, loc_idx: int, output_file: TextIOWrapper
+    ctx: click.Context, loc_idx: int, output_file: TextIOWrapper, *, no_redact: bool
 ) -> None:
-    """Download all the global config and the location status."""
+    """Download the full config and the status of a location (e.g. for a bug report).
+
+    Personal details are redacted, but the vendor's IDs (e.g. of the zones) are not. Some
+    (the user's surname, email & street address) are redacted even if --no-redact.
+    """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    click.echo("Retrieving location status...\n", err=True)
+    click.echo("Retrieving location config and status...\n", err=True)
 
     loc = _get_location(ec2, loc_idx)
-    result = {"config": loc.config, "status": await loc.get_status()}
+    result = {
+        "config": await _get_full_config(ec2, loc),
+        "status": await loc.get_status(),
+    }
 
-    _write_json(output_file, result)
+    _write_json(output_file, result if no_redact else redact_secrets(result))
 
 
 @cli.command()

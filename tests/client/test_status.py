@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime as dt
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from asyncclick.testing import CliRunner
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 
     from asyncclick import Command
 
-    from evohomeasync2 import EvohomeClient
+    from evohomeasync2 import ControlSystem, EvohomeClient, Location, Zone
 
 
 # every system that has a location, as what is in a status (e.g. datetimes) varies
@@ -49,8 +50,71 @@ async def test_dump_location(
     assert result.exit_code == 0
 
     output = json.loads(result.stdout)
-    assert output["config"]["location_id"] == loc.id
+    assert output["config"]["location_info"]["location_id"] == loc.id
+    assert len(output["config"]["gateways"]) == len(loc.gateways)
     assert len(output["status"]["gateways"]) == len(loc.gateways)
+
+
+def _zones(output: str, key: str) -> list[dict[str, Any]]:
+    """Return the zones of the first TCS, from the config or status of the output."""
+    tcs = json.loads(output)[key]["gateways"][0]["temperature_control_systems"][0]
+    zones: list[dict[str, Any]] = tcs["zones"]
+    return zones
+
+
+@pytest.mark.parametrize("fixture_folder", ["enums_unknown"], indirect=True)
+async def test_dump_location_ghost_zones(
+    ec2: EvohomeClient,
+    tcs: ControlSystem,
+) -> None:
+    """The config includes the zones that the client ignores (ghost zones)."""
+
+    result = await CliRunner().invoke(dump_location, [], obj={"ec2": ec2})
+
+    zone_ids = {z["zone_id"] for z in _zones(result.stdout, "config")}
+    assert zone_ids > set(tcs.zone_by_id)
+
+
+@pytest.mark.parametrize("fixture_folder", ["default"], indirect=True)
+@pytest.mark.parametrize("key", ["config", "status"])
+async def test_dump_location_redacted(
+    ec2: EvohomeClient,
+    loc: Location,
+    zone: Zone,
+    key: str,
+) -> None:
+    """Names and MAC addresses are redacted, unless --no-redact (but ids never are)."""
+
+    obj = {"ec2": ec2}
+    secrets = {"config": ["My Home", "David", "00D02DEE4E56"], "status": []}[key]
+    secrets.append(zone.name)
+
+    default = (await CliRunner().invoke(dump_location, [], obj=obj)).stdout
+    full = (await CliRunner().invoke(dump_location, ["--no-redact"], obj=obj)).stdout
+
+    default_part = json.dumps(json.loads(default)[key])
+    full_part = json.dumps(json.loads(full)[key])
+
+    for secret in secrets:
+        assert f'"{secret}"' not in default_part
+        assert f'"{secret}"' in full_part
+
+    assert loc.id in default_part
+    assert zone.id in default_part
+
+
+@pytest.mark.parametrize("fixture_folder", ["default"], indirect=True)
+async def test_dump_location_removed(
+    ec2: EvohomeClient,
+    loc: Location,
+) -> None:
+    """If the location is no longer the user's, the error says so."""
+
+    with patch.object(ec2.auth, "get", AsyncMock(return_value=[])):
+        result = await CliRunner().invoke(dump_location, [], obj={"ec2": ec2})
+
+    assert result.exit_code == 1
+    assert f"{loc} is no longer one of the user's locations" in result.stderr
 
 
 @pytest.mark.parametrize("fixture_folder", ["system_007"], indirect=True)
@@ -64,7 +128,10 @@ async def test_dump_location_by_idx(
     )
 
     assert result.exit_code == 0
-    assert json.loads(result.stdout)["status"]["location_id"] == ec2.locations[1].id
+
+    output = json.loads(result.stdout)
+    assert output["config"]["location_info"]["location_id"] == ec2.locations[1].id
+    assert output["status"]["location_id"] == ec2.locations[1].id
 
 
 @pytest.mark.parametrize("fixture_folder", ["hass_000000"], indirect=True)
