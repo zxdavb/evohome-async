@@ -89,6 +89,12 @@ CASES = [
         id="tcs-timespan_conflicting-duration",
     ),
     pytest.param(
+        _Call("tcs", _AWAY, {"until": _FUTURE, "period": td(days=1)}),
+        Reason.TIMESPAN_CONFLICTING,
+        {"mode": "away"},
+        id="tcs-timespan_conflicting-period",
+    ),
+    pytest.param(
         _Call(
             "zone", _TEMP, {"temperature": 20.0, "until": _FUTURE, "duration": td(1)}
         ),
@@ -138,7 +144,17 @@ CASES = [
         _Call("tcs", _AWAY, {"duration": td(days=1)}),
         Reason.TIMESPAN_UNSUPPORTED,  # (use a period)
         {"mode": "away", "timing_mode": "duration", "required_timing_mode": "period"},
-        id="tcs-timespan_unsupported",
+        id="tcs-timespan_unsupported-duration",
+    ),
+    pytest.param(
+        _Call("tcs", _ECO, {"period": td(days=1)}),
+        Reason.TIMESPAN_UNSUPPORTED,  # (use a duration)
+        {
+            "mode": "auto_with_eco",
+            "timing_mode": "period",
+            "required_timing_mode": "duration",
+        },
+        id="tcs-timespan_unsupported-period",
     ),
     pytest.param(
         _Call("tcs", _AWAY, {"until": _NAIVE}),
@@ -169,6 +185,24 @@ CASES = [
         Reason.TIMESPAN_NOT_IN_FUTURE,
         {"mode": "auto_with_eco", "timing_mode": "duration"},
         id="tcs-timespan_not_in_future-duration",
+    ),
+    pytest.param(
+        _Call("tcs", _ECO, {"duration": td(hours=-1)}),
+        Reason.TIMESPAN_NOT_IN_FUTURE,
+        {"mode": "auto_with_eco", "timing_mode": "duration"},
+        id="tcs-timespan_not_in_future-duration_negative",
+    ),
+    pytest.param(
+        _Call("tcs", _AWAY, {"period": td(0)}),
+        Reason.TIMESPAN_NOT_IN_FUTURE,
+        {"mode": "away", "timing_mode": "period"},
+        id="tcs-timespan_not_in_future-period",
+    ),
+    pytest.param(
+        _Call("tcs", _AWAY, {"period": td(days=-1)}),
+        Reason.TIMESPAN_NOT_IN_FUTURE,
+        {"mode": "away", "timing_mode": "period"},
+        id="tcs-timespan_not_in_future-period_negative",
     ),
     #
     # the zone's temperature
