@@ -57,6 +57,7 @@ from evohomeasync2 import (
 from evohomeasync2.schemas.const import TccFailureCode, TccZoneMode
 from evohomeasync2.schemas.state import TccSetZonModeT
 from tests.const import URL_BASE_V2
+from tests.managers import HEADERS_AUTH_V2
 
 from .vendor import NOT_THE_USERS_ID, USR_ACCOUNT, ZON_ID
 
@@ -124,7 +125,9 @@ async def test_put_mode(
 
     task = await zone._put_mode(mode, heat_setpoint_value=value, time_until=until)
 
-    mock.assert_called_once_with(URL_ZON_MODE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_ZON_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=body
+    )
     assert task.id == TASK["id"]
 
 
@@ -182,7 +185,9 @@ async def test_set_mode(
 
     await call(zone)
 
-    mock.assert_called_once_with(URL_ZON_MODE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_ZON_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=body
+    )
 
 
 @pytest.mark.parametrize(
@@ -249,7 +254,10 @@ async def test_put_mode_invalid_input(
         await zone._auth.put(url, {"setpoint_mode": "AdvancedOverride"})
 
     mock.assert_called_once_with(
-        URL_ZON_MODE, HTTPMethod.PUT, json={"setpointMode": "AdvancedOverride"}
+        URL_ZON_MODE,
+        HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
+        json={"setpointMode": "AdvancedOverride"},
     )
     assert err.value.details == {"code": TccFailureCode.INVALID_INPUT}
 
@@ -273,6 +281,7 @@ async def test_put_mode_as_int(
     mock.assert_called_once_with(
         URL_ZON_MODE,
         HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
         json={"setpointMode": 4, "heatSetpointValue": 20.0},
     )
     assert err.value.status == HTTPStatus.INTERNAL_SERVER_ERROR

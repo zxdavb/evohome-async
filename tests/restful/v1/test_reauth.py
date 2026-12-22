@@ -32,7 +32,8 @@ from evohomeasync import (
 from evohomeasync.auth import SZ_SESSION_ID, SZ_SESSION_ID_EXPIRES
 from evohomeasync.main import SCH_GET_ACCOUNT_INFO
 from evohomeasync.schemas import TccFailureCode, TccSetpointStatus, _TaskIdT
-from tests.const import URL_BASE_V1, URL_CRED_V1
+from tests.const import HEADERS_BASE, URL_BASE_V1, URL_CRED_V1
+from tests.restful.helpers import key
 
 from .vendor import SESSION, USR_ID, USR_INFO, ZON_ID
 
@@ -77,7 +78,7 @@ def _session_ids(
     url: str,
 ) -> list[str]:
     """Return the session id sent by each request of a URL, in order."""
-    return [r["headers"]["sessionId"] for r in mock.requests[method, url]]
+    return [r.kwargs["headers"]["sessionId"] for r in mock.requests[key(method, url)]]
 
 
 async def test_session_id_rejected(
@@ -106,16 +107,21 @@ async def test_session_id_rejected(
     assert result == TASK
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.PUT, URL_ZON_MODE),
-        (HTTPMethod.GET, URL_PROBE),
-        (HTTPMethod.POST, URL_CRED_V1),
+        key(HTTPMethod.PUT, URL_ZON_MODE),
+        key(HTTPMethod.GET, URL_PROBE),
+        key(HTTPMethod.POST, URL_CRED_V1),
     ]
     assert _session_ids(mock, HTTPMethod.PUT, URL_ZON_MODE) == [
         old_session_id,
         SESSION["sessionId"],
     ]
     assert _session_ids(mock, HTTPMethod.GET, URL_PROBE) == [old_session_id]
-    mock.assert_called_with(URL_ZON_MODE, HTTPMethod.PUT, json={"status": "Scheduled"})
+    mock.assert_called_with(
+        URL_ZON_MODE,
+        HTTPMethod.PUT,
+        headers=HEADERS_BASE | {"sessionId": SESSION["sessionId"]},
+        json={"status": "Scheduled"},
+    )
 
     assert session_manager.session_id == SESSION["sessionId"]
 
@@ -143,8 +149,8 @@ async def test_reauthentication_fails(
         await ec1.auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.GET, URL_PROBE),
-        (HTTPMethod.POST, URL_CRED_V1),
+        key(HTTPMethod.GET, URL_PROBE),
+        key(HTTPMethod.POST, URL_CRED_V1),
     ]
 
     assert type(err.value) is AuthConnectionFailedError
@@ -172,8 +178,8 @@ async def test_probe_fails(
         await ec1.auth.put(_URL_ZON_MODE, {"status": TccSetpointStatus.SCHEDULED})
 
     assert list(mock.requests) == [  # in this order (so no POST)
-        (HTTPMethod.PUT, URL_ZON_MODE),
-        (HTTPMethod.GET, URL_PROBE),
+        key(HTTPMethod.PUT, URL_ZON_MODE),
+        key(HTTPMethod.GET, URL_PROBE),
     ]
 
     assert err.value.status == HTTPStatus.SERVICE_UNAVAILABLE
@@ -218,7 +224,7 @@ async def test_session_id_refreshed_meanwhile(
 
     assert result["user_id"] == USR_ID
 
-    assert list(mock.requests) == [(HTTPMethod.GET, URL_PROBE)]  # so no POST
+    assert list(mock.requests) == [key(HTTPMethod.GET, URL_PROBE)]  # so no POST
     assert _session_ids(mock, HTTPMethod.GET, URL_PROBE) == [old_session_id, refreshed]
 
     assert session_manager.session_id == refreshed  # not cleared

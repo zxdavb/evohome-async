@@ -46,6 +46,8 @@ from evohomeasync2.schemas.account import TCC_FAILURE_RESPONSE
 from evohomeasync2.schemas.const import TccFailureCode, TccSystemMode
 from evohomeasync2.schemas.state import TccSetTcsModeT
 from tests.const import URL_BASE_V2
+from tests.managers import HEADERS_AUTH_V2
+from tests.restful.helpers import key
 
 from .vendor import NOT_THE_USERS_ID, TCS_ID, USR_ACCOUNT
 
@@ -95,6 +97,7 @@ async def test_put_mode_permanent(
     mock.assert_called_once_with(
         URL_TCS_MODE,
         HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
         json=TccSetTcsModeT(systemMode=TccSystemMode.AUTO, permanent=True),
     )
     assert task.id == TASK["id"]
@@ -117,6 +120,7 @@ async def test_put_mode_temporary(
     mock.assert_called_once_with(
         URL_TCS_MODE,
         HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
         json=TccSetTcsModeT(
             systemMode=TccSystemMode.AWAY,
             permanent=False,
@@ -215,7 +219,9 @@ async def test_set_mode(
 
     await call(tcs)
 
-    mock.assert_called_once_with(URL_TCS_MODE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_TCS_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=body
+    )
 
 
 @pytest.mark.parametrize(
@@ -323,8 +329,8 @@ async def test_put_mode_not_the_users(
         await tcs._auth.put(url, {"system_mode": SystemMode.AUTO, "permanent": True})
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.PUT, f"{URL_BASE_V2}/{url}"),
-        (HTTPMethod.GET, f"{URL_BASE_V2}/userAccount"),
+        key(HTTPMethod.PUT, f"{URL_BASE_V2}/{url}"),
+        key(HTTPMethod.GET, f"{URL_BASE_V2}/userAccount"),
     ]
 
     assert not isinstance(err.value, ApiCallRejectedError)
@@ -356,6 +362,7 @@ async def test_put_mode_not_the_tcss(
     mock.assert_called_once_with(
         URL_TCS_MODE,
         HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
         json=TccSetTcsModeT(systemMode=TccSystemMode.COOL, permanent=True),
     )
     assert not isinstance(err.value, ApiCallRejectedError)

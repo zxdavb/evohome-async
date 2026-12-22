@@ -40,6 +40,7 @@ import pytest
 from evohomeasync2 import ApiCallRejectedError, CommTask, CommTaskState
 from evohomeasync2.schemas.const import TccCommTaskState, TccFailureCode, TccZoneMode
 from tests.const import URL_BASE_V2
+from tests.managers import HEADERS_AUTH_V2
 
 from .vendor import ZON_ID
 
@@ -84,6 +85,7 @@ async def test_from_put(
     mock.assert_called_once_with(
         f"{URL_BASE_V2}/{url}",
         HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
         json={"setpointMode": "FollowSchedule"},
     )
     assert task.id == TASK_ID
@@ -113,7 +115,9 @@ async def test_get_state(
 
     result = await CommTask(ec2.auth, TASK_ID).get_state()
 
-    mock.assert_called_once_with(URL_TASK, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        URL_TASK, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
     assert result is expected
 
 

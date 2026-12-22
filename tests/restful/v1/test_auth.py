@@ -62,6 +62,7 @@ from tests.const import (
     URL_BASE_V1,
     URL_CRED_V1,
 )
+from tests.restful.helpers import key, yield_to_others
 
 from .vendor import SESSION, USR_ID, USR_INFO
 
@@ -214,13 +215,13 @@ async def test_session_fetched_by_request(
         await auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.POST, URL_CRED_V1),
-        (HTTPMethod.GET, f"{URL_BASE_V1}/accountInfo"),
+        key(HTTPMethod.POST, URL_CRED_V1),
+        key(HTTPMethod.GET, f"{URL_BASE_V1}/accountInfo"),
     ]
-    mock.assert_any_call(
+    mock.assert_called_with(
         URL_CRED_V1, HTTPMethod.POST, headers=HEADERS_CRED_V1, data=_CREDENTIALS
     )
-    mock.assert_any_call(
+    mock.assert_called_with(
         f"{URL_BASE_V1}/accountInfo",
         HTTPMethod.GET,
         headers=HEADERS_BASE | {"sessionId": SESSION["sessionId"]},
@@ -392,9 +393,13 @@ async def test_session_concurrent_failure(
     session_manager.clear_session_id()
 
     body = _EMAIL_OR_PASSWORD_INCORRECT
-    mock.post(URL_CRED_V1, status=HTTPStatus.UNAUTHORIZED, payload=body)
+    mock.post(
+        URL_CRED_V1,
+        status=HTTPStatus.UNAUTHORIZED,
+        payload=body,
+        callback=yield_to_others,  # so the other callers queue behind the first
+    )
 
-    # the POST yields (see mock), so the other callers queue behind the first
     with (
         caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
         patch.object(
@@ -472,8 +477,8 @@ async def test_session_id_invalid(
     with pytest.raises(ApiCallFailedError) as err:
         await auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
 
-    gets = mock.requests[HTTPMethod.GET, f"{URL_BASE_V1}/accountInfo"]
-    assert [g["headers"]["sessionId"] for g in gets] == [
+    gets = mock.requests[key(HTTPMethod.GET, f"{URL_BASE_V1}/accountInfo")]
+    assert [g.kwargs["headers"]["sessionId"] for g in gets] == [
         old_session_id,
         SESSION["sessionId"],
     ]

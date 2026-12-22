@@ -22,6 +22,7 @@ import pytest
 
 from evohomeasync import ApiCallErrorReason, ApiCallRejectedError
 from tests.const import URL_BASE_V1
+from tests.managers import HEADERS_AUTH_V1
 
 from .vendor import HTML_NOT_FOUND, LOC_ID
 
@@ -53,7 +54,9 @@ async def test_put(
             HTTPMethod.PUT, f"evoTouchSystems?locationId={LOC_ID}", json=body
         )
 
-    mock.assert_called_once_with(URL_TCS_MODE, HTTPMethod.PUT, json=body)
+    mock.assert_called_once_with(
+        URL_TCS_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V1, json=body
+    )
 
     assert err.value.status == HTTPStatus.NOT_FOUND
     assert err.value.reason is ApiCallErrorReason.REQUEST_REJECTED

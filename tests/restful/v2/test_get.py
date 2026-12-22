@@ -59,6 +59,8 @@ from evohomeasync2.auth import (
 from evohomeasync2.main import SCH_USR_ACCOUNT, SCH_USR_LOCATIONS
 from evohomeasync2.schemas.const import TccFailureCode, TccOAuthError
 from tests.const import HEADERS_BASE, URL_BASE_V2, URL_CRED_V2
+from tests.managers import HEADERS_AUTH_V2
+from tests.restful.helpers import key
 
 from .vendor import (
     DHW_ID,
@@ -116,11 +118,13 @@ async def test_setup(
     headers = HEADERS_BASE | {"Authorization": f"bearer {token_manager.access_token}"}
 
     assert list(mock.requests) == [  # in this order
-        (HTTPMethod.GET, URL_USR_ACCOUNT),
-        (HTTPMethod.GET, URL_USR_LOCATIONS),
+        key(HTTPMethod.GET, URL_USR_ACCOUNT),
+        key(HTTPMethod.GET, URL_USR_LOCATIONS),
     ]
-    mock.assert_any_call(URL_USR_ACCOUNT, HTTPMethod.GET, headers=headers, json=None)
-    mock.assert_any_call(URL_USR_LOCATIONS, HTTPMethod.GET, headers=headers, json=None)
+    mock.assert_called_with(URL_USR_ACCOUNT, HTTPMethod.GET, headers=headers, json=None)
+    mock.assert_called_with(
+        URL_USR_LOCATIONS, HTTPMethod.GET, headers=headers, json=None
+    )
 
     # the config, as parsed (its keys snake_case, its enums the client's)...
     assert ec2.user_id == USR_ID
@@ -166,7 +170,9 @@ async def test_get_status(
 
     await loc.get_status()
 
-    mock.assert_called_once_with(URL_LOC_STATUS, HTTPMethod.GET, json=None)
+    mock.assert_called_once_with(
+        URL_LOC_STATUS, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
+    )
 
     # the TCS's until is its timeUntil...
     assert tcs.mode == SystemMode.AWAY
@@ -222,8 +228,8 @@ async def test_get_status_location_inaccessible(
         await loc.get_status()
 
     assert list(mock.requests) == [
-        (HTTPMethod.GET, URL_LOC_STATUS),
-        (HTTPMethod.GET, URL_USR_ACCOUNT),
+        key(HTTPMethod.GET, URL_LOC_STATUS),
+        key(HTTPMethod.GET, URL_USR_ACCOUNT),
     ]
     assert err.value.reason is ClientStateErrorReason.LOCATION_INACCESSIBLE
 
@@ -279,7 +285,7 @@ async def test_get_status_failed(
 
     assert type(err.value) is expected
     assert err.value.reason is reason
-    assert list(mock.requests) == [(HTTPMethod.GET, URL_LOC_STATUS)]  # no probe
+    assert list(mock.requests) == [key(HTTPMethod.GET, URL_LOC_STATUS)]  # no probe
 
 
 async def test_get_status_unable_to_authenticate(
@@ -308,7 +314,7 @@ async def test_get_status_unable_to_authenticate(
 
     assert type(err.value) is BadUserCredentialsError
     assert err.value.status == HTTPStatus.UNAUTHORIZED
-    assert list(mock.requests) == [(HTTPMethod.POST, URL_CRED_V2)]
+    assert list(mock.requests) == [key(HTTPMethod.POST, URL_CRED_V2)]
 
 
 async def test_get_not_the_users(
