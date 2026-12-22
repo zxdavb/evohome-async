@@ -123,7 +123,9 @@ def test_redact_secrets_vendor_keys(key: str) -> None:
         assert redact_secrets({key_: "secret"})[key_] != "secret"
 
 
-@pytest.mark.parametrize("key", ["emailAddress", "mobilePhone", "id_token"])
+@pytest.mark.parametrize(
+    "key", ["emailAddress", "mobilePhone", "id_token", "securityCode"]
+)
 def test_redact_secrets_unknown_keys(key: str) -> None:
     """Test a key that is not known, but is likely to be sensitive, is redacted."""
 
@@ -139,6 +141,7 @@ def test_redact_secrets_unknown_keys(key: str) -> None:
         "locationId",
         "parameterName",
         "parameter_name",
+        "session_id_expires",
         "token_type",
         "userId",
     ],

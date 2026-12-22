@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Final, overload
 from .const import (
     _DBG_DONT_REDACT_SECRETS,
     _SZ_PARAMETER_NAME,
+    _SZ_SESSION_ID_EXPIRES,
     _SZ_TOKEN_TYPE,
     REGEX_EMAIL_ADDRESS,
 )
@@ -64,20 +65,23 @@ def _normalise_key(key: str) -> str:
 # The value of a key is redacted if the key (once normalised) includes any of these, so
 # that keys not yet known are covered too: it is better to redact too much than too
 # little (if it is too much, add the key to the allowlist).
-_REDACTION_BLOCKLIST: Final = (
-    "address",  # e.g. streetAddress
-    "city",
-    "crc",
-    "email",
-    "mac",  # e.g. macID
-    "name",  # e.g. username, locationOwnerName
-    "password",
-    "phone",  # e.g. telephone
-    "postcode",
-    "securityquestion",  # e.g. securityQuestion1
-    "sessionid",
-    "token",  # e.g. access_token
-    "zipcode",
+_REDACTION_BLOCKLIST: Final = tuple(
+    _normalise_key(fragment)
+    for fragment in (
+        "address",  # e.g. streetAddress
+        "city",
+        "crc",
+        "email",
+        "mac",  # e.g. macID
+        "name",  # e.g. username, locationOwnerName
+        "password",
+        "phone",  # e.g. telephone
+        "postcode",
+        "security",  # e.g. securityQuestion1
+        "session_id",
+        "token",  # e.g. access_token
+        "zipcode",
+    )
 )
 
 # ...unless it is one of these (these are whole keys, once normalised)
@@ -85,6 +89,7 @@ _REDACTION_ALLOWLIST: Final = frozenset(
     {
         _normalise_key(SZ_DISPLAY_NAME),  # of a time zone
         _normalise_key(_SZ_PARAMETER_NAME),  # of a vendor's error, e.g. "SystemMode"
+        _normalise_key(_SZ_SESSION_ID_EXPIRES),  # a datetime
         _normalise_key(_SZ_TOKEN_TYPE),  # of an access token, e.g. "bearer"
     }
 )
