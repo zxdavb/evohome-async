@@ -2,7 +2,8 @@
 
 Every request is answered by `mock` (an AioResponses), which is active for every test:
 so no request can reach the vendor, and one that has not been registered fails (as a
-ClientConnectionError, i.e. an ApiCallFailedError of CONNECTION_FAILED).
+ClientConnectionError, i.e. an ApiCallFailedError of CONNECTION_FAILED). Conversely, a
+response that has been registered, but is not requested, is an error of the test.
 
 The client fixtures (ec1, ec2) register the GETs of their setup on `mock`, set up the
 client, and then clear its record of requests: so a test sees only its own requests.
@@ -36,12 +37,6 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
 
 
-@pytest.fixture(scope="session")
-def use_real_aiohttp() -> bool:
-    """Return False: these tests never reach the vendor (see `mock`)."""
-    return False
-
-
 @pytest.fixture
 async def client_session() -> AsyncGenerator[aiohttp.ClientSession]:
     """Yield a (real) aiohttp.ClientSession, whose requests `mock` answers."""
@@ -60,3 +55,6 @@ def mock() -> Generator[AioResponses]:
 
     with AioResponses() as mock:
         yield mock
+
+        unused = [key for key, responses in mock._registered.items() if responses]
+        assert not unused, f"Responses registered, but not requested: {unused}"

@@ -64,7 +64,7 @@ Keys are camelCase/PascalCase as returned by the vendor API.
 | `null_system_1/` | 4001005 | GMT | Synthesised null installation: 1 location, no gateways |
 | `null_system_2/` | 4001006 | GMT | Synthesised null installation: 1 location, 1 gateway, no TCS |
 
-Config-only dirs (no status file, xfail in tests): `hass_099625/`, `hass_102815/`
+Config-only dirs (no status file, so not used by tests that need one): `hass_099625/`, `hass_102815/`
 
 ## Synthesised fixtures
 

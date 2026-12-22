@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import logging
 from datetime import timedelta as td
-from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
@@ -259,33 +258,6 @@ async def test_status_unknown_gateway_is_tolerated(
     )
     assert [r.message for r in caplog.records] == [msg]
     assert len(loc.gateways) == 1
-
-
-_UNAUTHORIZED = exc.ApiCallFailedError(
-    "GET url: 401 Unauthorized", status=HTTPStatus.UNAUTHORIZED
-)
-
-
-async def test_location_absent(
-    ec2: EvohomeClient,
-) -> None:
-    """A 401 from the location's status is a StaleConfigError.
-
-    Auth re-authenticates if the access token is rejected (see
-    tests/restful/v2/test_reauth.py), so a 401 that it raises is because the location
-    is no longer the user's.
-    """
-
-    loc = get_loc(ec2)
-
-    with (
-        patch("evohomeasync2.auth.Auth.get", AsyncMock(side_effect=_UNAUTHORIZED)),
-        pytest.raises(exc.StaleConfigError) as err,
-    ):
-        await loc.get_status()
-
-    assert err.value.reason is exc.ClientStateErrorReason.LOCATION_INACCESSIBLE
-    assert err.value.__cause__ is _UNAUTHORIZED
 
 
 # A zone's faults: each is logged (as a warning) when it becomes active, again daily

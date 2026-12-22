@@ -134,6 +134,18 @@ CASES = [
         id="zon-timespan_not_allowed-until",
     ),
     pytest.param(
+        _Call("zone", _FOLLOW, {"duration": td(hours=1)}),
+        Reason.TIMESPAN_NOT_ALLOWED,
+        {"mode": "follow_schedule", "timing_mode": "duration"},
+        id="zon-timespan_not_allowed-duration-follow",
+    ),
+    pytest.param(
+        _Call("zone", _PERM, {"temperature": 20.0, "duration": td(hours=1)}),
+        Reason.TIMESPAN_NOT_ALLOWED,
+        {"mode": "permanent_override", "timing_mode": "duration"},
+        id="zon-timespan_not_allowed-duration-permanent",
+    ),
+    pytest.param(
         _Call("dhw", _PERM, {"state": _ON, "until": _FUTURE}),
         Reason.TIMESPAN_NOT_ALLOWED,
         {"mode": "permanent_override", "timing_mode": "until"},
@@ -171,7 +183,37 @@ CASES = [
         _Call("tcs", _AWAY, {"period": td.max}),
         Reason.TIMESPAN_OUT_OF_RANGE,
         {"mode": "away", "timing_mode": "period"},
-        id="tcs-timespan_out_of_range",
+        id="tcs-timespan_out_of_range-period_max",
+    ),
+    pytest.param(
+        _Call("tcs", _AWAY, {"period": td.min}),
+        Reason.TIMESPAN_OUT_OF_RANGE,
+        {"mode": "away", "timing_mode": "period"},
+        id="tcs-timespan_out_of_range-period_min",
+    ),
+    pytest.param(
+        _Call("tcs", _ECO, {"duration": td.max}),
+        Reason.TIMESPAN_OUT_OF_RANGE,
+        {"mode": "auto_with_eco", "timing_mode": "duration"},
+        id="tcs-timespan_out_of_range-duration_max",
+    ),
+    pytest.param(
+        _Call("tcs", _ECO, {"duration": td.min}),
+        Reason.TIMESPAN_OUT_OF_RANGE,
+        {"mode": "auto_with_eco", "timing_mode": "duration"},
+        id="tcs-timespan_out_of_range-duration_min",
+    ),
+    pytest.param(
+        _Call("zone", _TEMP, {"temperature": 20.0, "duration": td.max}),
+        Reason.TIMESPAN_OUT_OF_RANGE,
+        {"mode": "temporary_override", "timing_mode": "duration"},
+        id="zon-timespan_out_of_range-duration_max",
+    ),
+    pytest.param(
+        _Call("zone", _TEMP, {"temperature": 20.0, "duration": td.min}),
+        Reason.TIMESPAN_OUT_OF_RANGE,
+        {"mode": "temporary_override", "timing_mode": "duration"},
+        id="zon-timespan_out_of_range-duration_min",
     ),
     pytest.param(
         _Call("tcs", _AWAY, {"until": _PAST}),
@@ -203,6 +245,30 @@ CASES = [
         {"mode": "away", "timing_mode": "period"},
         id="tcs-timespan_not_in_future-period_negative",
     ),
+    pytest.param(
+        _Call("zone", _TEMP, {"temperature": 20.0, "until": _PAST}),
+        Reason.TIMESPAN_NOT_IN_FUTURE,
+        {"mode": "temporary_override", "timing_mode": "until"},
+        id="zon-timespan_not_in_future-until",
+    ),
+    pytest.param(
+        _Call("zone", _TEMP, {"temperature": 20.0, "duration": td(0)}),
+        Reason.TIMESPAN_NOT_IN_FUTURE,
+        {"mode": "temporary_override", "timing_mode": "duration"},
+        id="zon-timespan_not_in_future-duration",
+    ),
+    pytest.param(
+        _Call("zone", _TEMP, {"temperature": 20.0, "duration": td(hours=-1)}),
+        Reason.TIMESPAN_NOT_IN_FUTURE,
+        {"mode": "temporary_override", "timing_mode": "duration"},
+        id="zon-timespan_not_in_future-duration_negative",
+    ),
+    pytest.param(
+        _Call("dhw", _TEMP, {"state": _ON, "until": _PAST}),
+        Reason.TIMESPAN_NOT_IN_FUTURE,
+        {"mode": "temporary_override", "timing_mode": "until"},
+        id="dhw-timespan_not_in_future-until",
+    ),
     #
     # the zone's temperature
     pytest.param(
@@ -221,7 +287,19 @@ CASES = [
         _Call("zone", _PERM, {"temperature": math.nan}),
         Reason.TEMPERATURE_INVALID,
         {"mode": "permanent_override"},
-        id="zon-temperature_invalid",
+        id="zon-temperature_invalid-nan",
+    ),
+    pytest.param(
+        _Call("zone", _PERM, {"temperature": math.inf}),
+        Reason.TEMPERATURE_INVALID,
+        {"mode": "permanent_override"},
+        id="zon-temperature_invalid-inf",
+    ),
+    pytest.param(
+        _Call("zone", _PERM, {"temperature": -math.inf}),
+        Reason.TEMPERATURE_INVALID,
+        {"mode": "permanent_override"},
+        id="zon-temperature_invalid-minus_inf",
     ),
     #
     # the DHW's state

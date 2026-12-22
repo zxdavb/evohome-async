@@ -22,6 +22,6 @@ Source: [Home Assistant core issue #99625](https://github.com/home-assistant/cor
 ## Notes
 
 - **Config-only fixture** — no status file in original report.
-  Tests for this dir correctly xfail (`pytest.mark.xfail`).
+  Tests that need a status do not use this dir.
 - Location ID and gateway ID are synthesised (original report had none); system/zone IDs are real.
 - Migrated from `schemas_0` format.

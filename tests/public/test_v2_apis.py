@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import math
 from datetime import UTC, datetime as dt, timedelta as td
 from http import HTTPMethod
 from pathlib import Path
@@ -21,17 +20,13 @@ from evohomeasync2.const import DhwState, SystemMode, TimingMode, ZoneMode
 from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
     from contextlib import AbstractContextManager
-    from typing import Any, TypedDict
+    from typing import Any
 
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohomeasync2 import CommTask, ControlSystem, HotWater, Location, Zone
+    from evohomeasync2 import ControlSystem, HotWater, Location, Zone
     from evohomeasync2.typedefs import EvoAllowedSystemModesT
-
-    class _SetZoneTimeT(TypedDict, total=False):  # the set time of a set_mode()
-        duration: td
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -68,30 +63,28 @@ async def test_ctl_set_mode_sans_until(
 
 # Test input flexibility (accept str/StrEnum mode/state, dt|str until)...
 
-
-async def test_ctl_set_mode_accepts_str_mode(
-    put_requests: AsyncMock,
-    tcs: ControlSystem,
-) -> None:
-    """A snake_case string mode is accepted (and coerced to the StrEnum)."""
-
-    await tcs.set_mode("away")  # instead of SystemMode.AWAY
-
-    EXPECTED_JSON = {"system_mode": SystemMode.AWAY, "permanent": True}
-
-    assert put_requests.call_args[1] == {"json": EXPECTED_JSON}
+# NOTE: a StrEnum is equal to its str, so also check that a str is coerced (via `is`)
 
 
-async def test_dhw_set_state_accepts_str_inputs(
+@pytest.mark.parametrize(
+    ("state", "until"),
+    [
+        pytest.param(DhwState.ON, dt(2025, 7, 13, 12, 0, tzinfo=UTC), id="enum"),
+        pytest.param("on", "2025-07-13T12:00:00Z", id="str"),
+    ],
+)
+async def test_dhw_set_state(
     put_requests: AsyncMock,
     dhw: HotWater,
     freezer: FrozenDateTimeFactory,
+    state: DhwState | str,
+    until: dt | str,
 ) -> None:
-    """A string state and an ISO-string until are accepted and normalised."""
+    """Test set_state() accepts a state & until as either type (and normalises them)."""
 
     freezer.move_to("2025-07-10T12:00:00Z")
 
-    await dhw.set_state("on", until="2025-07-13T12:00:00Z")  # instead of DhwState.ON
+    await dhw.set_state(state, until=until)
 
     EXPECTED_JSON = {
         "mode": ZoneMode.TEMPORARY_OVERRIDE,
@@ -100,6 +93,7 @@ async def test_dhw_set_state_accepts_str_inputs(
     }
 
     assert put_requests.call_args[1] == {"json": EXPECTED_JSON}
+    assert put_requests.call_args[1]["json"]["state"] is DhwState.ON
 
 
 @pytest.mark.parametrize(
@@ -169,6 +163,9 @@ async def test_set_schedules_by_name_only(
 
     with pytest.raises(InvalidSetScheduleError):
         await tcs.set_schedules(days)
+
+
+# Most of the requests that set_mode() rejects are in test_v2_mode_request_reasons.py
 
 
 # Test ControlSystem.set_mode() (with a duration/period, rather than an until)...
@@ -244,18 +241,21 @@ async def test_ctl_set_mode_temporary(
     assert json["time_until"] == expected  # the same instant, whatever its TZ
 
 
+@pytest.mark.parametrize("system_mode", [SystemMode.AWAY, "away"], ids=["enum", "str"])
 async def test_ctl_set_mode_permanent(
     put_requests: AsyncMock,
     tcs: ControlSystem,
+    system_mode: SystemMode | str,
 ) -> None:
     """Test set_mode() without a duration/period sets the mode indefinitely."""
 
     url = f"temperatureControlSystem/{tcs.id}/mode"
     mode = {"system_mode": SystemMode.AWAY, "permanent": True}
 
-    await tcs.set_mode("away")
+    await tcs.set_mode(system_mode)
 
     put_requests.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
+    assert put_requests.call_args[1]["json"]["system_mode"] is SystemMode.AWAY
 
 
 # no known system has such a mode, so this one is made up
@@ -433,32 +433,6 @@ async def test_ctl_set_mode_period_of_one_day(
     put_requests.assert_awaited_once()
 
 
-_OUT_OF_RANGE = "is out of range"  # a datetime would overflow
-
-
-@pytest.mark.parametrize(
-    ("system_mode", "kwargs"),
-    [
-        pytest.param(SystemMode.AUTO_WITH_ECO, {"duration": td.max}, id="dur_max"),
-        pytest.param(SystemMode.AUTO_WITH_ECO, {"duration": td.min}, id="dur_min"),
-        pytest.param(SystemMode.AWAY, {"period": td.max}, id="period_max"),
-        pytest.param(SystemMode.AWAY, {"period": td.min}, id="period_min"),
-    ],
-)
-async def test_ctl_set_mode_rejects_out_of_range(
-    put_requests: AsyncMock,
-    tcs: ControlSystem,
-    system_mode: SystemMode,
-    kwargs: dict[str, Any],  # some of these are rejected by the overloads
-) -> None:
-    """Test set_mode() rejects a huge duration/period, rather than overflow."""
-
-    with pytest.raises(InvalidSetModeError, match=_OUT_OF_RANGE):
-        await tcs.set_mode(system_mode, **kwargs)
-
-    put_requests.assert_not_awaited()
-
-
 _OUTSIDE_LIMITS = "should be a multiple of"  # ... and at most the max_duration
 
 
@@ -630,54 +604,6 @@ async def test_dhw_set_mode_with_duration(
 
 
 # the zone's and the DHW's max_duration is "1.00:00:00", timing_resolution "00:10:00"
-_MUST_BE_NONE = "duration must be None, not '1:00:00'"
-
-DURATION_REJECTS = [
-    pytest.param(
-        ZoneMode.FOLLOW_SCHEDULE, {"duration": td(hours=1)}, _MUST_BE_NONE, id="follow"
-    ),
-    pytest.param(
-        ZoneMode.PERMANENT_OVERRIDE, {"duration": td(hours=1)}, _MUST_BE_NONE, id="perm"
-    ),
-    pytest.param(
-        ZoneMode.TEMPORARY_OVERRIDE, {}, "until or duration must be given", id="temp"
-    ),
-    pytest.param(
-        ZoneMode.TEMPORARY_OVERRIDE, {"duration": td(0)}, _IN_THE_FUTURE, id="zero"
-    ),
-    pytest.param(
-        ZoneMode.TEMPORARY_OVERRIDE,
-        {"duration": td(hours=-1)},
-        _IN_THE_FUTURE,
-        id="neg",
-    ),
-    pytest.param(
-        ZoneMode.TEMPORARY_OVERRIDE, {"duration": td.max}, _OUT_OF_RANGE, id="max"
-    ),
-    pytest.param(
-        ZoneMode.TEMPORARY_OVERRIDE, {"duration": td.min}, _OUT_OF_RANGE, id="min"
-    ),
-    pytest.param(  # not allowed here (if it were, a duration is rejected: see edges tests)
-        ZoneMode.VACATION_HOLD, {"duration": td(days=7)}, "Unsupported mode", id="vac"
-    ),
-]
-
-
-@pytest.mark.parametrize(("mode", "kwargs", "match"), DURATION_REJECTS)
-async def test_zon_set_mode_rejects_duration(
-    zone: Zone,
-    mode: ZoneMode,
-    kwargs: _SetZoneTimeT,
-    match: str,
-) -> None:
-    """Test a zone's set_mode() rejects an invalid duration before any PUT is made."""
-
-    temperature = None if mode is ZoneMode.FOLLOW_SCHEDULE else 20.0
-
-    with pytest.raises(InvalidSetModeError, match=match):
-        await zone.set_mode(mode, temperature=temperature, **kwargs)
-
-
 DURATION_LOGS = [
     pytest.param(td(hours=25), id="long"),
     pytest.param(td(minutes=15), id="resolution"),
@@ -723,53 +649,6 @@ async def test_dhw_set_mode_logs_duration(
     assert _OUTSIDE_LIMITS in caplog.text
 
 
-# the vendor accepts an until that has passed, but the controller ignores it
-_IN_THE_PAST = [
-    pytest.param(td(0), id="now"),
-    pytest.param(td(hours=-1), id="past"),
-]
-_UNTIL_IN_THE_FUTURE = "until must be in the future"
-
-
-async def _rejects_until(
-    set_mode: Awaitable[CommTask], put_requests: AsyncMock, /
-) -> None:
-    """Await a set_mode() (with an until), and check it is rejected before any PUT."""
-
-    with pytest.raises(InvalidSetModeError, match=_UNTIL_IN_THE_FUTURE):
-        await set_mode
-
-    put_requests.assert_not_awaited()
-
-
-@pytest.mark.parametrize("delta", _IN_THE_PAST)
-async def test_zon_set_mode_rejects_until(
-    put_requests: AsyncMock, zone: Zone, delta: td
-) -> None:
-    """Test a zone's set_mode() rejects an until that has passed."""
-
-    until = dt.now(tz=UTC) + delta
-    await _rejects_until(
-        zone.set_mode(ZoneMode.TEMPORARY_OVERRIDE, temperature=20.0, until=until),
-        put_requests,
-    )
-
-
-async def test_dhw_set_mode_rejects_until(
-    put_requests: AsyncMock, dhw: HotWater
-) -> None:
-    """Test a DHW's set_mode() rejects an until that has passed.
-
-    The check is shared with a zone, which tests it fully.
-    """
-
-    until = dt.now(tz=UTC) - td(hours=1)
-    await _rejects_until(
-        dhw.set_mode(ZoneMode.TEMPORARY_OVERRIDE, state=DhwState.ON, until=until),
-        put_requests,
-    )
-
-
 async def test_zon_set_mode_until_in_the_future(
     put_requests: AsyncMock, zone: Zone
 ) -> None:
@@ -812,7 +691,9 @@ async def test_zon_set_mode_until_in_dst_fold(
 
     with _now_in_dst_fold(zone.location, utc_now):
         if not puts:
-            with pytest.raises(InvalidSetModeError, match=_UNTIL_IN_THE_FUTURE):
+            with pytest.raises(
+                InvalidSetModeError, match="until must be in the future"
+            ):
                 await zone.set_mode(
                     ZoneMode.TEMPORARY_OVERRIDE, temperature=20.0, until=until
                 )
@@ -822,29 +703,6 @@ async def test_zon_set_mode_until_in_dst_fold(
             )
 
     assert put_requests.await_count == puts
-
-
-@pytest.mark.parametrize(
-    "temperature",
-    [
-        pytest.param(math.inf, id="inf"),  # NaN: see test_v2_mode_request_reasons.py
-        pytest.param(-math.inf, id="-inf"),
-    ],
-)
-async def test_zon_set_mode_rejects_non_finite_temperature(
-    put_requests: AsyncMock,
-    zone: Zone,
-    temperature: float,
-) -> None:
-    """Test a zone's set_mode() rejects a NaN/infinite temperature before any PUT.
-
-    It is not a valid JSON number, nor one that the controller can clamp.
-    """
-
-    with pytest.raises(InvalidSetModeError, match="must be a finite number"):
-        await zone.set_mode(ZoneMode.PERMANENT_OVERRIDE, temperature=temperature)
-
-    put_requests.assert_not_awaited()
 
 
 # the zone's min/max_heat_setpoint are 5.0/35.0
@@ -891,13 +749,19 @@ async def test_zon_set_mode_warns_temperature(
     assert match in caplog.text
 
 
-async def test_zon_set_mode_accepts_strings(
+@pytest.mark.parametrize(
+    "mode",
+    [ZoneMode.PERMANENT_OVERRIDE, "permanent_override"],
+    ids=["enum", "str"],
+)
+async def test_zon_set_mode_permanent(
     put_requests: AsyncMock,
     zone: Zone,
+    mode: ZoneMode | str,
 ) -> None:
-    """Test a zone's set_mode() PUTs a string mode as a ZoneMode, indefinitely."""
+    """Test a zone's set_mode() PUTs a mode as a ZoneMode, indefinitely."""
 
-    await zone.set_mode("permanent_override", temperature=20.5)
+    await zone.set_mode(mode, temperature=20.5)
 
     put_requests.assert_awaited_once_with(
         HTTPMethod.PUT,
@@ -907,18 +771,30 @@ async def test_zon_set_mode_accepts_strings(
             "heat_setpoint_value": 20.5,
         },
     )
+    json = put_requests.call_args[1]["json"]
+    assert json["setpoint_mode"] is ZoneMode.PERMANENT_OVERRIDE
 
 
-async def test_dhw_set_mode_accepts_strings(
+@pytest.mark.parametrize(
+    ("mode", "state"),
+    [(ZoneMode.PERMANENT_OVERRIDE, DhwState.ON), ("permanent_override", "on")],
+    ids=["enum", "str"],
+)
+async def test_dhw_set_mode_permanent(
     put_requests: AsyncMock,
     dhw: HotWater,
+    mode: ZoneMode | str,
+    state: DhwState | str,
 ) -> None:
-    """Test a DHW's set_mode() PUTs string mode/state as enums, indefinitely."""
+    """Test a DHW's set_mode() PUTs a mode & state as enums, indefinitely."""
 
-    await dhw.set_mode("permanent_override", state="on")
+    await dhw.set_mode(mode, state=state)
 
     put_requests.assert_awaited_once_with(
         HTTPMethod.PUT,
         f"domesticHotWater/{dhw.id}/state",
         json={"mode": ZoneMode.PERMANENT_OVERRIDE, "state": DhwState.ON},
     )
+    json = put_requests.call_args[1]["json"]
+    assert json["mode"] is ZoneMode.PERMANENT_OVERRIDE
+    assert json["state"] is DhwState.ON
