@@ -43,7 +43,7 @@ SZ_SESSION_ID_EXPIRES: Final = "session_id_expires"
 SZ_USER_INFO: Final = "user_info"
 
 # this is not documented, but testing indicates is 15 minutes
-SESSION_ID_LIFETIME: Final = td(minutes=15)
+_SESSION_ID_LIFETIME: Final = td(minutes=15)
 
 
 class SessionIdEntryT(TypedDict):
@@ -197,7 +197,7 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
             )
 
         self._session_id = session_id
-        self._session_id_expires = dt.now(tz=UTC) + SESSION_ID_LIFETIME
+        self._session_id_expires = dt.now(tz=UTC) + _SESSION_ID_LIFETIME
         self._user_info = user_info
 
         self._was_authenticated = True  # i.e. the credentials are valid

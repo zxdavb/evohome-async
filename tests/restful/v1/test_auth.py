@@ -51,7 +51,7 @@ from evohomeasync import (
     AuthRateLimitExceededError,
     BadUserCredentialsError,
 )
-from evohomeasync.auth import _APPLICATION_ID, SESSION_ID_LIFETIME, Auth
+from evohomeasync.auth import _APPLICATION_ID, _SESSION_ID_LIFETIME, Auth
 from evohomeasync.main import SCH_GET_ACCOUNT_INFO
 from evohomeasync.schemas import TccFailureCode
 from tests.const import (
@@ -133,7 +133,7 @@ async def test_session(
 
     assert session_manager.session_id == SESSION["sessionId"]
     assert session_manager.session_id_expires == (
-        dt.fromisoformat(_NOW) + SESSION_ID_LIFETIME
+        dt.fromisoformat(_NOW) + _SESSION_ID_LIFETIME
     )
 
     assert SESSION["userInfo"]["latestEulaAccepted"] is False
