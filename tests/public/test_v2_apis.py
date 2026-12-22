@@ -104,8 +104,8 @@ async def test_dhw_set_state_accepts_str_inputs(
 
 @pytest.mark.parametrize(
     "schedule",
-    [[{"date": dt(2026, 1, 1, tzinfo=UTC)}], "[not json", 42],
-    ids=["not_serializable", "not_json", "not_a_list_or_str"],
+    [[{"date": dt(2026, 1, 1, tzinfo=UTC)}], "[not json", "{}", "null", 42],
+    ids=["not_serializable", "not_json", "json_dict", "json_null", "not_a_list_or_str"],
 )
 async def test_set_schedule_rejects_invalid(
     put_requests: AsyncMock,
@@ -119,6 +119,56 @@ async def test_set_schedule_rejects_invalid(
 
     put_requests.assert_not_awaited()
     assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
+
+
+@pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        {"zone_id": "1234567", "name": "Kitchen"},
+        {"zone_id": "1234567", "name": "Kitchen", "daily_schedules": None},
+        {"daily_schedules": []},
+        "not a dict",
+    ],
+    ids=["no_days", "null_days", "no_id_or_name", "not_a_dict"],
+)
+async def test_set_schedules_rejects_malformed(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    malformed: Any,
+    *,
+    match_by_name: bool,
+) -> None:
+    """If any schedule is malformed, none are restored (not even those before it)."""
+
+    schedules = await tcs.get_schedules()
+
+    with pytest.raises(InvalidSetScheduleError) as exc_info:
+        await tcs.set_schedules([*schedules, malformed], match_by_name=match_by_name)
+
+    put_requests.assert_not_awaited()
+    assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
+    assert f"schedules[{len(schedules)}]" in str(exc_info.value)  # i.e. which one
+
+
+async def test_set_schedules_by_name_only(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    zone: Zone,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A schedule without an id can be matched by name (or not), but not by id."""
+
+    days: Any = [{"name": n, "daily_schedules": []} for n in (zone.name, "Unknown")]
+
+    # False, as not all of the TCS's schedules were restored
+    assert await tcs.set_schedules(days, match_by_name=True) is False
+
+    put_requests.assert_awaited_once()  # the PUT of the zone
+    assert "(Unknown): unknown name" in caplog.text
+
+    with pytest.raises(InvalidSetScheduleError):
+        await tcs.set_schedules(days)
 
 
 # Test ControlSystem.set_mode() (with a duration/period, rather than an until)...
