@@ -72,6 +72,7 @@ class _MockResponse:
         if payload is not None:
             body = json.dumps(payload)
         self._body = body.encode() if isinstance(body, str) else body
+        self._released = False
         self.content_type = content_type
         # if not None, raised by the request (e.g. a TimeoutError), so there is no response
         self.exception = exception
@@ -82,6 +83,8 @@ class _MockResponse:
         )
 
     async def read(self) -> bytes:
+        if self._released:  # as would aiohttp (but not for its json() or text())
+            raise aiohttp.ClientConnectionError("Connection closed")
         return self._body
 
     async def json(self, *, content_type: str | None = "application/json") -> Any:
@@ -102,13 +105,14 @@ class _MockResponse:
         return json.loads(self._body.decode())  # may raise (e.g. "{not json")
 
     async def text(self, errors: str = "strict") -> str:
-        return (await self.read()).decode(errors=errors)
+        return self._body.decode(errors=errors)
 
     def release(self) -> None:
-        pass
+        self._released = True
 
     def raise_for_status(self) -> None:
         if self.status >= 400:  # noqa: PLR2004
+            self.release()  # as would aiohttp
             raise aiohttp.ClientResponseError(
                 aiohttp.RequestInfo(
                     url=self.url,
