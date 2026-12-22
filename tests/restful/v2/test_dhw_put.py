@@ -36,7 +36,8 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from evohomeasync2 import ApiCallFailedError, ApiCallRejectedError, DhwState, ZoneMode
-from evohomeasync2.schemas.const import TccFailureCode
+from evohomeasync2.schemas.const import TccDhwState, TccFailureCode, TccZoneMode
+from evohomeasync2.schemas.state import TccSetDhwModeT
 from tests.const import URL_BASE_V2
 
 from .vendor import DHW_ID, NOT_THE_USERS_ID, USR_ACCOUNT
@@ -65,25 +66,25 @@ URL_DHW_STATE: Final = f"{URL_BASE_V2}/domesticHotWater/{DHW_ID}/state"
             ZoneMode.FOLLOW_SCHEDULE,
             None,
             None,
-            {"mode": "FollowSchedule"},
+            TccSetDhwModeT(mode=TccZoneMode.FOLLOW_SCHEDULE),
             id="follow_schedule",
         ),
         pytest.param(
             ZoneMode.PERMANENT_OVERRIDE,
             DhwState.OFF,
             None,
-            {"mode": "PermanentOverride", "state": "Off"},
+            TccSetDhwModeT(mode=TccZoneMode.PERMANENT_OVERRIDE, state=TccDhwState.OFF),
             id="permanent_override",
         ),
         pytest.param(  # the untilTime is UTC, with a Z, to the second
             ZoneMode.TEMPORARY_OVERRIDE,
             DhwState.ON,
             dt(2026, 11, 1, 13, 0, 0, 123456, tzinfo=UTC),
-            {
-                "mode": "TemporaryOverride",
-                "state": "On",
-                "untilTime": "2026-11-01T13:00:00Z",
-            },
+            TccSetDhwModeT(
+                mode=TccZoneMode.TEMPORARY_OVERRIDE,
+                state=TccDhwState.ON,
+                untilTime="2026-11-01T13:00:00Z",
+            ),
             id="temporary_override",
         ),
     ],
@@ -112,48 +113,48 @@ async def test_put_mode(
     [
         pytest.param(
             lambda dhw: dhw.reset(),
-            {"mode": "FollowSchedule"},
+            TccSetDhwModeT(mode=TccZoneMode.FOLLOW_SCHEDULE),
             id="reset",
         ),
         pytest.param(
             lambda dhw: dhw.set_on(),
-            {"mode": "PermanentOverride", "state": "On"},
+            TccSetDhwModeT(mode=TccZoneMode.PERMANENT_OVERRIDE, state=TccDhwState.ON),
             id="set_on",
         ),
         pytest.param(
             lambda dhw: dhw.set_off(until=dt(2026, 11, 1, 18, tzinfo=UTC)),
-            {
-                "mode": "TemporaryOverride",
-                "state": "Off",
-                "untilTime": "2026-11-01T18:00:00Z",
-            },
+            TccSetDhwModeT(
+                mode=TccZoneMode.TEMPORARY_OVERRIDE,
+                state=TccDhwState.OFF,
+                untilTime="2026-11-01T18:00:00Z",
+            ),
             id="set_off_until",
         ),
         pytest.param(
             lambda dhw: dhw.set_off(),
-            {"mode": "PermanentOverride", "state": "Off"},
+            TccSetDhwModeT(mode=TccZoneMode.PERMANENT_OVERRIDE, state=TccDhwState.OFF),
             id="set_off",
         ),
         pytest.param(
             lambda dhw: dhw.set_state(
                 DhwState.ON, until=dt(2026, 11, 1, 15, tzinfo=UTC)
             ),
-            {
-                "mode": "TemporaryOverride",
-                "state": "On",
-                "untilTime": "2026-11-01T15:00:00Z",
-            },
+            TccSetDhwModeT(
+                mode=TccZoneMode.TEMPORARY_OVERRIDE,
+                state=TccDhwState.ON,
+                untilTime="2026-11-01T15:00:00Z",
+            ),
             id="set_state_until",
         ),
         pytest.param(  # a duration ends that long from now
             lambda dhw: dhw.set_mode(
                 ZoneMode.TEMPORARY_OVERRIDE, state=DhwState.ON, duration=td(hours=1)
             ),
-            {
-                "mode": "TemporaryOverride",
-                "state": "On",
-                "untilTime": "2026-11-01T13:00:00Z",
-            },
+            TccSetDhwModeT(
+                mode=TccZoneMode.TEMPORARY_OVERRIDE,
+                state=TccDhwState.ON,
+                untilTime="2026-11-01T13:00:00Z",
+            ),
             id="set_mode_duration",
         ),
     ],
