@@ -42,6 +42,7 @@ from evohomeasync2 import (
     ApiConnectionFailedError,
     ApiRateLimitExceededError,
     AuthenticationFailedError,
+    BadUserCredentialsError,
     ClientStateErrorReason,
     DhwState,
     EvohomeClient as EvohomeClientV2,
@@ -50,9 +51,14 @@ from evohomeasync2 import (
     SystemMode,
     ZoneMode,
 )
+from evohomeasync2.auth import (
+    SZ_ACCESS_TOKEN,
+    SZ_ACCESS_TOKEN_EXPIRES,
+    SZ_REFRESH_TOKEN,
+)
 from evohomeasync2.main import SCH_USR_ACCOUNT, SCH_USR_LOCATIONS
-from evohomeasync2.schemas.const import TccFailureCode
-from tests.const import HEADERS_BASE, URL_BASE_V2
+from evohomeasync2.schemas.const import TccFailureCode, TccOAuthError
+from tests.const import HEADERS_BASE, URL_BASE_V2, URL_CRED_V2
 
 from .vendor import (
     DHW_ID,
@@ -70,13 +76,20 @@ from .vendor import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
-    from evohomeasync2.schemas.account import TccFailureResponseT
+    from evohomeasync2.schemas.account import (
+        TccFailureResponseT,
+        TccOAuthErrorResponseT,
+    )
     from tests.aioresponses import AioResponses
     from tests.managers import TokenManager
 
 
 _RETRY_AFTER: Final = 60  # seconds
+
+_INVALID_GRANT: Final[TccOAuthErrorResponseT] = {"error": TccOAuthError.INVALID_GRANT}
 
 URL_USR_ACCOUNT = f"{URL_BASE_V2}/userAccount"
 URL_USR_LOCATIONS = (
@@ -213,6 +226,89 @@ async def test_get_status_location_inaccessible(
         (HTTPMethod.GET, URL_USR_ACCOUNT),
     ]
     assert err.value.reason is ClientStateErrorReason.LOCATION_INACCESSIBLE
+
+
+@pytest.mark.parametrize(
+    ("register", "expected", "reason"),
+    [
+        pytest.param(
+            lambda mock: mock.get(
+                URL_LOC_STATUS,
+                status=HTTPStatus.INTERNAL_SERVER_ERROR,
+                payload={"message": "An error has occurred."},
+            ),
+            ApiCallFailedError,
+            ApiCallErrorReason.SERVER_ERROR,
+            id="server_error",
+        ),
+        pytest.param(  # hypothetical: see test_get_rate_limited
+            lambda mock: mock.get(
+                URL_LOC_STATUS,
+                status=HTTPStatus.TOO_MANY_REQUESTS,
+                payload=[{"code": TccFailureCode.TOO_MANY_REQUESTS, "message": "..."}],
+            ),
+            ApiRateLimitExceededError,
+            ApiCallErrorReason.RATE_LIMITED,
+            id="rate_limited",
+        ),
+        pytest.param(
+            lambda mock: mock.get(URL_LOC_STATUS, exception=TimeoutError()),
+            ApiConnectionFailedError,
+            ApiCallErrorReason.CONNECTION_FAILED,
+            id="timeout",
+        ),
+    ],
+)
+async def test_get_status_failed(
+    loc: Location,
+    mock: AioResponses,
+    register: Callable[[AioResponses], None],
+    expected: type[ApiCallFailedError],
+    reason: ApiCallErrorReason,
+) -> None:
+    """A failure of a location's status, other than a 401, is raised as is.
+
+    It is not a StaleConfigError (only a 401 means that the location is no longer the
+    user's), so userAccount is not probed.
+    """
+
+    register(mock)
+
+    with pytest.raises(ApiCallFailedError) as err:
+        await loc.get_status()
+
+    assert type(err.value) is expected
+    assert err.value.reason is reason
+    assert list(mock.requests) == [(HTTPMethod.GET, URL_LOC_STATUS)]  # no probe
+
+
+async def test_get_status_unable_to_authenticate(
+    loc: Location,
+    token_manager: TokenManager,
+    mock: AioResponses,
+) -> None:
+    """If the client can't authenticate, a location's status raises that as is.
+
+    Even if the token POST is a 401, it is of the user's credentials, not of the
+    location: so it is not a StaleConfigError (the status is not even requested).
+    """
+
+    token_manager.import_access_token(  # expired, and without a refresh token
+        {
+            SZ_ACCESS_TOKEN: "",
+            SZ_ACCESS_TOKEN_EXPIRES: dt.min.replace(tzinfo=UTC).isoformat(),
+            SZ_REFRESH_TOKEN: "",
+        }
+    )
+
+    mock.post(URL_CRED_V2, status=HTTPStatus.UNAUTHORIZED, payload=_INVALID_GRANT)
+
+    with pytest.raises(AuthenticationFailedError) as err:
+        await loc.get_status()
+
+    assert type(err.value) is BadUserCredentialsError
+    assert err.value.status == HTTPStatus.UNAUTHORIZED
+    assert list(mock.requests) == [(HTTPMethod.POST, URL_CRED_V2)]
 
 
 async def test_get_not_the_users(
