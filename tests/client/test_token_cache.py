@@ -1,23 +1,33 @@
-"""Test the CLI's token cache file: that it can be invalid, and that it is private."""
+"""Test the CLI's token manager, and its cache file (which may be invalid)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
 import stat
 from datetime import UTC, datetime as dt, timedelta as td
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from evohome_cli.auth import TokenCacheManager
+from evohomeasync2.auth import (
+    CREDS_REFRESH_TOKEN,
+    SZ_ACCESS_TOKEN,
+    SZ_ACCESS_TOKEN_EXPIRES,
+    SZ_REFRESH_TOKEN,
+)
+from evohomeasync2.schemas.const import OAUTH_GRANT_TYPE, OAUTH_REFRESH_TOKEN
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     import aiohttp
 
+    from evohome_cli.auth import CacheDataT
     from evohomeasync.auth import SessionIdEntryT
     from evohomeasync2.auth import EvoAccessTokenEntryT
 
@@ -76,6 +86,106 @@ def _assert_warned_once(caplog: pytest.LogCaptureFixture, cache_path: Path) -> N
         f"Ignoring the invalid data in the token cache: {cache_path}"
     ]
     assert warnings[0].exc_info is None
+
+
+@pytest.mark.parametrize("is_valid", [True, False], ids=["valid", "expired"])
+async def test_load_from_cache(
+    cache_manager: TokenCacheManager, cache_path: Path, *, is_valid: bool
+) -> None:
+    """The user's credentials are loaded (not another's), and are valid until expired."""
+
+    expires = (dt.now(tz=UTC) + td(minutes=15 if is_valid else -15)).isoformat()
+    user = {
+        "access_token": _ACCESS_TOKEN | {"access_token_expires": expires},
+        "session_id": _SESSION_ID | {"session_id_expires": expires},
+    }
+    other_user = {
+        "access_token": _ACCESS_TOKEN | {"access_token": "-- other token --"},
+        "session_id": _SESSION_ID | {"session_id": "-- other id --"},
+    }
+    _write(
+        cache_path,
+        json.dumps({_OTHER_USER: other_user, cache_manager.client_id: user}).encode(),
+    )
+
+    assert not cache_manager.is_token_valid()  # as not loaded yet
+    assert not cache_manager.is_session_valid()
+
+    await cache_manager.load_from_cache()
+
+    assert cache_manager.export_access_token() == user["access_token"]
+    assert cache_manager.export_session_id() == user["session_id"]
+
+    assert cache_manager.is_token_valid() is is_valid
+    assert cache_manager.is_session_valid() is is_valid
+
+
+async def test_cache_keeps_a_refresh_token(
+    cache_manager: TokenCacheManager,
+    cache_path: Path,
+    client_session: aiohttp.ClientSession,
+    credentials: tuple[str, str],
+) -> None:
+    """Test the cache keeps an expired access token that has a refresh token.
+
+    So the next run refreshes it, rather than logging in with the password (the
+    vendor limits those logins, but not refreshes).
+    """
+
+    cache_manager.import_access_token(
+        {
+            SZ_ACCESS_TOKEN: "-- expired access token --",
+            SZ_ACCESS_TOKEN_EXPIRES: (dt.now(tz=UTC) - td(minutes=1)).isoformat(),
+            SZ_REFRESH_TOKEN: "-- refresh token --",
+        }
+    )
+    await cache_manager.save_access_token()
+
+    token_manager = TokenCacheManager(  # e.g. the CLI, when next run
+        *credentials, client_session, cache_path=cache_path
+    )
+    await token_manager.load_from_cache()
+    assert token_manager.is_token_valid() is False
+
+    with (
+        patch(
+            "evohomeasync2.auth.AbstractTokenManager._post_access_token_request",
+            new_callable=AsyncMock,
+        ) as req,
+        patch.object(token_manager, "save_access_token", new_callable=AsyncMock),
+    ):
+        req.return_value = {
+            "access_token": "-- new access token --",
+            "expires_in": 1800,
+            "refresh_token": "-- new refresh token --",
+            "token_type": "bearer",
+        }
+        assert await token_manager.get_access_token() == "-- new access token --"
+
+    req.assert_called_once()
+    data = req.call_args.kwargs["data"]
+    assert (
+        data[OAUTH_GRANT_TYPE] == CREDS_REFRESH_TOKEN[OAUTH_GRANT_TYPE]
+    )  # not password
+    assert data[OAUTH_REFRESH_TOKEN] == "-- refresh token --"
+
+
+def test_cache_drops_an_expired_access_token_without_a_refresh_token() -> None:
+    """Test the cache removes an expired access token if it has no refresh token."""
+
+    expired = (dt.now(tz=UTC) - td(minutes=1)).isoformat()
+
+    cache: CacheDataT = {
+        "username@email.com": {
+            SZ_ACCESS_TOKEN: {
+                SZ_ACCESS_TOKEN: "-- expired access token --",
+                SZ_ACCESS_TOKEN_EXPIRES: expired,
+                SZ_REFRESH_TOKEN: "",
+            }
+        }
+    }
+
+    assert TokenCacheManager._clean_cache(cache) == {}
 
 
 @pytest.mark.parametrize(
@@ -255,3 +365,13 @@ async def test_file_is_private(
     await cache_manager.save_access_token()
 
     assert _mode(cache_path) == _PRIVATE
+
+
+def test_credential_locks_are_independent(
+    cache_manager: TokenCacheManager,
+) -> None:
+    """Test that the access token and session ID are refreshed under separate locks."""
+
+    assert isinstance(cache_manager._token_lock, asyncio.Lock)
+    assert isinstance(cache_manager._session_lock, asyncio.Lock)
+    assert cache_manager._token_lock is not cache_manager._session_lock
