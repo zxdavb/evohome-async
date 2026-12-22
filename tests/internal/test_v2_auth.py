@@ -1,4 +1,4 @@
-"""Test the v2 token manager above the wire (as the CLI's TokenCacheManager).
+"""Test the v2 token manager above the wire.
 
 Its requests (the token POST, and the bearer it gives) are tested in tests/restful/v2
 (test_auth.py and test_reauth.py).
@@ -7,86 +7,41 @@ Its requests (the token POST, and the bearer it gives) are tested in tests/restf
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import uuid
 from datetime import UTC, datetime as dt, timedelta as td
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
-from evohome_cli.auth import TokenCacheManager
-from evohomeasync2.auth import (
-    CREDS_REFRESH_TOKEN,
-    SZ_ACCESS_TOKEN,
-    SZ_ACCESS_TOKEN_EXPIRES,
-    SZ_REFRESH_TOKEN,
-)
-from evohomeasync2.schemas.const import OAUTH_GRANT_TYPE, OAUTH_REFRESH_TOKEN
+from tests.managers import TokenManager
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     import aiohttp
     import pytest
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohome_cli.auth import CacheDataT
     from evohomeasync2.auth import EvoAccessTokenEntryT
 
 
-async def test_token_manager(  # noqa: PLR0917  # pytest injects fixtures by keyword
-    cache_data_expired: CacheDataT,
-    cache_data_valid: CacheDataT,
-    cache_path: Path,
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
+async def test_token_manager(
+    token_manager: TokenManager,
     caplog: pytest.LogCaptureFixture,
     freezer: FrozenDateTimeFactory,
-    tmp_path_factory: pytest.TempPathFactory,
 ) -> None:
-    """Test the .load_access_token() and .save_access_token() methods."""
-
-    cache_path = tmp_path_factory.getbasetemp() / ".evo-cache.tst"
-
-    #
-    # TEST 1: load an invalid cache...
-    with cache_path.open("w") as f:
-        f.write(json.dumps(cache_data_expired, indent=4))
-
-    token_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-
-    # have not yet called get_access_token (so not loaded cache either)
-    assert token_manager.is_session_valid() is False
-
-    await token_manager.load_from_cache()
-    assert token_manager.is_token_valid() is False
-
-    #
-    # TEST 2: load a valid token cache
-    with cache_path.open("w") as f:
-        f.write(json.dumps(cache_data_valid, indent=4))
-
-    token_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-
-    await token_manager.load_from_cache()
-    assert token_manager.is_token_valid() is True
+    """Test the access token is refreshed (and saved) only once it has expired."""
 
     access_token = await token_manager.get_access_token()
 
     #
-    # TEST 3: some time has passed, but token is not expired
-    freezer.tick(600)  # advance time by 5 minutes
+    # TEST 1: some time has passed, but token is not expired
+    freezer.tick(600)  # advance time by 10 minutes
     assert token_manager.is_token_valid() is True
 
     assert await token_manager.get_access_token() == access_token
 
     #
-    # TEST 4: test save_access_token() method
-    freezer.tick(1800)  # advance time by 15 minutes, 20 mins total
+    # TEST 2: the token has expired
+    freezer.tick(1800)  # advance time by 30 minutes, 40 mins total
     assert token_manager.is_token_valid() is False
 
     with (
@@ -94,10 +49,7 @@ async def test_token_manager(  # noqa: PLR0917  # pytest injects fixtures by key
             "evohomeasync2.auth.AbstractTokenManager._post_access_token_request",
             new_callable=AsyncMock,
         ) as req,
-        patch(
-            "evohome_cli.auth.TokenCacheManager.save_access_token",
-            new_callable=AsyncMock,
-        ) as wrt,
+        patch.object(token_manager, "save_access_token", new_callable=AsyncMock) as wrt,
     ):
         req.return_value = {
             "access_token": "new_access_token...",
@@ -125,8 +77,8 @@ async def test_token_manager(  # noqa: PLR0917  # pytest injects fixtures by key
     assert token_manager.is_token_valid() is True
 
     #
-    # TEST 5: look for warning message
-    freezer.tick(2400)  # advance time by another 20 minutes
+    # TEST 3: look for warning message
+    freezer.tick(2400)  # advance time by another 40 minutes
     assert token_manager.is_token_valid() is False
 
     with (
@@ -134,10 +86,7 @@ async def test_token_manager(  # noqa: PLR0917  # pytest injects fixtures by key
             "evohomeasync2.auth.AbstractTokenManager._post_access_token_request",
             new_callable=AsyncMock,
         ) as req,
-        patch(
-            "evohome_cli.auth.TokenCacheManager.save_access_token",
-            new_callable=AsyncMock,
-        ) as wrt,
+        patch.object(token_manager, "save_access_token", new_callable=AsyncMock) as wrt,
     ):
         req.return_value = {
             "access_token": "newer_access_token...",
@@ -162,13 +111,10 @@ async def test_token_manager(  # noqa: PLR0917  # pytest injects fixtures by key
 async def test_concurrent_get_access_token_fetches_once(
     client_session: aiohttp.ClientSession,
     credentials: tuple[str, str],
-    cache_path: Path,
 ) -> None:
     """Test that concurrent callers of .get_access_token() share a single fetch."""
 
-    token_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
+    token_manager = TokenManager(*credentials, client_session)
     assert token_manager.is_token_valid() is False
 
     async def fetch_access_token() -> None:
@@ -195,24 +141,9 @@ async def test_concurrent_get_access_token_fetches_once(
     save.assert_awaited_once()
 
 
-def test_credential_locks_are_independent(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    cache_path: Path,
-) -> None:
-    """Test that the access token and session ID are refreshed under separate locks."""
-
-    manager = TokenCacheManager(*credentials, client_session, cache_path=cache_path)
-
-    assert isinstance(manager._token_lock, asyncio.Lock)
-    assert isinstance(manager._session_lock, asyncio.Lock)
-    assert manager._token_lock is not manager._session_lock
-
-
 def test_access_token_round_trip(
     client_session: aiohttp.ClientSession,
     credentials: tuple[str, str],
-    cache_path: Path,
 ) -> None:
     """Test an exported access token can be imported by another token manager."""
 
@@ -223,7 +154,7 @@ def test_access_token_round_trip(
         "refresh_token": "refresh_token",
     }
 
-    manager = TokenCacheManager(*credentials, client_session, cache_path=cache_path)
+    manager = TokenManager(*credentials, client_session)
     manager.import_access_token(tokens)
 
     assert manager.access_token == tokens["access_token"]
@@ -232,75 +163,3 @@ def test_access_token_round_trip(
     assert manager.is_token_valid() is True
 
     assert manager.export_access_token() == tokens
-
-
-async def test_cache_keeps_a_refresh_token(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    tmp_path: Path,
-) -> None:
-    """Test the cache keeps an expired access token that has a refresh token.
-
-    So the next run refreshes it, rather than logging in with the password (the
-    vendor limits those logins, but not refreshes).
-    """
-
-    cache_path = tmp_path / ".evo-cache.tst"
-
-    token_manager = TokenCacheManager(
-        *credentials, client_session, cache_path=cache_path
-    )
-    token_manager.import_access_token(
-        {
-            SZ_ACCESS_TOKEN: "-- expired access token --",
-            SZ_ACCESS_TOKEN_EXPIRES: (dt.now(tz=UTC) - td(minutes=1)).isoformat(),
-            SZ_REFRESH_TOKEN: "-- refresh token --",
-        }
-    )
-    await token_manager.save_access_token()  # was: removed, as expired
-
-    token_manager = TokenCacheManager(  # e.g. the CLI, when next run
-        *credentials, client_session, cache_path=cache_path
-    )
-    await token_manager.load_from_cache()
-    assert token_manager.is_token_valid() is False
-
-    with (
-        patch(
-            "evohomeasync2.auth.AbstractTokenManager._post_access_token_request",
-            new_callable=AsyncMock,
-        ) as req,
-        patch.object(token_manager, "save_access_token", new_callable=AsyncMock),
-    ):
-        req.return_value = {
-            "access_token": "-- new access token --",
-            "expires_in": 1800,
-            "refresh_token": "-- new refresh token --",
-            "token_type": "bearer",
-        }
-        assert await token_manager.get_access_token() == "-- new access token --"
-
-    req.assert_called_once()
-    data = req.call_args.kwargs["data"]
-    assert (
-        data[OAUTH_GRANT_TYPE] == CREDS_REFRESH_TOKEN[OAUTH_GRANT_TYPE]
-    )  # not password
-    assert data[OAUTH_REFRESH_TOKEN] == "-- refresh token --"
-
-
-def test_cache_drops_an_expired_access_token_without_a_refresh_token() -> None:
-    """Test the cache removes an expired access token if it has no refresh token."""
-
-    expired = (dt.now(tz=UTC) - td(minutes=1)).isoformat()
-
-    cache: CacheDataT = {
-        "username@email.com": {
-            SZ_ACCESS_TOKEN: {
-                SZ_ACCESS_TOKEN: "-- expired access token --",
-                SZ_ACCESS_TOKEN_EXPIRES: expired,
-                SZ_REFRESH_TOKEN: "",
-            }
-        }
-    }
-
-    assert TokenCacheManager._clean_cache(cache) == {}
