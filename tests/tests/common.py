@@ -47,12 +47,14 @@ def get_property_methods(obj: object) -> list[str]:
     ]
 
 
-def serializable_attrs(obj: object) -> dict[str, str]:
+def serializable_attrs(
+    obj: object, *, exclude: frozenset[str] = frozenset()
+) -> dict[str, str]:
     """Return a dictionary of serializable attributes of an object."""
 
     result = {}
     for k in get_property_methods(obj) + list(vars(obj).keys()):
-        if not k.startswith("_"):
+        if not k.startswith("_") and k not in exclude:
             try:
                 result[k] = yaml.dump(getattr(obj, k))
             except TypeError:  # non-serializable, e.g. client, gateways, zone_by_name
