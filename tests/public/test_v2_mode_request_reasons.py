@@ -312,7 +312,6 @@ def test_mode_request_error_reasons_are_all_raised() -> None:
         Reason.REQUEST_INVALID,  # a catch-all (the default of BadApiRequestError)
         Reason.SCHEDULE_INVALID,
         Reason.TIMEZONE_REQUIRED,
-        Reason.ZONE_UNKNOWN,
     }
 
     raised = {case.values[1] for case in CASES}

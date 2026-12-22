@@ -54,7 +54,8 @@ from evohomeasync2 import (
     ApiCallRejectedError,
     ZoneMode,
 )
-from evohomeasync2.schemas.const import TccFailureCode
+from evohomeasync2.schemas.const import TccFailureCode, TccZoneMode
+from evohomeasync2.schemas.state import TccSetZonModeT
 from tests.const import URL_BASE_V2
 
 from .vendor import NOT_THE_USERS_ID, USR_ACCOUNT, ZON_ID
@@ -83,25 +84,27 @@ URL_ZON_MODE: Final = f"{URL_BASE_V2}/temperatureZone/{ZON_ID}/heatSetpoint"
             ZoneMode.FOLLOW_SCHEDULE,
             None,
             None,
-            {"setpointMode": "FollowSchedule"},
+            TccSetZonModeT(setpointMode=TccZoneMode.FOLLOW_SCHEDULE),
             id="follow_schedule",
         ),
         pytest.param(
             ZoneMode.PERMANENT_OVERRIDE,
             20.5,
             None,
-            {"setpointMode": "PermanentOverride", "heatSetpointValue": 20.5},
+            TccSetZonModeT(
+                setpointMode=TccZoneMode.PERMANENT_OVERRIDE, heatSetpointValue=20.5
+            ),
             id="permanent_override",
         ),
         pytest.param(  # the timeUntil is UTC, with a Z, to the second
             ZoneMode.TEMPORARY_OVERRIDE,
             20.5,
             dt(2026, 11, 1, 13, 0, 0, 123456, tzinfo=UTC),
-            {
-                "setpointMode": "TemporaryOverride",
-                "heatSetpointValue": 20.5,
-                "timeUntil": "2026-11-01T13:00:00Z",
-            },
+            TccSetZonModeT(
+                setpointMode=TccZoneMode.TEMPORARY_OVERRIDE,
+                heatSetpointValue=20.5,
+                timeUntil="2026-11-01T13:00:00Z",
+            ),
             id="temporary_override",
         ),
     ],
@@ -130,34 +133,36 @@ async def test_put_mode(
     [
         pytest.param(
             lambda zone: zone.reset(),
-            {"setpointMode": "FollowSchedule"},
+            TccSetZonModeT(setpointMode=TccZoneMode.FOLLOW_SCHEDULE),
             id="reset",
         ),
         pytest.param(
             lambda zone: zone.set_temperature(19.5),
-            {"setpointMode": "PermanentOverride", "heatSetpointValue": 19.5},
+            TccSetZonModeT(
+                setpointMode=TccZoneMode.PERMANENT_OVERRIDE, heatSetpointValue=19.5
+            ),
             id="set_temperature",
         ),
         pytest.param(
             lambda zone: zone.set_temperature(
                 19.5, until=dt(2026, 11, 1, 18, tzinfo=UTC)
             ),
-            {
-                "setpointMode": "TemporaryOverride",
-                "heatSetpointValue": 19.5,
-                "timeUntil": "2026-11-01T18:00:00Z",
-            },
+            TccSetZonModeT(
+                setpointMode=TccZoneMode.TEMPORARY_OVERRIDE,
+                heatSetpointValue=19.5,
+                timeUntil="2026-11-01T18:00:00Z",
+            ),
             id="set_temperature_until",
         ),
         pytest.param(  # a duration ends that long from now
             lambda zone: zone.set_mode(
                 ZoneMode.TEMPORARY_OVERRIDE, temperature=19.5, duration=td(hours=1)
             ),
-            {
-                "setpointMode": "TemporaryOverride",
-                "heatSetpointValue": 19.5,
-                "timeUntil": "2026-11-01T13:00:00Z",
-            },
+            TccSetZonModeT(
+                setpointMode=TccZoneMode.TEMPORARY_OVERRIDE,
+                heatSetpointValue=19.5,
+                timeUntil="2026-11-01T13:00:00Z",
+            ),
             id="set_mode_duration",
         ),
     ],

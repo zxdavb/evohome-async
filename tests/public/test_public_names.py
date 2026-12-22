@@ -3,7 +3,7 @@
 That suite tests the library as a consumer (e.g. Home Assistant) uses it, so a change
 to it is a change to the public API. Ruff's check of private names (SLF001) is off for
 all of tests/, so this test keeps that suite to public names: no private module (e.g.
-_evohome), no private name (e.g. _clear_config), whether imported, read as an attribute,
+_evohome), no private name (e.g. _get_status), whether imported, read as an attribute,
 or patched (by its dotted path, or by patch.object).
 
 A test that needs a private name belongs in tests/internal.
@@ -93,7 +93,7 @@ def test_private_names_are_found() -> None:
 import _evohome.helpers
 from _evohome import exceptions
 from evohomeasync2.schemas import _LocationIdT
-ec2._clear_config()
+loc._get_status()
 patch("_evohome.auth.AbstractAuth.request")
 patch.object(zone, "_status")
 """

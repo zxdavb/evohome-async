@@ -43,7 +43,8 @@ from evohomeasync2 import (
     SystemMode,
 )
 from evohomeasync2.schemas.account import TCC_FAILURE_RESPONSE
-from evohomeasync2.schemas.const import TccFailureCode
+from evohomeasync2.schemas.const import TccFailureCode, TccSystemMode
+from evohomeasync2.schemas.state import TccSetTcsModeT
 from tests.const import URL_BASE_V2
 
 from .vendor import NOT_THE_USERS_ID, TCS_ID, USR_ACCOUNT
@@ -94,7 +95,7 @@ async def test_put_mode_permanent(
     mock.assert_called_once_with(
         URL_TCS_MODE,
         HTTPMethod.PUT,
-        json={"systemMode": "Auto", "permanent": True},
+        json=TccSetTcsModeT(systemMode=TccSystemMode.AUTO, permanent=True),
     )
     assert task.id == TASK["id"]
 
@@ -116,11 +117,11 @@ async def test_put_mode_temporary(
     mock.assert_called_once_with(
         URL_TCS_MODE,
         HTTPMethod.PUT,
-        json={
-            "systemMode": "Away",
-            "permanent": False,
-            "timeUntil": "2026-11-14T00:00:00Z",
-        },
+        json=TccSetTcsModeT(
+            systemMode=TccSystemMode.AWAY,
+            permanent=False,
+            timeUntil="2026-11-14T00:00:00Z",
+        ),
     )
 
 
@@ -129,72 +130,72 @@ async def test_put_mode_temporary(
     [
         pytest.param(
             lambda tcs: tcs.set_auto(),
-            {"systemMode": "Auto", "permanent": True},
+            TccSetTcsModeT(systemMode=TccSystemMode.AUTO, permanent=True),
             id="set_auto",
         ),
         pytest.param(
             lambda tcs: tcs.set_heatingoff(),
-            {"systemMode": "HeatingOff", "permanent": True},
+            TccSetTcsModeT(systemMode=TccSystemMode.HEATING_OFF, permanent=True),
             id="set_heatingoff",
         ),
         pytest.param(  # the TCS has AutoWithReset, so it is not emulated
             lambda tcs: tcs.reset(),
-            {"systemMode": "AutoWithReset", "permanent": True},
+            TccSetTcsModeT(systemMode=TccSystemMode.AUTO_WITH_RESET, permanent=True),
             id="reset",
         ),
         pytest.param(  # a duration ends that long from now
             lambda tcs: tcs.set_mode(SystemMode.AUTO_WITH_ECO, duration=td(hours=1)),
-            {
-                "systemMode": "AutoWithEco",
-                "permanent": False,
-                "timeUntil": "2026-11-01T13:00:00Z",
-            },
+            TccSetTcsModeT(
+                systemMode=TccSystemMode.AUTO_WITH_ECO,
+                permanent=False,
+                timeUntil="2026-11-01T13:00:00Z",
+            ),
             id="eco_duration",
         ),
         pytest.param(  # a period ends that long from the start of the (local) day
             lambda tcs: tcs.set_mode(SystemMode.AWAY, period=td(days=1)),
-            {
-                "systemMode": "Away",
-                "permanent": False,
-                "timeUntil": "2026-11-02T00:00:00Z",
-            },
+            TccSetTcsModeT(
+                systemMode=TccSystemMode.AWAY,
+                permanent=False,
+                timeUntil="2026-11-02T00:00:00Z",
+            ),
             id="away_period",
         ),
         pytest.param(
             lambda tcs: tcs.set_away(until=dt(2026, 11, 3, tzinfo=UTC)),
-            {
-                "systemMode": "Away",
-                "permanent": False,
-                "timeUntil": "2026-11-03T00:00:00Z",
-            },
+            TccSetTcsModeT(
+                systemMode=TccSystemMode.AWAY,
+                permanent=False,
+                timeUntil="2026-11-03T00:00:00Z",
+            ),
             id="away_until",
         ),
         pytest.param(  # a mode that can be temporary, but without an until
             lambda tcs: tcs.set_away(),
-            {"systemMode": "Away", "permanent": True},
+            TccSetTcsModeT(systemMode=TccSystemMode.AWAY, permanent=True),
             id="set_away",
         ),
         pytest.param(
             lambda tcs: tcs.set_custom(),
-            {"systemMode": "Custom", "permanent": True},
+            TccSetTcsModeT(systemMode=TccSystemMode.CUSTOM, permanent=True),
             id="set_custom",
         ),
         pytest.param(
             lambda tcs: tcs.set_dayoff(until=dt(2026, 11, 3, tzinfo=UTC)),
-            {
-                "systemMode": "DayOff",
-                "permanent": False,
-                "timeUntil": "2026-11-03T00:00:00Z",
-            },
+            TccSetTcsModeT(
+                systemMode=TccSystemMode.DAY_OFF,
+                permanent=False,
+                timeUntil="2026-11-03T00:00:00Z",
+            ),
             id="set_dayoff_until",
         ),
         pytest.param(
             lambda tcs: tcs.set_eco(until=dt(2026, 11, 1, 15, tzinfo=UTC)),
-            {
-                "systemMode": "AutoWithEco",
-                "permanent": False,
-                "timeUntil": "2026-11-01T15:00:00Z",
-            },
+            TccSetTcsModeT(
+                systemMode=TccSystemMode.AUTO_WITH_ECO,
+                permanent=False,
+                timeUntil="2026-11-01T15:00:00Z",
+            ),
             id="set_eco_until",
         ),
     ],
@@ -353,7 +354,9 @@ async def test_put_mode_not_the_tcss(
         await tcs._put_mode(SystemMode.COOL, permanent=True)
 
     mock.assert_called_once_with(
-        URL_TCS_MODE, HTTPMethod.PUT, json={"systemMode": "Cool", "permanent": True}
+        URL_TCS_MODE,
+        HTTPMethod.PUT,
+        json=TccSetTcsModeT(systemMode=TccSystemMode.COOL, permanent=True),
     )
     assert not isinstance(err.value, ApiCallRejectedError)
     assert err.value.status == HTTPStatus.INTERNAL_SERVER_ERROR

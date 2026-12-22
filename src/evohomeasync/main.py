@@ -142,15 +142,6 @@ class EvohomeClient:
 
         return await self.get_status()
 
-    def _clear_config(self) -> None:
-        """Clear the user information & the config of their locations."""
-
-        self._user_info = None
-        self._user_locs = None
-
-        self._locations = None
-        self._location_by_id = None
-
     def _warn_if_stale_config(self, user_locs: list[EvoTcsInfoDictT]) -> None:
         """Log a warning (only once) if the locations are not those of the config."""
 
