@@ -38,6 +38,8 @@ DEBUG_PORT: Final = 5679
 
 _EC2: Final = "ec2"
 
+_DHW: Final = "HW"  # in lieu of the id of the DHW, as a TCS has at most one
+
 
 class _ApiCtxObjT(TypedDict):
     """The ctx.obj of a command that uses the vendor's API."""
@@ -83,18 +85,15 @@ if _DBG_DEBUG_CLI:
 
 
 def _check_zone_id(ctx: click.Context, param: click.Option, value: str) -> str:
-    """Validate the zone_id argument (any non-empty string, or 'HW' for DHW)."""
+    """Validate the zone_id argument (the vendor's id of a zone, or 'HW' for DHW)."""
 
-    if not value:
-        raise click.BadParameter("must be a non-empty zone ID, or 'HW' for DHW")
+    if value.upper() == _DHW:
+        return _DHW
 
-    if value.upper() == "HW":
-        return "HW"
+    if not value.isdecimal():
+        raise click.BadParameter("must be the ID of a zone (e.g. 3432521), or 'HW'")
 
-    if not value.isdigit() or int(value) not in range(12):
-        raise click.BadParameter("must be '00' to '11', or 'HW'")
-
-    return f"{int(value):02X}"
+    return value
 
 
 def _check_positive_int(ctx: click.Context, param: click.Option, value: int) -> int:
@@ -316,7 +315,11 @@ async def dump_location(
 async def get_schedule(
     ctx: click.Context, zone_id: str, loc_idx: int, output_file: TextIOWrapper
 ) -> None:
-    """Download the schedule of a zone of a TCS (WIP)."""
+    """Download the schedule of a zone of a TCS, or of its DHW (WIP).
+
+    ZONE_ID is the vendor's ID of the zone (e.g. 3432521), or HW for the DHW. If there
+    is no such zone, those of the TCS are listed.
+    """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
@@ -326,13 +329,16 @@ async def get_schedule(
     tcs = _get_tcs(ec2, loc_idx)
 
     zon: HotWater | Zone
-    if zone_id.upper() == "HW":
+    if zone_id == _DHW:
         if tcs.hotwater is None:
             raise click.ClickException("This TCS has no DHW")
         zon = tcs.hotwater
     elif zone_id not in tcs.zone_by_id:
+        available = [f"{z.id} ({z.name})" for z in tcs.zones]
+        if tcs.hotwater:
+            available.append(_DHW)
         raise click.ClickException(
-            f"Zone '{zone_id}' not found (available: {list(tcs.zone_by_id)})"
+            f"Zone '{zone_id}' not found (available: {', '.join(available)})"
         )
     else:
         zon = tcs.zone_by_id[zone_id]

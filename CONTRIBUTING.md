@@ -301,6 +301,7 @@ tests/
   internal/           # The library's internals, and their own logic (any names)
   restful/            # The vendor's RESTful APIs: each URL, request & response, mocked on the wire
     v1/, v2/          # ...each with vendor.py: its endpoints, conventions & recordings
+  client/             # The commands of the CLI (with the same fake vendor as public & internal)
   vendor/             # Replays the restful requests against the vendor's servers
   fixtures_v1/, fixtures_v2/  # The vendor's JSON of many systems, for public & internal
 ```

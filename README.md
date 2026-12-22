@@ -38,7 +38,13 @@ evo-client -u username@gmail.com -p password get-schedules --loc-idx 2 > schedul
 ... and to restore:
 
 ```bash
-evo-client -u username@gmail.com -p password set-schedules --loc-idx 2 -f schedules.json
+evo-client -u username@gmail.com -p password set-schedules --loc-idx 2 -i schedules.json
+```
+
+To get the schedule of only one zone, use its ID (or `HW` for the DHW):
+
+```bash
+evo-client -u username@gmail.com -p password get-schedule 3432521 --loc-idx 2
 ```
 
 To avoid exceeding the vendor's API rate limit, it will restore the access token cache, unless you use the `--no-load-tokens` switch.
