@@ -576,6 +576,8 @@ async def test_auth_response_not_object(
     assert type(err.value) is AuthenticationFailedError
     assert err.value.status is None  # the request did not fail
     assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
-    assert err.value.message.endswith(f"is not a JSON object: <{type_}>")
+    assert err.value.message == (
+        f"Authenticator response is invalid: it is not a JSON object: <{type_}>"
+    )
     assert "SECRET" not in caplog.text
     assert session_manager.session_id == ""

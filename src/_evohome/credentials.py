@@ -89,7 +89,8 @@ def _json_object(body: object, rsp: aiohttp.ClientResponse, /) -> Mapping[str, o
 
     if not isinstance(body, dict):  # is valid JSON, but e.g. [] or "abc"
         raise exc.AuthenticationFailedError(
-            f"Authenticator response is not a JSON object: <{type(body).__name__}>",
+            "Authenticator response is invalid: it is not a JSON object: "
+            f"<{type(body).__name__}>",
             reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
             response=rsp,
         )

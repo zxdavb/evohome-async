@@ -255,7 +255,7 @@ class AbstractAuth(ABC):
             return schema(response)
         except vol.Invalid as err:
             raise exc.BadApiResponseError(
-                f"GET {url}: response failed validation: {err}",
+                f"GET {url}: response is invalid: {err}",
             ) from err
 
     async def put(
