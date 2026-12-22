@@ -9,7 +9,7 @@
 It is answered 201 with a comm task (see test_comm_task.py). A TemporaryOverride
 requires a timeUntil (a UTC datetime, with a Z; not untilTime, as for a DHW), and both
 overrides require a heatSetpointValue. Zone._put_mode() builds the body (as is,
-without checks); set_mode() checks the request first (see tests/tests), and turns a
+without checks); set_mode() checks the request first (see tests/public), and turns a
 duration into a timeUntil. This URL is PUT-only, but its GET is a 404 (HTML, as if it
 did not exist), not a 405 (as for a TCS's mode or a DHW's state).
 

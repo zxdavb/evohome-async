@@ -8,7 +8,7 @@ It is answered 201 with a comm task (see test_comm_task.py). The TCS's modes (an
 which of them may be temporary, i.e. have a timeUntil) are as per its
 allowedSystemModes. A temporary mode requires timeUntil (a UTC datetime, with a Z), not
 untilTime (as for a DHW). ControlSystem._put_mode() builds the body (as is, without
-checks); set_mode() checks the request first (see tests/tests), and turns a duration
+checks); set_mode() checks the request first (see tests/public), and turns a duration
 (e.g. of an AutoWithEco) or a period (e.g. of an Away) into a timeUntil.
 
 The vendor's errors:
