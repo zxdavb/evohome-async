@@ -356,25 +356,23 @@ def _dicts(node: object) -> Iterator[dict[str, Any]]:
     ],
 )
 def test_new_key(factory: Callable[[Case], Validator[object]], fixture: str) -> None:
-    """A key that is new to a response is kept, wherever it is (vendor: is invalid).
+    """A key that is new to a response invalidates it, wherever it is.
 
-    Otherwise, the entire response would be rejected if the vendor were to add a key.
+    See extra_keys(), if this is to be tolerated.
     """
 
     content = (FIXTURES_V2 / fixture).read_text()
-    expected = factory(Case.PYTHONIC)(convert_keys_to_snake_case(json.loads(content)))
 
-    factory(Case.VENDOR)(json.loads(content))  # is valid, without a new key
+    # is valid, without a new key
+    factory(Case.VENDOR)(json.loads(content))
+    factory(Case.PYTHONIC)(convert_keys_to_snake_case(json.loads(content)))
 
     for idx in range(len(list(_dicts(json.loads(content))))):
         response = json.loads(content)
         list(_dicts(response))[idx]["newKey"] = "a new value"
 
-        result = factory(Case.PYTHONIC)(convert_keys_to_snake_case(response))
-        new_values = [d.pop("new_key") for d in _dicts(result) if "new_key" in d]
-
-        assert new_values == ["a new value"]
-        assert result == expected  # is otherwise unchanged
-
         with pytest.raises(vol.Invalid, match="not a valid option"):
             factory(Case.VENDOR)(response)
+
+        with pytest.raises(vol.Invalid, match="not a valid option"):
+            factory(Case.PYTHONIC)(convert_keys_to_snake_case(response))

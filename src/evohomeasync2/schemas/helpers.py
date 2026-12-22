@@ -14,16 +14,18 @@ if TYPE_CHECKING:
     from enum import StrEnum
 
 
-def extra_keys(case: Case) -> int:
+def extra_keys(_case: Case) -> int:
     """Return how a schema is to treat a key it doesn't know, per the casing convention.
 
-    For Case.VENDOR, raises vol.Invalid, as the schema documents the vendor's API.
+    For now, raises vol.Invalid for both, so a new key invalidates the enclosing response.
 
-    For Case.PYTHONIC, keeps the key (and its value) as is, as a new key must not
-    invalidate the enclosing response: the alternative is to reject the entire payload.
+    This very rarely causes a problem. There is one known case: the fan_mode in a zone's
+    schedule, see: https://github.com/home-assistant/core/issues/179414
     """
 
-    return vol.PREVENT_EXTRA if case is Case.VENDOR else vol.ALLOW_EXTRA
+    # To tolerate a new key at runtime, but not in the schemas that document the API:
+    # return vol.PREVENT_EXTRA if _case is Case.VENDOR else vol.ALLOW_EXTRA
+    return vol.PREVENT_EXTRA
 
 
 # The enum-field validator that switches between vendor and pythonic output.
