@@ -50,8 +50,9 @@ class ClientStub:
 def fail_on_unmocked_request() -> Generator[None]:
     """Fail any test that makes a request it hasn't mocked, so none reach the vendor.
 
-    A test that expects a request mocks it (e.g. by patching AbstractAuth.request(),
-    or via aioresponses), so only an unexpected request reaches the ClientSession.
+    A test that expects a request mocks it above the wire (e.g. by patching
+    AbstractAuth.request()), so only an unexpected request reaches the ClientSession.
+    (Tests of requests on the wire are in tests/restful.)
     """
 
     async def _request(
