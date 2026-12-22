@@ -4,7 +4,7 @@
 ![mypy](https://github.com/zxdavb/evohome-async/actions/workflows/check-type.yml/badge.svg)
 ![pytest](https://github.com/zxdavb/evohome-async/actions/workflows/check-tests.yml/badge.svg)
 ![PyPI](https://img.shields.io/pypi/v/evohome-async?label=pypi%20package)
-![PyPI - Python Version](https://img.shields.io/pypi/pyversions/evohome-async)
+![Python version](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fzxdavb%2Fevohome-async%2Fmain%2Fpyproject.toml)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/evohome-async)
 ![License](https://img.shields.io/pypi/l/evohome-async)
 
