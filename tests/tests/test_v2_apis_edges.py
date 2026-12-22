@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime as dt, timedelta as td
 from http import HTTPMethod
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -31,12 +31,23 @@ if TYPE_CHECKING:
     from evohomeasync2.auth import Auth
 
 
+# Of the EDGE_FIXTURES, only this one's zones allow VacationHold (without its limits)
+_VACATION_HOLD_FIXTURE: Final = "hass_118169"
+_NO_VACATION_HOLD_FIXTURE: Final = "default"
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    names = (
-        EDGE_FIXTURES_WITH_DHW
-        if metafunc.function.__name__.startswith("test_dhw_")
-        else EDGE_FIXTURES
-    )
+    name = metafunc.function.__name__
+
+    names: tuple[str, ...]
+    if name.startswith("test_dhw_"):
+        names = EDGE_FIXTURES_WITH_DHW
+    elif name == test_zon_set_mode_rejects_vacation_hold.__name__:
+        names = (_NO_VACATION_HOLD_FIXTURE,)
+    elif "_vacation_hold" in name:
+        names = (_VACATION_HOLD_FIXTURE,)
+    else:
+        names = EDGE_FIXTURES
     folders = [Path(FIXTURES) / name for name in names]
 
     if missing := [p for p in folders if not p.is_dir()]:
@@ -205,8 +216,7 @@ async def test_zon_set_mode_rejects_vacation_hold(
 ) -> None:
     """Zone.set_mode(VacationHold) should raise when VacationHold is not supported."""
 
-    if ZoneMode.VACATION_HOLD in zone.allowed_modes:
-        pytest.skip("Zone supports VacationHold mode")
+    assert ZoneMode.VACATION_HOLD not in zone.allowed_modes  # as per the fixture
 
     with pytest.raises(evo2.InvalidSetModeError):
         await zone.set_mode(ZoneMode.VACATION_HOLD, temperature=20.0)
@@ -222,8 +232,7 @@ async def test_zon_set_mode_vacation_hold(
     VacationHold lack its limits, so they are added to its entry here.
     """
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     zone._allowed_modes_table[ZoneMode.VACATION_HOLD] |= {
         "can_be_temporary": True,
@@ -260,11 +269,9 @@ async def test_zon_set_mode_vacation_hold_rejects_until(
 ) -> None:
     """Zone.set_mode(VacationHold) should reject an until, if it cannot be temporary."""
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
-    if zone._allowed_modes_table[ZoneMode.VACATION_HOLD]["can_be_temporary"]:
-        pytest.skip("Zone supports a temporary VacationHold mode")
+    assert not zone._allowed_modes_table[ZoneMode.VACATION_HOLD]["can_be_temporary"]
 
     with pytest.raises(evo2.InvalidSetModeError, match="until must be None"):
         await zone.set_mode(
@@ -279,8 +286,7 @@ async def test_zon_set_mode_vacation_hold_without_until(
 ) -> None:
     """Zone.set_mode(VacationHold) should need no until (and accept a string mode)."""
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     with patch(
         "_evohome.auth.AbstractAuth.request",
@@ -308,8 +314,7 @@ async def test_zon_allowed_modes_table_vacation_hold(
     temporary only if it has the limits (from the zone's vacation_hold_capabilities).
     """
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     entry = zone._allowed_modes_table[ZoneMode.VACATION_HOLD]
     keys = {k for e in zone._allowed_modes_table.values() for k in e if e is not entry}
@@ -398,8 +403,7 @@ async def test_zon_set_mode_vacation_hold_rejects_duration(
 ) -> None:
     """Zone.set_mode(VacationHold) should reject a duration (it takes only an until)."""
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     with pytest.raises(evo2.InvalidSetModeError, match="duration must be None"):
         await zone.set_mode(
