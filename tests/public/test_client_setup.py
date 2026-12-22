@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import logging
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
@@ -15,7 +16,7 @@ from tests.common import get_loc, get_tcs, get_zon
 from tests.fakes import FIXTURES_V1, FIXTURES_V2, auth_get
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
     from pathlib import Path
     from types import ModuleType
 
@@ -32,8 +33,12 @@ async def test_v2_setup(
 
         with pytest.raises(evo2.EvohomeError):
             _ = ec2.locations
+        with pytest.raises(evo2.NotFetchedError):
+            _ = ec2.tzinfo
 
         await ec2.setup()
+
+        _ = ec2.tzinfo  # no longer raises (it is None if the host's TZ is not known)
 
         loc = get_loc(ec2)  # the config is available...
         zone = get_zon(ec2)
@@ -124,19 +129,59 @@ async def test_v1_get_status(
     assert calls[0].startswith("locations?userId=")
 
 
+async def test_v1_get_status_updates_temperatures(
+    session_manager: SessionManager,
+) -> None:
+    """Test get_status() updates the temperature of every zone, and of the DHW."""
+
+    get = auth_get(FIXTURES_V1 / "default")
+
+    async def warmer_get(*args: Any, **kwargs: Any) -> Any:
+        """Answer with each device having a temperature of its own (from 30.0C)."""
+        user_locs = await get(*args, **kwargs)
+        for i, device in enumerate(user_locs[0]["devices"]):
+            device["thermostat"] |= {
+                "indoor_temperature": 30.0 + i,
+                "indoor_temperature_status": "Measured",
+            }
+        return user_locs
+
+    with patch("evohomeasync.auth.Auth.get", get):
+        ec1 = evo1.EvohomeClient(session_manager)
+        await ec1.setup()
+
+    tcs = get_tcs(ec1)
+    assert tcs.hotwater is not None  # the default/ fixture has a DHW
+
+    devices = [tcs.hotwater, *tcs.zones]
+    assert not any(d.temperature in range(30, 40) for d in devices)
+
+    with patch("evohomeasync.auth.Auth.get", warmer_get):
+        await ec1.get_status()
+
+    # the DHW is the first device of the fixture, and the zones are in its order
+    assert [d.temperature for d in devices] == [30.0 + i for i in range(len(devices))]
+
+
 async def test_v1_update_is_unchanged(
     session_manager: SessionManager,
 ) -> None:
-    """Test update() is still get_status()."""
+    """Test update() is still get_status(), so it gets the latest status."""
 
-    with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default")):
+    calls: list[str] = []
+
+    with patch("evohomeasync.auth.Auth.get", auth_get(FIXTURES_V1 / "default", calls)):
         ec1 = evo1.EvohomeClient(session_manager)
 
         result = await ec1.get_status()
+        calls.clear()
+
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then \.get_status\(\)"
         ):
             assert result == await ec1.update()  # ty: ignore[deprecated]
+
+    assert _paths(calls) == ["locations"]
 
 
 def _paths(calls: list[str]) -> list[str]:
@@ -558,3 +603,60 @@ async def test_v1_location_get_temperatures_raises(
         pytest.raises(evo1.ClientStateError, match="has no TCS"),
     ):
         await loc.get_temperatures(dont_update_status=True)  # ty: ignore[deprecated]
+
+
+@pytest.fixture
+def library_loggers() -> Generator[dict[str, logging.Logger]]:
+    """Yield the logger of each package, at WARNING (restoring its level afterwards)."""
+
+    loggers = {name: logging.getLogger(name) for name in (evo1.__name__, evo2.__name__)}
+    levels = {name: logger.level for name, logger in loggers.items()}
+
+    for logger in loggers.values():
+        logger.setLevel(logging.WARNING)
+
+    try:
+        yield loggers
+    finally:
+        for name, logger in loggers.items():
+            logger.setLevel(levels[name])
+
+
+@pytest.mark.parametrize(
+    ("debug", "level"),
+    [(False, logging.WARNING), (True, logging.DEBUG)],
+    ids=["default", "debug"],
+)
+def test_v1_debug(
+    session_manager: SessionManager,
+    library_loggers: dict[str, logging.Logger],
+    *,
+    debug: bool,
+    level: int,
+) -> None:
+    """Test the client changes the level of its logger only if asked to (by debug)."""
+
+    ec1 = evo1.EvohomeClient(session_manager, debug=debug)
+
+    assert ec1.logger is library_loggers["evohomeasync"]
+    assert ec1.logger.level == level
+
+
+@pytest.mark.parametrize(
+    ("debug", "level"),
+    [(False, logging.WARNING), (True, logging.DEBUG)],
+    ids=["default", "debug"],
+)
+def test_v2_debug(
+    token_manager: TokenManager,
+    library_loggers: dict[str, logging.Logger],
+    *,
+    debug: bool,
+    level: int,
+) -> None:
+    """Test the client changes the level of its logger only if asked to (by debug)."""
+
+    ec2 = evo2.EvohomeClient(token_manager, debug=debug)
+
+    assert ec2.logger is library_loggers["evohomeasync2"]
+    assert ec2.logger.level == level

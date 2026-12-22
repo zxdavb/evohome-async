@@ -104,3 +104,43 @@ async def test_create_tzinfo_unknown_logs_warning(
         "Unable to find IANA TZ identifier for 'NoSuchStandardTime'"
         + ("; DST support will be very limited" if use_dst_switching else "")
     ]
+
+
+@pytest.mark.parametrize(
+    ("current_offset", "name", "expected"),
+    [
+        pytest.param(
+            60,
+            "NoSuchStandardTime (STD)",
+            "EvoZoneInfo(datetime.timedelta(seconds=3600), 'NoSuchStandardTime'"
+            ", is_dst=False)",
+            id="std",
+        ),
+        pytest.param(
+            120,
+            "NoSuchStandardTime (DST)",
+            "EvoZoneInfo(datetime.timedelta(seconds=7200), 'NoSuchStandardTime'"
+            ", is_dst=True)",
+            id="dst",
+        ),
+    ],
+)
+def test_evo_zone_info_names(
+    current_offset: int,
+    name: str,
+    expected: str,
+) -> None:
+    """Test the tzname and repr of a fallback tzinfo say if DST is in effect."""
+
+    time_zone_info: EvoTimeZoneT = {
+        "time_zone_id": "NoSuchStandardTime",
+        "display_name": "(UTC+01:00) Nowhere",
+        "offset_minutes": 60,
+        "current_offset_minutes": current_offset,
+        "supports_daylight_saving": True,
+    }
+
+    tzinfo = EvoZoneInfo(time_zone_info=time_zone_info, use_dst_switching=True)
+
+    assert dt(2026, 7, 1, tzinfo=tzinfo).tzname() == name
+    assert repr(tzinfo) == expected
