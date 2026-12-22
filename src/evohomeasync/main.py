@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Final
 from warnings import deprecated
@@ -63,6 +64,7 @@ class EvohomeClient:
 
         self._locations: list[Location] | None = None  # to preserve the order
         self._location_by_id: dict[str, Location] | None = None
+        self._config_lock = asyncio.Lock()  # so concurrent callers share one config
 
         self._stale_config: str | None = None  # the last warning, so is logged once
 
@@ -78,11 +80,22 @@ class EvohomeClient:
 
         This is usually called only once, before using the client. In v1, the config
         and status of a location are one GET, so this also retrieves their status. If
-        they have already been retrieved, there are no API calls.
+        they have already been retrieved, there are no API calls. If they are being
+        retrieved (by a concurrent caller), will wait for that instead.
         """
 
-        if self._locations is None:
-            await self.get_status()
+        await self._setup()
+
+    async def _setup(self) -> list[EvoTcsInfoDictT] | None:
+        """Retrieve the config (and status), and return it, or None if already had."""
+
+        async with self._config_lock:
+            if self._locations is not None:
+                return None
+
+            user_locs = await self._get_config()
+            self._update_status(user_locs)
+            return user_locs
 
     async def get_status(self) -> list[EvoTcsInfoDictT]:
         """Retrieve the latest state of the user's locations.
@@ -97,16 +110,21 @@ class EvohomeClient:
         known locations is updated).
         """
 
-        if self._locations is None:  # this GET is (also) of the config
-            user_locs = await self._get_config()
+        if (config := await self._setup()) is not None:  # that GET is (also) of status
+            return config
 
-        else:
-            try:
-                user_locs = await self._get_user_locs()
-            except exc.BadApiResponseError as err:  # e.g. failed validation
-                raise exc.InvalidGetStatusError(err.message) from err
+        try:
+            user_locs = await self._get_user_locs()
+        except exc.BadApiResponseError as err:  # e.g. failed validation
+            raise exc.InvalidGetStatusError(err.message) from err
 
-            self._user_locs = user_locs
+        self._user_locs = user_locs
+        self._update_status(user_locs)
+
+        return user_locs
+
+    def _update_status(self, user_locs: list[EvoTcsInfoDictT]) -> None:
+        """Update the status of the known locations (warn if they've changed)."""
 
         assert self._location_by_id is not None  # mypy
 
@@ -117,8 +135,6 @@ class EvohomeClient:
             self._location_by_id[loc_id]._update_status(loc_entry)  # noqa: SLF001
 
         self._warn_if_stale_config(user_locs)
-
-        return user_locs
 
     @deprecated(
         "EvohomeClient.update() is deprecated: use .setup(), then .get_status()"

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -136,6 +137,102 @@ async def test_v1_update_is_unchanged(
             DeprecationWarning, match=r"use \.setup\(\), then \.get_status\(\)"
         ):
             assert result == await ec1.update()  # ty: ignore[deprecated]
+
+
+def _paths(calls: list[str]) -> list[str]:
+    """Return the path of each URL (i.e. without its query), in order."""
+    return [url.split("?")[0] for url in calls]
+
+
+def _slow_get(
+    folder: Path,
+    calls: list[str],
+    *,
+    fail_first: bool = False,
+) -> Callable[..., Any]:
+    """Return an auth_get() that, as a real GET, lets concurrent callers run."""
+
+    get = auth_get(folder, calls)
+
+    async def slow_get(*args: Any, **kwargs: Any) -> Any:
+        is_first = not calls
+        result = await get(*args, **kwargs)
+        await asyncio.sleep(0)
+        if fail_first and is_first:
+            raise TimeoutError
+        return result
+
+    return slow_get
+
+
+async def test_v2_setup_concurrently(
+    token_manager: TokenManager,
+) -> None:
+    """Test concurrent callers of setup() share its GETs, and so its locations."""
+
+    calls: list[str] = []
+
+    async def setup(ec2: evo2.EvohomeClient) -> list[evo2.Location]:
+        await ec2.setup()
+        return ec2.locations
+
+    with patch(
+        "evohomeasync2.auth.Auth.get", _slow_get(FIXTURES_V2 / "default", calls)
+    ):
+        ec2 = evo2.EvohomeClient(token_manager)
+        results = await asyncio.gather(setup(ec2), setup(ec2), setup(ec2))
+
+    assert _paths(calls) == ["userAccount", "location/installationInfo"]
+    assert all(r is ec2.locations for r in results)
+
+
+async def test_v2_setup_concurrently_first_fails(
+    token_manager: TokenManager,
+) -> None:
+    """Test if a caller of setup() fails, one that was waiting for it tries again."""
+
+    with patch(
+        "evohomeasync2.auth.Auth.get",
+        _slow_get(FIXTURES_V2 / "default", [], fail_first=True),
+    ):
+        ec2 = evo2.EvohomeClient(token_manager)
+        results = await asyncio.gather(ec2.setup(), ec2.setup(), return_exceptions=True)
+
+    assert [type(r) for r in results] == [TimeoutError, type(None)]
+    assert ec2.locations
+
+
+async def test_v1_setup_concurrently(
+    session_manager: SessionManager,
+) -> None:
+    """Test concurrent callers of setup() share its GETs, and so its locations.
+
+    As does a get_status(), but it then does its own GET (as its status is the latest).
+    """
+
+    calls: list[str] = []
+
+    async def setup(ec1: evo1.EvohomeClient) -> list[evo1.Location]:
+        await ec1.setup()
+        return ec1.locations
+
+    async def get_status(ec1: evo1.EvohomeClient) -> list[evo1.Location]:
+        await ec1.get_status()
+        return ec1.locations
+
+    with patch("evohomeasync.auth.Auth.get", _slow_get(FIXTURES_V1 / "default", calls)):
+        ec1 = evo1.EvohomeClient(session_manager)
+        results = await asyncio.gather(setup(ec1), setup(ec1))
+
+        assert _paths(calls) == ["accountInfo", "locations"]
+        assert all(r is ec1.locations for r in results)
+
+        calls.clear()
+        ec1 = evo1.EvohomeClient(session_manager)
+        results = await asyncio.gather(setup(ec1), get_status(ec1))
+
+    assert _paths(calls) == ["accountInfo", "locations", "locations"]
+    assert all(r is ec1.locations for r in results)
 
 
 async def test_v1_setup_once(
