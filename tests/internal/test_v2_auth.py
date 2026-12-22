@@ -100,7 +100,7 @@ async def test_token_manager(
             assert await token_manager.get_access_token() == "newer_access_token..."
 
             # "payload may be invalid: required key not provided at 'token_type'"
-            assert "payload may be invalid" in caplog.records[2].message
+            assert "payload may be invalid" in caplog.records[3].message
 
         req.assert_called_once()
         wrt.assert_called_once()
