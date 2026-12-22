@@ -11,7 +11,7 @@ from __future__ import annotations
 import ast
 from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -173,12 +173,6 @@ def test_reasons_have_fixed_details() -> None:
     assert not differ, f"reasons with differing details: {differ}"
 
 
-# reasons that are no longer used, but are public API (so are kept until v4)
-_UNUSED: Final = {
-    RequestErrorReason.ZONE_UNKNOWN,  # its only raise site was the (dead) v1 _get_zone()
-}
-
-
 @pytest.mark.parametrize("enum", _ENUMS, ids=lambda e: e.__name__)
 def test_reasons_are_all_used(
     enum: type[
@@ -202,8 +196,7 @@ def test_reasons_are_all_used(
             ):
                 used.add(node.attr)
 
-    unused = {r.name for r in _UNUSED if isinstance(r, enum)}
-    assert used == set(enum.__members__) - unused
+    assert used == set(enum.__members__)
 
 
 def test_reasons_are_unique() -> None:
