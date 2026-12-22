@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import timedelta as td
 from http import HTTPStatus
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -19,8 +20,11 @@ import pytest
 
 from evohomeasync2 import exceptions as exc
 from evohomeasync2.const import (
+    SZ_ACTIVE_FAULTS,
     SZ_DHW,
+    SZ_FAULT_TYPE,
     SZ_GATEWAYS,
+    SZ_SINCE,
     SZ_TEMPERATURE_CONTROL_SYSTEMS,
     SZ_ZONE_ID,
     SZ_ZONES,
@@ -38,8 +42,10 @@ from .conftest import FIXTURES_V2 as FIXTURES
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from freezegun.api import FrozenDateTimeFactory
+
     from evohomeasync2 import EvohomeClient
-    from evohomeasync2.typedefs import EvoLocStatusResponseT
+    from evohomeasync2.typedefs import EvoLocStatusResponseT, EvoZonStatusResponseT
 
 
 # A fixture with a single location, gateway & TCS that has both zones and a DHW
@@ -259,3 +265,87 @@ async def test_location_absent(
 
     assert err.value.reason is exc.ClientStateErrorReason.LOCATION_INACCESSIBLE
     assert err.value.__cause__ is _UNAUTHORIZED
+
+
+# A zone's faults: each is logged (as a warning) when it becomes active, again daily
+# while it stays active, and (as info) when it clears...
+
+
+def _zone_status(
+    status: EvoLocStatusResponseT,
+    zone_id: str,
+) -> EvoZonStatusResponseT:
+    """Return the status of a zone, from that of its location."""
+
+    tcs = status[SZ_GATEWAYS][0][SZ_TEMPERATURE_CONTROL_SYSTEMS][0]
+    (zone,) = (z for z in tcs[SZ_ZONES] if z[SZ_ZONE_ID] == zone_id)
+    return zone
+
+
+async def test_zone_fault_cleared(
+    ec2: EvohomeClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A fault that is no longer active is dropped, and its clearing is logged."""
+
+    loc = get_loc(ec2)
+    zone = loc.gateways[0].systems[0].zones[0]
+
+    (fault,) = zone.active_faults  # the fixture's zone has one fault
+    since = fault[SZ_SINCE].isoformat()
+
+    status = await loc._get_status(_update=False)
+    _zone_status(status, zone.id)[SZ_ACTIVE_FAULTS] = []
+
+    with (
+        caplog.at_level(logging.INFO),
+        patch("evohomeasync2.auth.Auth.get", AsyncMock(return_value=status)),
+    ):
+        await loc.get_status()
+
+    assert zone.active_faults == ()
+    assert [r.message for r in caplog.records if r.levelno == logging.INFO] == [
+        f"{zone}: Fault cleared: {since} {fault[SZ_FAULT_TYPE]}"
+    ]
+
+
+async def test_zone_fault_logged_daily(
+    ec2: EvohomeClient,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A fault that stays active is logged again, but only once a day."""
+
+    loc = get_loc(ec2)
+    zone = loc.gateways[0].systems[0].zones[0]
+
+    (fault,) = zone.active_faults  # the fixture's zone has one fault, logged at setup
+    since = fault[SZ_SINCE].isoformat()
+
+    status = await loc._get_status(_update=False)  # the fault is still active
+
+    def warnings() -> list[str]:  # another zone has a fault too
+        return [
+            r.message
+            for r in caplog.records
+            if r.levelno == logging.WARNING and r.message.startswith(f"{zone}: ")
+        ]
+
+    with (
+        caplog.at_level(logging.WARNING),
+        patch("evohomeasync2.auth.Auth.get", AsyncMock(return_value=status)),
+    ):
+        freezer.tick(td(hours=23))
+        await loc.get_status()
+        assert warnings() == []  # it has not been a day
+
+        freezer.tick(td(hours=2))
+        await loc.get_status()
+        assert warnings() == [
+            f"{zone}: Active fault: {since} {fault[SZ_FAULT_TYPE]}"
+        ]  # it has been over a day
+
+        await loc.get_status()
+        assert len(warnings()) == 1  # it has not been a day since then
+
+    assert zone.active_faults == (fault,)
