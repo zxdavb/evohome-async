@@ -191,7 +191,6 @@ def factory_temp_status(case: Case = Case.VENDOR) -> vol.Any:
             },
             extra=extra_keys(case),
         ),
-        extra=extra_keys(case),
     )
 
 
@@ -318,7 +317,6 @@ def factory_system_mode_status(case: Case = Case.VENDOR) -> vol.Any:
             },
             extra=extra_keys(case),
         ),
-        extra=extra_keys(case),
     )
 
 
