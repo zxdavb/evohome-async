@@ -16,6 +16,8 @@ HOSTNAME: Final = "tccna.resideo.com"
 
 _SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
 
+_SZ_TOKEN_TYPE: Final = "token_type"  # noqa: S105
+
 # the messages of NotFetchedError
 _ERR_NO_CONFIG: Final = "{} not available until after EvohomeClient.setup() is called"
 _ERR_NO_STATUS: Final = (

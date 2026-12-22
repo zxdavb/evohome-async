@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from _evohome.helpers import camel_to_snake, redact_secrets
+from _evohome.helpers import camel_to_snake, describe_secrets, redact_secrets
 from evohomeasync import schemas as v1
 from evohomeasync2.schemas import const as v2
 
@@ -139,6 +139,7 @@ def test_redact_secrets_unknown_keys(key: str) -> None:
         "locationId",
         "parameterName",
         "parameter_name",
+        "token_type",
         "userId",
     ],
 )
@@ -146,3 +147,37 @@ def test_redact_secrets_other_keys(key: str) -> None:
     """Test a key that is not sensitive (e.g. is in the allowlist) is not redacted."""
 
     assert redact_secrets({key: "value"}) == {key: "value"}
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (
+            {
+                "access_token": "secret",
+                "token_type": "bearer",
+                "expires_in": "1799",
+                "refresh_token": None,
+            },
+            (
+                "{'access_token': <str>, 'token_type': 'bearer', 'expires_in': '1799', "
+                "'refresh_token': None}"
+            ),
+        ),
+        (
+            {"access_token": "", "refresh_token": 123, "password": {"a": "secret"}},
+            "{'access_token': <str: empty>, 'refresh_token': <int>, 'password': <dict>}",
+        ),
+        (
+            {"userInfo": {"userID": 1, "username": "secret"}, "ids": [1, {"mac": "x"}]},
+            "{'userInfo': {'userID': 1, 'username': <str>}, 'ids': [1, {'mac': <str>}]}",
+        ),
+        ("secret", "<str>"),
+        ([], "[]"),
+    ],
+    ids=["token", "types", "nested", "str", "list"],
+)
+def test_describe_secrets(data: object, expected: str) -> None:
+    """Test only the types of any secrets are shown, and the other values as is."""
+
+    assert describe_secrets(data) == expected

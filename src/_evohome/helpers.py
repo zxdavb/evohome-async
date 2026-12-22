@@ -8,7 +8,12 @@ from datetime import UTC, datetime as dt, timedelta as td
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Final, overload
 
-from .const import _DBG_DONT_REDACT_SECRETS, _SZ_PARAMETER_NAME, REGEX_EMAIL_ADDRESS
+from .const import (
+    _DBG_DONT_REDACT_SECRETS,
+    _SZ_PARAMETER_NAME,
+    _SZ_TOKEN_TYPE,
+    REGEX_EMAIL_ADDRESS,
+)
 from .exceptions import (
     BadApiRequestError,
     BadApiResponseError,
@@ -80,6 +85,7 @@ _REDACTION_ALLOWLIST: Final = frozenset(
     {
         _normalise_key(SZ_DISPLAY_NAME),  # of a time zone
         _normalise_key(_SZ_PARAMETER_NAME),  # of a vendor's error, e.g. "SystemMode"
+        _normalise_key(_SZ_TOKEN_TYPE),  # of an access token, e.g. "bearer"
     }
 )
 
@@ -389,3 +395,44 @@ def redact_secrets[T](data: T) -> T:
         }
 
     return data if _DBG_DONT_REDACT_SECRETS else recurse(data)
+
+
+def _describe_type(val: object) -> str:
+    """Return the type of a value (but None as is, and whether a string is empty)."""
+    if val is None:
+        return "None"
+    if val == "":
+        return "<str: empty>"
+    return f"<{type(val).__name__}>"
+
+
+def describe_secrets(data: object) -> str:
+    """Return the repr of some JSON, but with only the types of any secrets.
+
+    For example: {'access_token': <str>, 'token_type': 'bearer', 'expires_in': 1799}
+
+    Used when logging JSON that is invalid, as (unlike redact_secrets) it shows if the
+    value of a sensitive key is of the wrong type.
+    """
+
+    def recurse(data_: object) -> str:
+        if isinstance(data_, list):
+            return f"[{', '.join(recurse(i) for i in data_)}]"
+
+        if not isinstance(data_, Mapping):
+            return repr(data_)
+
+        return (
+            "{"
+            + ", ".join(
+                f"{k!r}: {_describe_type(v) if _should_redact(k) else recurse(v)}"
+                for k, v in data_.items()
+            )
+            + "}"
+        )
+
+    if _DBG_DONT_REDACT_SECRETS:
+        return repr(data)
+    if not isinstance(data, Mapping | list):  # has no key to say if it is a secret
+        return _describe_type(data)
+    return recurse(data)

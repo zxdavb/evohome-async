@@ -348,7 +348,7 @@ async def test_session_response_invalid(
     assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
     assert "SECRET-ID" not in err.value.message
     assert "SECRET-ID" not in caplog.text
-    assert "{'sessionId': '*********', 'userInfo': None}" in caplog.text
+    assert "{'sessionId': <str>, 'userInfo': None}" in caplog.text
     assert session_manager.session_id == ""
 
 

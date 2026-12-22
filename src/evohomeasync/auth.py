@@ -14,7 +14,7 @@ import probatio as vol
 from _evohome.auth import AbstractAuth
 from _evohome.const import HEADERS_BASE, HEADERS_CRED
 from _evohome.credentials import CredentialsManagerBase
-from _evohome.helpers import convert_keys_to_snake_case, redact, redact_secrets
+from _evohome.helpers import convert_keys_to_snake_case, describe_secrets, redact
 
 from . import exceptions as exc
 from .const import SZ_LATEST_EULA_ACCEPTED, URL_ACCOUNT_INFO, URL_BASE, URL_CRED
@@ -180,7 +180,7 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
 
         except vol.Invalid as err:
             self._logger.warning(f"POST {url}: payload may be invalid: {err}")
-            self._logger.debug(f"POST {url}: {redact_secrets(response)}")
+            self._logger.debug(f"POST {url}: {describe_secrets(response)}")
 
         session = convert_keys_to_snake_case(response)
 
