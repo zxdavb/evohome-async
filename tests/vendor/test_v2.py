@@ -568,22 +568,27 @@ PUTS: Final = [
     pytest.param(
         Call(M.PUT, "temperatureZone/{zon}/schedule", "{zon_schedule}"),
         TASK,
-        id="zon_schedule",
+        id="put_zon_schedule",
     ),
     pytest.param(
         Call(M.PUT, "temperatureZone/{zon}/schedule", {}),
         _bad("DayOfWeekMissing"),
-        id="zon_schedule_empty",
+        id="put_zon_schedule_empty",
+    ),
+    pytest.param(  # without a body (i.e. null)
+        Call(M.PUT, "temperatureZone/{zon}/schedule"),
+        _bad("ParameterIsMissing"),
+        id="put_zon_schedule_null",
     ),
     pytest.param(
         Call(M.PUT, f"temperatureZone/{_NOT_THE_USERS}/schedule", "{zon_schedule}"),
         UNAUTHORIZED,
-        id="zon_schedule_not_the_users",
+        id="put_zon_schedule_not_the_users",
     ),
     pytest.param(
         Call(M.PUT, "domesticHotWater/{dhw}/schedule", "{dhw_schedule}"),
         TASK,
-        id="dhw_schedule",
+        id="put_dhw_schedule",
     ),
 ]
 
@@ -781,6 +786,26 @@ async def test_token(
         URL_CRED_V2, headers=HEADERS_CRED_V2, data=data
     ) as rsp:
         assert rsp.status == S.OK
+
+
+async def test_refresh_grant_invalid(
+    client_session: aiohttp.ClientSession,
+) -> None:
+    """A bad (or expired) refresh token is a 400 (invalid_grant).
+
+    It doesn't use the token cache, nor the user's password (whose logins are limited).
+    """
+
+    data = {
+        "grant_type": "refresh_token",
+        "scope": "EMEA-V1-Basic EMEA-V1-Anonymous",
+        "refresh_token": "bad refresh token",
+    }
+    async with client_session.post(
+        URL_CRED_V2, headers=HEADERS_CRED_V2, data=data
+    ) as rsp:
+        assert rsp.status == S.BAD_REQUEST
+        assert await rsp.json() == {"error": "invalid_grant"}
 
 
 @pytest.mark.skipif(not _DBG_TEST_CRED_URLS, reason="may invalidate the token cache")
