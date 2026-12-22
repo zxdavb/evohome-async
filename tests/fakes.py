@@ -113,12 +113,15 @@ FIXTURES_V2 = Path(__file__).parent / "fixtures_v2"
 
 
 def _load_fixture(folder: Path, file_name: str) -> JsonArrayType | JsonObjectType:
-    """Load a fixture file; xfail immediately if not present (no default/ fallback)."""
+    """Load a fixture file; fail the test if it is not present.
+
+    There is no fallback to the default folder.
+    """
 
     try:
         return load_fixture(folder / file_name)
     except FileNotFoundError:
-        pytest.xfail(f"Fixture file not found: {file_name}")
+        pytest.fail(f"Fixture file not found: {file_name}")
 
 
 def _load_schedule_fixture(
@@ -135,7 +138,7 @@ def _load_schedule_fixture(
         except FileNotFoundError:
             return load_fixture(folder.parent / "default" / file_name)
     except FileNotFoundError:
-        pytest.xfail(f"Fixture file not found: {file_name}")
+        pytest.fail(f"Fixture file not found: {file_name}")
 
 
 def _load_object_fixture(folder: Path, file_name: str) -> JsonObjectType:
@@ -282,15 +285,6 @@ def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
 
 
 # #####################################################################################
-
-
-@pytest.fixture(scope="session")
-def use_real_aiohttp() -> bool:
-    """Return True if using the real aiohttp library.
-
-    This indicates testing is against the vendor's servers rather than a faked server.
-    """
-    return False
 
 
 @pytest.fixture

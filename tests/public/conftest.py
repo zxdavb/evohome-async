@@ -18,7 +18,6 @@ from tests.fakes import (
     session_manager,
     tcs,
     token_manager,
-    use_real_aiohttp,
     zone,
 )
 
@@ -34,6 +33,5 @@ __all__ = [  # the fixtures (pytest finds them here)
     "session_manager",
     "tcs",
     "token_manager",
-    "use_real_aiohttp",
     "zone",
 ]

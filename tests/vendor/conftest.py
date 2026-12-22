@@ -32,12 +32,6 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture(scope="session")
-def use_real_aiohttp() -> bool:
-    """Return True (if enabled): these tests are against the vendor's servers."""
-    return _DBG_USE_REAL_AIOHTTP
-
-
-@pytest.fixture(scope="session")
 def credentials() -> tuple[str, str]:
     """Return the user's credentials (skip the test if there are none)."""
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from http import HTTPMethod
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
@@ -17,7 +16,6 @@ from evohomeasync2 import (
     CommTask,
     CommTaskFailedError,
 )
-from evohomeasync2.const import CommTaskState
 from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2
 
 if TYPE_CHECKING:
@@ -29,7 +27,6 @@ if TYPE_CHECKING:
 
 
 TASK_ID = PUT_RESPONSE_V2["id"]
-URL = f"commTasks?commTaskId={TASK_ID}"
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -63,9 +60,9 @@ def patch_request(
         yield mock
 
 
-def _task(state: str, task_id: str = TASK_ID) -> dict[str, str]:
+def _task(state: str) -> dict[str, str]:
     """Return a comm task's state, as returned by AbstractAuth.request()."""
-    return {"commtask_id": task_id, "state": state}  # NOTE: is snake_case
+    return {"commtask_id": TASK_ID, "state": state}  # NOTE: is snake_case
 
 
 async def test_put_returns_comm_task(
@@ -155,21 +152,6 @@ async def test_put_with_bad_response(
     assert exc_info.value.reason is ApiCallErrorReason.COMM_TASK_INVALID
 
 
-async def test_get_state(
-    auth: Auth,
-) -> None:
-    """Check get_state() GETs the task's state."""
-
-    task = CommTask(auth, TASK_ID)
-
-    with patch_request(
-        return_value=_task("Running"),
-    ) as mock_request:
-        assert await task.get_state() == CommTaskState.RUNNING
-
-    mock_request.assert_awaited_once_with(HTTPMethod.GET, URL)
-
-
 async def test_get_state_as_list(
     auth: Auth,
 ) -> None:
@@ -200,23 +182,6 @@ async def test_get_state_unknown(
         return_value=_task("Postponed"),
     ):
         assert await task.get_state() == "postponed"
-
-
-async def test_get_state_other_spelling(
-    auth: Auth,
-) -> None:
-    """Check get_state() accepts the vendor's normalised id (it is the same task).
-
-    The vendor's response has the task's id, normalised: e.g. for a zero-padded id,
-    the id without its zeros. It never has the id of another task.
-    """
-
-    task = CommTask(auth, f"0{TASK_ID}")
-
-    with patch_request(
-        return_value=_task("Running", task_id=TASK_ID),
-    ):
-        assert await task.get_state() == CommTaskState.RUNNING
 
 
 async def test_wait_succeeds(

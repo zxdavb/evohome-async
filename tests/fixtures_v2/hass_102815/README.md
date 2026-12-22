@@ -22,7 +22,7 @@ Source: [Home Assistant core issue #102815](https://github.com/home-assistant/co
 ## Notes
 
 - **Config-only fixture** — no status file in original report.
-  Tests for this dir correctly xfail (`pytest.mark.xfail`).
+  Tests that need a status do not use this dir.
 - FocusProWifi with heating and cooling capability (`canControlCool: true`).
 - Location ID and gateway ID are synthesised (original report had none); system/zone ID is real.
 - Migrated from `schemas_0` format.
