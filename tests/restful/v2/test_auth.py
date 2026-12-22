@@ -27,32 +27,35 @@ A bad (or expired) access token is a 401, whose message differs from that of a 4
 for an id that is not the user's ("You are not allowed to perform this action."):
   [{"code": "Unauthorized", "message": "Unauthorized."}]
 
-The client's handling of these (e.g. re-authenticating when a token is rejected, or
-sharing one fetch between concurrent callers) is tested in tests/tests (see its
-test_v2_auth_rejected.py, test_v2_urls_cred.py and test_v2_auth.py); these tests
-document the wire contract.
+The client's handling of a rejected token (re-authenticating, and making the request
+again) is tested in test_reauth.py.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime as dt, timedelta as td
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Final
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from _evohome.const import HINT_BAD_CREDS
 from _evohome.exceptions import DEFAULT_RETRY_AFTER
 from evohomeasync2 import (
     ApiCallErrorReason,
-    ApiCallFailedError,
+    ApiConnectionFailedError,
+    ApiRateLimitExceededError,
+    AuthConnectionFailedError,
     AuthenticationFailedError,
     AuthRateLimitExceededError,
     BadUserCredentialsError,
 )
 from evohomeasync2.auth import Auth
 from evohomeasync2.main import SCH_USR_ACCOUNT
-from evohomeasync2.schemas.const import TccFailureCode, TccOAuthError
+from evohomeasync2.schemas.const import TccOAuthError
 from tests.const import (
     HEADERS_BASE,
     HEADERS_CRED_V2,
@@ -68,10 +71,7 @@ if TYPE_CHECKING:
     import aiohttp
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohomeasync2.schemas.account import (
-        TccFailureResponseT,
-        TccOAuthErrorResponseT,
-    )
+    from evohomeasync2.schemas.account import TccOAuthErrorResponseT
     from tests.aioresponses import AioResponses
     from tests.managers import TokenManager
 
@@ -98,6 +98,21 @@ _REFRESH_GRANT: Final = {
     "scope": "EMEA-V1-Basic EMEA-V1-Anonymous",
     "refresh_token": _OLD_REFRESH,
 }
+
+# the token manager's log records (its logger is that of evohomeasync2.auth)
+_LOGGER: Final = "evohomeasync2.auth"
+_LOG_FETCHING: Final = (_LOGGER, logging.DEBUG, "Fetching access_token...")
+_LOG_REFRESH: Final = (
+    _LOGGER,
+    logging.DEBUG,
+    " - authenticating with the refresh_token",
+)
+_LOG_REFRESH_INVALID: Final = (_LOGGER, logging.DEBUG, "Expired/invalid refresh_token")
+_LOG_PASSWORD: Final = (
+    _LOGGER,
+    logging.DEBUG,
+    " - authenticating with client_id/secret",
+)
 
 
 def _clear_tokens(
@@ -161,13 +176,61 @@ async def test_refresh_grant(
     assert token_manager.refresh_token == TOKEN["refresh_token"]
 
 
+async def test_get_access_token(
+    token_manager: TokenManager,
+    mock: AioResponses,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The client POSTs a grant only when its access token has expired.
+
+    Then, it uses the refresh token that it was given with that access token.
+    """
+
+    freezer.move_to(_NOW)
+    _clear_tokens(token_manager)
+
+    mock.post(URL_CRED_V2, payload=TOKEN)
+
+    assert await token_manager.get_access_token() == TOKEN["access_token"]
+    mock.assert_called_once_with(
+        URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_PASSWORD_GRANT
+    )
+
+    # the access token is still valid (it expires after 1799 s), so is not fetched
+    freezer.tick(td(minutes=10))
+    mock.requests.clear()
+
+    assert await token_manager.get_access_token() == TOKEN["access_token"]
+    assert not mock.requests
+
+    # the access token has expired, so it is fetched with the refresh token
+    freezer.tick(td(minutes=20))
+    assert token_manager.is_token_valid() is False
+
+    mock.post(URL_CRED_V2, payload=TOKEN)
+
+    assert await token_manager.get_access_token() == TOKEN["access_token"]
+    mock.assert_called_once_with(
+        URL_CRED_V2,
+        HTTPMethod.POST,
+        headers=HEADERS_CRED_V2,
+        data=_REFRESH_GRANT | {"refresh_token": TOKEN["refresh_token"]},
+    )
+
+    token_manager.clear_access_token()
+    assert token_manager.is_token_valid() is False
+
+
 async def test_refresh_grant_invalid(
     token_manager: TokenManager,
     mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A bad (or expired) refresh token is a 400 (invalid_grant).
 
-    The client then falls back to the password grant.
+    The client then falls back to the password grant. The refresh token is not one of
+    the user's credentials, so this is not a BadUserCredentialsError (and there is no
+    hint to check them).
     """
 
     _clear_tokens(token_manager, refresh_token=_OLD_REFRESH)
@@ -175,7 +238,8 @@ async def test_refresh_grant_invalid(
     mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
     mock.post(URL_CRED_V2, payload=TOKEN)
 
-    await token_manager.fetch_access_token()
+    with caplog.at_level(logging.DEBUG):  # the hint would be logged at DEBUG
+        await token_manager.fetch_access_token()
 
     assert mock.requests[(HTTPMethod.POST, URL_CRED_V2)] == [
         {"headers": HEADERS_CRED_V2, "data": _REFRESH_GRANT},
@@ -183,20 +247,31 @@ async def test_refresh_grant_invalid(
     ]
     assert token_manager.access_token == TOKEN["access_token"]
 
+    assert caplog.record_tuples[:4] == [
+        _LOG_FETCHING,
+        _LOG_REFRESH,
+        _LOG_REFRESH_INVALID,
+        _LOG_PASSWORD,
+    ]
+    assert HINT_BAD_CREDS not in [r.message for r in caplog.records]
+
 
 async def test_password_grant_invalid(
     token_manager: TokenManager,
     mock: AioResponses,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Bad user credentials are a 400 (invalid_grant): a BadUserCredentialsError."""
+    """Bad user credentials are a 400 (invalid_grant): a BadUserCredentialsError.
+
+    An OAuth error is a dict (not a list), so the error has its code, but no errors.
+    """
 
     _clear_tokens(token_manager)
 
     mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
 
     with (
-        caplog.at_level(logging.ERROR),
+        caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
         pytest.raises(BadUserCredentialsError) as err,
     ):
         await token_manager.fetch_access_token()
@@ -208,12 +283,88 @@ async def test_password_grant_invalid(
     assert err.value.status == HTTPStatus.BAD_REQUEST
     assert err.value.reason is ApiCallErrorReason.CREDENTIALS_INVALID
     assert err.value.details == {"code": TccOAuthError.INVALID_GRANT}
+    assert err.value.errors == ()
+    assert err.value.response is not None  # of the error it wraps
+    assert err.value.response.status == HTTPStatus.BAD_REQUEST
     assert token_manager.access_token == ""
 
+    assert caplog.record_tuples == [
+        _LOG_FETCHING,
+        _LOG_PASSWORD,
+        (_LOGGER, logging.DEBUG, HINT_BAD_CREDS),
+    ]
 
+
+async def test_password_grant_invalid_concurrently(
+    token_manager: TokenManager,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Concurrent callers share one (failed) POST, but later callers POST again."""
+
+    _clear_tokens(token_manager)
+
+    real_fetch = token_manager._fetch_access_token
+
+    async def _fetch_access_token(
+        credentials: dict[str, str],
+    ) -> None:
+        for _ in range(3):  # yield, so that the other callers queue behind this one
+            await asyncio.sleep(0)
+        await real_fetch(credentials)  # the real POST, so it raises
+
+    mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
+
+    with (
+        caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
+        patch.object(
+            token_manager, "_fetch_access_token", side_effect=_fetch_access_token
+        ) as fetch,
+        patch.object(
+            token_manager, "save_access_token", new_callable=AsyncMock
+        ) as save,
+    ):
+        results = await asyncio.gather(
+            *(token_manager.get_access_token() for _ in range(5)),
+            return_exceptions=True,
+        )
+
+        assert all(isinstance(r, BadUserCredentialsError) for r in results)
+        assert len(mock.requests[(HTTPMethod.POST, URL_CRED_V2)]) == 1
+        assert fetch.call_count == 1
+        save.assert_not_awaited()
+        assert [r.message for r in caplog.records].count(HINT_BAD_CREDS) == 1
+
+        # a failure is shared only with the callers queued behind it, not later ones
+        fetch.reset_mock()
+        mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
+
+        with pytest.raises(BadUserCredentialsError):
+            await token_manager.get_access_token()
+
+        fetch.assert_called_once()
+
+    posts = mock.requests[(HTTPMethod.POST, URL_CRED_V2)]
+    assert [p["data"] for p in posts] == [_PASSWORD_GRANT, _PASSWORD_GRANT]  # 2 POSTs
+    assert token_manager.is_token_valid() is False
+
+
+@pytest.mark.parametrize(
+    ("headers", "retry_after"),
+    [
+        (None, DEFAULT_RETRY_AFTER),  # as the vendor's 429s have been (no header)
+        ({"Retry-After": "120"}, 120.0),  # as delay-seconds
+        ({"Retry-After": "Fri, 13 Nov 2026 12:02:00 GMT"}, 120.0),  # as HTTP-date
+        ({"Retry-After": "a while"}, DEFAULT_RETRY_AFTER),  # not valid
+    ],
+    ids=["no-header", "delay-seconds", "http-date", "invalid"],
+)
 async def test_password_grant_rate_limited(
     token_manager: TokenManager,
     mock: AioResponses,
+    freezer: FrozenDateTimeFactory,
+    headers: dict[str, str] | None,
+    retry_after: float,
 ) -> None:
     """Too many attempts are a 429 (attempt_limit_exceeded), without a Retry-After.
 
@@ -222,23 +373,126 @@ async def test_password_grant_rate_limited(
     (so the client cannot say when to try again). Half an hour later, the limit had
     lifted: 6 tokens were given (within 1.5s), and the 7th POST was a 429. Another 429
     (20:55Z) had lifted 15 minutes later (the client's default retry_after).
+
+    Were it to have a (valid) Retry-After header, the client would use it.
     """
 
+    freezer.move_to(_NOW)
     _clear_tokens(token_manager)
 
     mock.post(
         URL_CRED_V2,
         status=HTTPStatus.TOO_MANY_REQUESTS,
         payload=_ATTEMPT_LIMIT_EXCEEDED,
+        headers=headers,
     )
 
     with pytest.raises(AuthRateLimitExceededError) as err:
         await token_manager.fetch_access_token()
 
+    mock.assert_called_once_with(
+        URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_PASSWORD_GRANT
+    )
+
+    assert isinstance(err.value, ApiRateLimitExceededError)
+    assert isinstance(err.value, AuthenticationFailedError)
+
     assert err.value.status == HTTPStatus.TOO_MANY_REQUESTS
     assert err.value.reason is ApiCallErrorReason.RATE_LIMITED
     assert err.value.details == {"code": TccOAuthError.ATTEMPT_LIMIT_EXCEEDED}
-    assert err.value.retry_after == DEFAULT_RETRY_AFTER  # as it had no header
+    assert err.value.retry_after == retry_after
+    assert token_manager.is_token_valid() is False
+
+
+@pytest.mark.parametrize(
+    ("headers", "retry_after"),
+    [({"Retry-After": "120"}, 120.0), (None, None)],
+    ids=["header", "no-header"],
+)
+async def test_password_grant_server_error(
+    token_manager: TokenManager,
+    mock: AioResponses,
+    headers: dict[str, str] | None,
+    retry_after: float | None,
+) -> None:
+    """A failed POST that is not a 429 (e.g. a 503, as plain text) has no default retry.
+
+    It is an AuthenticationFailedError, whose retry_after is that of its Retry-After
+    header, if any (only a 429 has a default: DEFAULT_RETRY_AFTER).
+    """
+
+    _clear_tokens(token_manager)
+
+    mock.post(
+        URL_CRED_V2,
+        status=HTTPStatus.SERVICE_UNAVAILABLE,
+        body="Service Unavailable",
+        content_type="text/plain",
+        headers=headers,
+    )
+
+    with pytest.raises(AuthenticationFailedError) as err:
+        await token_manager.fetch_access_token()
+
+    assert type(err.value) is AuthenticationFailedError
+    assert err.value.status == HTTPStatus.SERVICE_UNAVAILABLE
+    assert err.value.reason is ApiCallErrorReason.SERVER_ERROR
+    assert err.value.retry_after == retry_after
+    assert token_manager.is_token_valid() is False
+
+
+async def test_password_grant_timeout(
+    token_manager: TokenManager,
+    mock: AioResponses,
+) -> None:
+    """A timeout of the POST is an AuthConnectionFailedError (not a TimeoutError).
+
+    So it is both an AuthenticationFailedError and an ApiConnectionFailedError. (A
+    total timeout of an aiohttp request is a TimeoutError, which is not an
+    aiohttp.ClientError, unlike its socket timeouts.)
+    """
+
+    _clear_tokens(token_manager)
+
+    timeout = TimeoutError()
+    mock.post(URL_CRED_V2, exception=timeout)
+
+    with pytest.raises(AuthenticationFailedError) as err:
+        await token_manager.fetch_access_token()
+
+    assert type(err.value) is AuthConnectionFailedError
+    assert isinstance(err.value, ApiConnectionFailedError)
+    assert err.value.reason is ApiCallErrorReason.CONNECTION_FAILED
+    assert err.value.status is None  # there was no response
+    assert err.value.__cause__ is timeout
+    assert str(err.value).endswith(": TimeoutError")  # str(TimeoutError()) is ''
+
+
+async def test_password_grant_token_invalid(
+    token_manager: TokenManager,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A 200 without an access token (etc.) is an AuthenticationFailedError.
+
+    Its reason is AUTH_RESPONSE_INVALID (and the response is logged as invalid).
+    """
+
+    _clear_tokens(token_manager)
+
+    mock.post(URL_CRED_V2, payload={"token_type": "bearer"})  # no access_token, etc.
+
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(AuthenticationFailedError) as err,
+    ):
+        await token_manager.fetch_access_token()
+
+    assert type(err.value) is AuthenticationFailedError
+    assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
+    assert token_manager.is_token_valid() is False
+
+    assert "payload may be invalid" in caplog.text
 
 
 async def test_bearer(
@@ -267,40 +521,39 @@ async def test_bearer(
     assert result["user_id"] == USR_ID
 
 
-async def test_bearer_invalid(
+async def test_bearer_fetched(
     token_manager: TokenManager,
     client_session: aiohttp.ClientSession,
     mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A bad (or expired) access token is a 401 (Unauthorized, 'Unauthorized.').
+    """Without a valid access token, the client fetches one before the request."""
 
-    The client then fetches another token (once), and makes the request again: if that
-    is a 401 too, it is an ApiCallFailedError (not an AuthenticationFailedError).
-    """
+    _clear_tokens(token_manager)
 
     auth = Auth(token_manager, client_session)
-    old_bearer = token_manager.access_token
 
-    body: list[TccFailureResponseT] = [
-        {"code": TccFailureCode.UNAUTHORIZED, "message": "Unauthorized."}
-    ]
-    mock.get(f"{URL_BASE_V2}/userAccount", status=HTTPStatus.UNAUTHORIZED, payload=body)
     mock.post(URL_CRED_V2, payload=TOKEN)
-    mock.get(f"{URL_BASE_V2}/userAccount", status=HTTPStatus.UNAUTHORIZED, payload=body)
+    mock.get(f"{URL_BASE_V2}/userAccount", payload=USR_ACCOUNT)
 
-    with pytest.raises(ApiCallFailedError) as err:
+    with caplog.at_level(logging.WARNING):
         await auth.get("userAccount", schema=SCH_USR_ACCOUNT)
 
-    assert not isinstance(err.value, AuthenticationFailedError)
-    assert err.value.status == HTTPStatus.UNAUTHORIZED
-    assert err.value.reason is ApiCallErrorReason.UNAUTHORIZED
-    assert err.value.details == {"code": TccFailureCode.UNAUTHORIZED}
-
-    gets = mock.requests[HTTPMethod.GET, f"{URL_BASE_V2}/userAccount"]
-    assert [g["headers"]["Authorization"] for g in gets] == [
-        f"bearer {old_bearer}",
-        f"bearer {TOKEN['access_token']}",
+    assert list(mock.requests) == [  # in this order
+        (HTTPMethod.POST, URL_CRED_V2),
+        (HTTPMethod.GET, f"{URL_BASE_V2}/userAccount"),
     ]
+    mock.assert_any_call(
+        URL_CRED_V2, HTTPMethod.POST, headers=HEADERS_CRED_V2, data=_PASSWORD_GRANT
+    )
+    mock.assert_any_call(
+        f"{URL_BASE_V2}/userAccount",
+        HTTPMethod.GET,
+        headers=HEADERS_BASE | {"Authorization": f"bearer {TOKEN['access_token']}"},
+        json=None,
+    )
+    assert token_manager.is_token_valid() is True
+    assert caplog.record_tuples == []  # e.g. the token is as expected
 
 
 @pytest.mark.parametrize("body", ["{not json", b"\xff{not json"], ids=["json", "utf8"])

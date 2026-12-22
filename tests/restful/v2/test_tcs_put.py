@@ -54,8 +54,10 @@ if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
 
     from evohomeasync2 import ControlSystem
+    from evohomeasync2.exceptions import VendorErrorT
     from evohomeasync2.schemas.account import TccFailureResponseT, TccTaskResponseT
     from tests.aioresponses import AioResponses
+    from tests.managers import TokenManager
 
 
 _NOW: Final = "2026-11-01T12:00:00+00:00"  # a time in GMT (the location's TZ)
@@ -188,11 +190,23 @@ async def test_set_mode(
 
 
 @pytest.mark.parametrize(
-    ("body", "code"),
+    ("body", "code", "errors"),
     [
         pytest.param(
             _PARAMETERS_ARE_MISSING,
             TccFailureCode.PARAMETER_IS_MISSING,
+            (  # all of them, in order (and in snake_case)
+                {
+                    "code": "ParameterIsMissing",
+                    "message": "Parameter is missing.",
+                    "parameter_name": "SystemMode",
+                },
+                {
+                    "code": "ParameterIsMissing",
+                    "message": "Parameter is missing.",
+                    "parameter_name": "Permanent",
+                },
+            ),
             id="parameter_is_missing",
         ),
         pytest.param(  # the message is abridged (it names the enum's .NET type)
@@ -203,6 +217,12 @@ async def test_set_mode(
                 }
             ],
             TccFailureCode.INVALID_INPUT,
+            (
+                {
+                    "code": TccFailureCode.INVALID_INPUT,
+                    "message": 'Error converting value "xxxxx" to type ...',
+                },
+            ),
             id="invalid_input",
         ),
         pytest.param(  # e.g. an untilTime (a DHW's key), not a timeUntil
@@ -213,6 +233,12 @@ async def test_set_mode(
                 }
             ],
             TccFailureCode.SYSTEM_MODE_CHANGE_TIME_UNTIL_NOT_SET,
+            (
+                {
+                    "code": TccFailureCode.SYSTEM_MODE_CHANGE_TIME_UNTIL_NOT_SET,
+                    "message": "No message available.",
+                },
+            ),
             id="time_until_not_set",
         ),
     ],
@@ -222,8 +248,13 @@ async def test_put_mode_rejected(
     mock: AioResponses,
     body: list[dict[str, str]],
     code: TccFailureCode,
+    errors: tuple[VendorErrorT, ...],
 ) -> None:
-    """A bad request is a 400, with a list of the vendor's errors (the first's code)."""
+    """A bad request is a 400, with a list of the vendor's errors.
+
+    The error's `errors` are all of them (in snake_case, in order), and its
+    `details["code"]` is the code of the first one.
+    """
 
     mock.put(URL_TCS_MODE, status=HTTPStatus.BAD_REQUEST, payload=body)
 
@@ -231,17 +262,23 @@ async def test_put_mode_rejected(
         await tcs._put_mode(SystemMode.AWAY, permanent=False)
 
     assert err.value.status == HTTPStatus.BAD_REQUEST
+    assert err.value.reason is ApiCallErrorReason.REQUEST_REJECTED
     assert err.value.details == {"code": code}
+    assert err.value.errors == errors
 
 
 async def test_put_mode_not_the_users(
     tcs: ControlSystem,
+    token_manager: TokenManager,
     mock: AioResponses,
 ) -> None:
     """An id that is not the user's is a 401 (as for every URL, GET or PUT).
 
-    So the client probes userAccount, to tell it from a 401 of the access token.
+    So the client probes userAccount, to tell it from a 401 of the access token: as
+    that accepts the token, the 401 is raised (and the token is kept).
     """
+
+    bearer = token_manager.access_token
 
     url = f"temperatureControlSystem/{NOT_THE_USERS_ID}/mode"
     body: list[TccFailureResponseT] = [
@@ -256,9 +293,16 @@ async def test_put_mode_not_the_users(
     with pytest.raises(ApiCallFailedError) as err:
         await tcs._auth.put(url, {"system_mode": SystemMode.AUTO, "permanent": True})
 
+    assert list(mock.requests) == [  # in this order
+        (HTTPMethod.PUT, f"{URL_BASE_V2}/{url}"),
+        (HTTPMethod.GET, f"{URL_BASE_V2}/userAccount"),
+    ]
+
+    assert not isinstance(err.value, ApiCallRejectedError)
     assert err.value.status == HTTPStatus.UNAUTHORIZED
     assert err.value.reason is ApiCallErrorReason.UNAUTHORIZED
     assert err.value.details == {"code": TccFailureCode.UNAUTHORIZED}
+    assert token_manager.access_token == bearer  # not cleared
 
 
 async def test_put_mode_not_the_tcss(

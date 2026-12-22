@@ -35,6 +35,7 @@ class _MockResponse:
         *,
         body: str | bytes | None = None,
         content_type: str = "application/json",
+        exception: BaseException | None = None,
     ) -> None:
         self.method = method
         self.url = URL(url)
@@ -43,6 +44,8 @@ class _MockResponse:
         # if not None, the raw body (e.g. HTML, or malformed JSON), and not the payload
         self._body = body.encode() if isinstance(body, str) else body
         self.content_type = content_type
+        # if not None, raised by the request (e.g. a TimeoutError), so there is no response
+        self.exception = exception
         self.headers: CIMultiDictProxy[str] = CIMultiDictProxy(
             CIMultiDict(headers or {})
         )
@@ -94,7 +97,8 @@ class AioResponses:
     """Minimal aioresponses-compatible context manager.
 
     Usage mirrors the real aioresponses library (a non-JSON response, e.g. a 404's
-    HTML, is registered with body= and content_type=, as there):
+    HTML, is registered with body= and content_type=, and a request that fails, e.g.
+    a TimeoutError, with exception=, as there):
 
         with aioresponses() as rsp:
             rsp.post(url, status=200, payload={...})
@@ -132,7 +136,10 @@ class AioResponses:
         self.requests[key].append(kwargs)
 
         if self._registered[key]:
-            return self._registered[key].pop(0)
+            rsp = self._registered[key].pop(0)
+            if rsp.exception is not None:
+                raise rsp.exception
+            return rsp
 
         raise aiohttp.ClientConnectionError(
             f"Connection refused: {method} {str_or_url}"
@@ -148,6 +155,7 @@ class AioResponses:
         headers: dict[str, str] | None = None,
         body: str | bytes | None = None,
         content_type: str = "application/json",
+        exception: BaseException | None = None,
     ) -> None:
         key = self._key(method, url)
         self._registered[key].append(
@@ -159,6 +167,7 @@ class AioResponses:
                 headers,
                 body=body,
                 content_type=content_type,
+                exception=exception,
             )
         )
 
@@ -171,6 +180,7 @@ class AioResponses:
         headers: dict[str, str] | None = None,
         body: str | bytes | None = None,
         content_type: str = "application/json",
+        exception: BaseException | None = None,
     ) -> None:
         self._register(
             "GET",
@@ -180,6 +190,7 @@ class AioResponses:
             headers=headers,
             body=body,
             content_type=content_type,
+            exception=exception,
         )
 
     def put(
@@ -191,6 +202,7 @@ class AioResponses:
         headers: dict[str, str] | None = None,
         body: str | bytes | None = None,
         content_type: str = "application/json",
+        exception: BaseException | None = None,
     ) -> None:
         self._register(
             "PUT",
@@ -200,6 +212,7 @@ class AioResponses:
             headers=headers,
             body=body,
             content_type=content_type,
+            exception=exception,
         )
 
     def post(
@@ -211,6 +224,7 @@ class AioResponses:
         headers: dict[str, str] | None = None,
         body: str | bytes | None = None,
         content_type: str = "application/json",
+        exception: BaseException | None = None,
     ) -> None:
         self._register(
             "POST",
@@ -220,6 +234,7 @@ class AioResponses:
             headers=headers,
             body=body,
             content_type=content_type,
+            exception=exception,
         )
 
     def _call_matches(self, actual: dict[str, Any], expected: dict[str, Any]) -> bool:

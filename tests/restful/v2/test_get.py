@@ -39,7 +39,9 @@ from evohomeasync2 import (
     ApiCallErrorReason,
     ApiCallFailedError,
     ApiCallRejectedError,
+    ApiConnectionFailedError,
     ApiRateLimitExceededError,
+    AuthenticationFailedError,
     ClientStateErrorReason,
     DhwState,
     EvohomeClient as EvohomeClientV2,
@@ -50,18 +52,16 @@ from evohomeasync2 import (
 )
 from evohomeasync2.main import SCH_USR_ACCOUNT, SCH_USR_LOCATIONS
 from evohomeasync2.schemas.const import TccFailureCode
-from tests.const import HEADERS_BASE, URL_BASE_V2, URL_CRED_V2
+from tests.const import HEADERS_BASE, URL_BASE_V2
 
 from .vendor import (
     DHW_ID,
     GWY_ID,
     HTML_NOT_FOUND,
     LOC_ID,
-    LOC_STATUS,
     LOC_STATUS_OVERRIDDEN,
     NOT_THE_USERS_ID,
     TCS_ID,
-    TOKEN,
     USR_ACCOUNT,
     USR_ID,
     USR_LOCATIONS,
@@ -215,36 +215,6 @@ async def test_get_status_location_inaccessible(
     assert err.value.reason is ClientStateErrorReason.LOCATION_INACCESSIBLE
 
 
-async def test_get_status_token_rejected(
-    loc: Location,
-    mock: AioResponses,
-) -> None:
-    """A 401 of a location's status, and of userAccount too, is of the access token.
-
-    That is, the token was rejected (and not that the location is not the user's: the
-    401 of a bad token has a different message). So the client fetches another token,
-    and gets the status again.
-    """
-
-    rejected: list[TccFailureResponseT] = [
-        {"code": TccFailureCode.UNAUTHORIZED, "message": "Unauthorized."}
-    ]
-    mock.get(URL_LOC_STATUS, status=HTTPStatus.UNAUTHORIZED, payload=rejected)
-    mock.get(URL_USR_ACCOUNT, status=HTTPStatus.UNAUTHORIZED, payload=rejected)
-    mock.post(URL_CRED_V2, payload=TOKEN)
-    mock.get(URL_LOC_STATUS, payload=LOC_STATUS)
-
-    await loc.get_status()
-
-    assert list(mock.requests) == [  # in this order
-        (HTTPMethod.GET, URL_LOC_STATUS),
-        (HTTPMethod.GET, URL_USR_ACCOUNT),
-        (HTTPMethod.POST, URL_CRED_V2),
-    ]
-    *_, again = mock.requests[HTTPMethod.GET, URL_LOC_STATUS]
-    assert again["headers"]["Authorization"] == f"bearer {TOKEN['access_token']}"
-
-
 async def test_get_not_the_users(
     ec2: EvohomeClientV2,
     mock: AioResponses,
@@ -273,6 +243,7 @@ async def test_get_not_the_users(
     with pytest.raises(ApiCallFailedError) as err:
         await ec2.auth.get(url, schema=SCH_USR_LOCATIONS)
 
+    assert not isinstance(err.value, ApiCallRejectedError)
     assert err.value.status == HTTPStatus.UNAUTHORIZED
     assert err.value.reason is ApiCallErrorReason.UNAUTHORIZED
     assert err.value.details == {"code": TccFailureCode.UNAUTHORIZED}
@@ -306,7 +277,8 @@ async def test_get_without_query_key(
 ) -> None:
     """A known path without its required query key is a 404 (Not Found), as JSON.
 
-    Unlike other errors, its body is a dict (not a list), with no code.
+    Unlike other errors, its body is a dict (not a list), with no code (so the error
+    has neither details nor errors).
     """
 
     url = "location/installationInfo?xxxxXx=xxxxxxx"  # i.e. without a userId
@@ -324,11 +296,13 @@ async def test_get_without_query_key(
 
     assert err.value.status == HTTPStatus.NOT_FOUND
     assert err.value.details == {}
+    assert err.value.errors == ()
     assert "No HTTP resource was found" in err.value.message
 
 
 async def test_get_rate_limited(
     ec2: EvohomeClientV2,
+    token_manager: TokenManager,
     mock: AioResponses,
 ) -> None:
     """Were a GET a 429, the client would raise an ApiRateLimitExceededError.
@@ -336,8 +310,11 @@ async def test_get_rate_limited(
     This response is hypothetical: only the authentication POSTs have been seen to be
     rate-limited (a GET of userAccount was not, at about 70 a second for 5,000 requests,
     probed 2026-11-13). Its body is as for the v1 API's 429 (and the Retry-After, which
-    no 429 has had, shows that the client would use one).
+    no 429 has had, shows that the client would use one). It is not of the access
+    token, so that is kept.
     """
+
+    bearer = token_manager.access_token
 
     too_many: list[TccFailureResponseT] = [
         {"code": TccFailureCode.TOO_MANY_REQUESTS, "message": "..."}
@@ -352,9 +329,20 @@ async def test_get_rate_limited(
     with pytest.raises(ApiRateLimitExceededError) as err:
         await ec2.auth.get("userAccount", schema=SCH_USR_ACCOUNT)
 
+    mock.assert_called_once_with(
+        URL_USR_ACCOUNT,
+        HTTPMethod.GET,
+        headers=HEADERS_BASE | {"Authorization": f"bearer {bearer}"},
+        json=None,
+    )
+
+    assert not isinstance(err.value, AuthenticationFailedError)
     assert err.value.status == HTTPStatus.TOO_MANY_REQUESTS
+    assert err.value.reason is ApiCallErrorReason.RATE_LIMITED
     assert err.value.retry_after == _RETRY_AFTER
     assert err.value.details == {"code": TccFailureCode.TOO_MANY_REQUESTS}
+    assert token_manager.access_token == bearer  # it was not rejected
+    assert token_manager.is_token_valid() is True
 
 
 async def test_get_server_error(
@@ -417,3 +405,50 @@ async def test_response_malformed(
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
     assert "{not json" in err.value.message  # the body, as is
+
+
+async def test_response_null(
+    ec2: EvohomeClientV2,
+    mock: AioResponses,
+) -> None:
+    """A response that is (JSON) null is an ApiCallFailedError.
+
+    Its reason is RESPONSE_NOT_JSON, as for a response that is not JSON at all.
+    """
+
+    mock.get(URL_USR_ACCOUNT, payload=None)
+
+    with pytest.raises(ApiCallFailedError) as err:
+        await ec2.auth.get("userAccount", schema=SCH_USR_ACCOUNT)
+
+    assert type(err.value) is ApiCallFailedError
+    assert err.value.status is None  # the request did not fail
+    assert err.value.reason is ApiCallErrorReason.RESPONSE_NOT_JSON
+    assert err.value.details == {}
+    assert "response is null" in err.value.message
+
+
+async def test_get_timeout(
+    ec2: EvohomeClientV2,
+    mock: AioResponses,
+) -> None:
+    """A timeout of a GET (with a valid token) is an ApiConnectionFailedError.
+
+    Not a TimeoutError (a total timeout of an aiohttp request is a TimeoutError, which
+    is not an aiohttp.ClientError, unlike its socket timeouts), and not an
+    AuthenticationFailedError (the access token was valid).
+    """
+
+    timeout = TimeoutError()
+    mock.get(URL_USR_ACCOUNT, exception=timeout)
+
+    with pytest.raises(ApiCallFailedError) as err:
+        await ec2.auth.get("userAccount", schema=SCH_USR_ACCOUNT)
+
+    assert type(err.value) is ApiConnectionFailedError
+    assert err.value.reason is ApiCallErrorReason.CONNECTION_FAILED
+    assert err.value.status is None  # there was no response
+    assert err.value.response is None
+    assert err.value.retry_after is None
+    assert err.value.__cause__ is timeout
+    assert str(err.value).endswith(": TimeoutError")  # str(TimeoutError()) is ''
