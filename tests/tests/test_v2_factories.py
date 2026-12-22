@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime as dt
 from enum import StrEnum
-from typing import Any
+from typing import Any, Final
 
 import probatio as vol
 import pytest
@@ -18,6 +18,7 @@ from evohomeasync2.schemas.const import (
     REGEX_GATEWAY_ID,
     REGEX_LOCATION_ID,
     REGEX_SYSTEM_ID,
+    REGEX_TASK_ID,
     REGEX_ZONE_ID,
     S2_FAULT_TYPE,
     TccFaultType,
@@ -87,11 +88,20 @@ def test_factory_active_faults(
         assert not isinstance(result[key], StrEnum)
 
 
-@pytest.mark.parametrize(
-    "regex",
-    [REGEX_DHW_ID, REGEX_GATEWAY_ID, REGEX_LOCATION_ID, REGEX_SYSTEM_ID, REGEX_ZONE_ID],
-    ids=["dhw", "gateway", "location", "system", "zone"],
+# the entity ids' regexes are the same, so test each distinct one (once)
+_ID_REGEXES: Final = sorted(
+    {
+        REGEX_DHW_ID,
+        REGEX_GATEWAY_ID,
+        REGEX_LOCATION_ID,
+        REGEX_SYSTEM_ID,
+        REGEX_TASK_ID,
+        REGEX_ZONE_ID,
+    }
 )
+
+
+@pytest.mark.parametrize("regex", _ID_REGEXES)
 @pytest.mark.parametrize(
     ("value", "is_valid"),
     [
