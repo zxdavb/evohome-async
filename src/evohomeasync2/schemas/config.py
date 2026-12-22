@@ -96,7 +96,7 @@ from .const import (
     TccZoneModelType,
     TccZoneType,
 )
-from .helpers import factory_enum, factory_enum_or_str
+from .helpers import extra_keys, factory_enum, factory_enum_or_str
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -115,8 +115,13 @@ if TYPE_CHECKING:
 _MAX_HEAT_SETPOINT_LOWER: Final = 21.0
 _MAX_HEAT_SETPOINT_UPPER: Final = 35.0
 
-_MIN_HEAT_SETPOINT_LOWER: Final = 4.5
+# a ghost zone may have a minHeatSetpoint of 0.0 (see #391): it has to be valid, as it is
+# only after validation that such a zone is identified, and ignored
+_MIN_HEAT_SETPOINT_GHOST: Final = 0.0
+
+_MIN_HEAT_SETPOINT_LOWER: Final = 4.5  # evohome is 5.0
 _MIN_HEAT_SETPOINT_UPPER: Final = 21.0
+
 
 _VALUE_RESOLUTIONS: Final = (0.1, 0.5, 1.0)  # of a zone's setpoint (and its schedule's)
 
@@ -188,7 +193,7 @@ class TccGwyConfigEntryT(TypedDict):
 class TccTcsConfigEntryT(TypedDict):
     systemId: str
     modelType: TccTcsModelType | str  # enum may be incomplete, so allow str
-    allowedSystemModes: list[TccAllowedSystemModeResponseT]
+    allowedSystemModes: list[TccAllowedSystemModeResponseT]  # see: TccSystemMode
 
 
 class TccAllowedSystemModeResponseT(TypedDict):
@@ -308,6 +313,9 @@ def factory_system_mode(
     The duration-related keys are required when canBeTemporary is True, and must be
     absent when it is False.
 
+    This validates one entry of the list, not the list as a whole: it does not check
+    which modes a TCS offers (see TccSystemMode for the sets that have been seen).
+
     An example:
         "allowedSystemModes": [
             {"systemMode": "HeatingOff",    "canBePermanent": true, "canBeTemporary": false},
@@ -354,7 +362,7 @@ def factory_system_mode(
                 vol.Optional(timing_resolution): vol.Match(TCC_TIMESPAN_REGEX),
                 vol.Optional(timing_mode): factory_enum(case, TccTimingMode),
             },
-            extra=vol.PREVENT_EXTRA,
+            extra=extra_keys(case),
         ),
         check_can_be_one_of,
         check_duration_keys,
@@ -374,7 +382,7 @@ def factory_schedule_capabilities_response(
             vol.Required(fnc(S2_MIN_SWITCHPOINTS_PER_DAY)): int,  # 1
             vol.Required(fnc(S2_TIMING_RESOLUTION)): vol.Datetime(format="00:%M:00"),  # "00:10:00"
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -405,7 +413,7 @@ def factory_dhw_config(case: Case = Case.VENDOR) -> Validator[TccDhwConfigRespon
             vol.Required(fnc(S2_MAX_DURATION)): vol.Match(TCC_TIMESPAN_REGEX),  # "1.00:00:00"
             vol.Required(fnc(S2_TIMING_RESOLUTION)): vol.Datetime(format="00:%M:00"),  # "00:10:00"
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     # Evohome always has schedule capabilities, but some FocusProWifi* may not?
@@ -415,7 +423,7 @@ def factory_dhw_config(case: Case = Case.VENDOR) -> Validator[TccDhwConfigRespon
             vol.Required(fnc(S2_DHW_STATE_CAPABILITIES_RESPONSE)): SCH_DHW_STATE_CAPABILITIES_RESPONSE,
             vol.Optional(fnc(S2_SCHEDULE_CAPABILITIES_RESPONSE)): factory_schedule_capabilities_response(case),
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -441,7 +449,7 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
         {
             vol.Required(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     SCH_VACATION_HOLD_CAPABILITIES: Final = vol.Schema(
@@ -452,7 +460,7 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             vol.Optional(fnc(S2_MIN_DURATION)): vol.Match(TCC_TIMESPAN_REGEX),  # "1.00:00:00"
             vol.Optional(fnc(S2_TIMING_RESOLUTION)): vol.Datetime(format="00:%M:00"),  # "00:10:00"
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     SCH_SETPOINT_CAPABILITIES: Final = vol.Schema(  # min/max as per evohome
@@ -464,7 +472,7 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             ),
             vol.Required(fnc(S2_MIN_HEAT_SETPOINT)): vol.All(
                 float,
-                vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MIN_HEAT_SETPOINT_UPPER),
+                vol.Range(min=_MIN_HEAT_SETPOINT_GHOST, max=_MIN_HEAT_SETPOINT_UPPER),
             ),
             vol.Required(fnc(S2_CAN_CONTROL_COOL)): bool,
             vol.Optional(fnc(S2_MAX_COOL_SETPOINT)): float,  # TODO
@@ -477,14 +485,14 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             vol.Optional(fnc(S2_VACATION_HOLD_CAPABILITIES)): SCH_VACATION_HOLD_CAPABILITIES,  # non-evohome
             vol.Optional(fnc(S2_SETPOINT_DEADBAND)): float,  # non-evohome
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     SCH_SCHEDULE_CAPABILITIES = factory_schedule_capabilities_response(case).extend(
         {
             vol.Required(fnc(S2_SETPOINT_VALUE_RESOLUTION)): vol.All(float, vol.In(_VALUE_RESOLUTIONS)),  # 0.5
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     # Evohome always has schedule capabilities, but some FocusProWifi* do not
@@ -498,7 +506,7 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             vol.Required(fnc(S2_ZONE_TYPE)): factory_enum_or_str(case, TccZoneType),
             vol.Optional(fnc(S2_ALLOWED_FAN_MODES)): [SCH_FAN_MODE],  # non-evohome
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -528,7 +536,7 @@ def factory_tcs_config(case: Case = Case.VENDOR) -> Validator[TccTcsConfigRespon
             vol.Required(fnc(S2_ZONES)): vol.All([factory_zon_config(case)], vol.Length(min=_MIN_NUM_ZONES_PER_TCS)),
             vol.Optional(fnc(S2_DHW)): factory_dhw_config(case),
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -557,7 +565,7 @@ def factory_gwy_config(case: Case = Case.VENDOR) -> Validator[TccGwyConfigRespon
             vol.Required(fnc(S2_CRC)): vol.All(str, redact),
             vol.Required(fnc(S2_IS_WI_FI)): bool,
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     return vol.Schema(
@@ -565,7 +573,7 @@ def factory_gwy_config(case: Case = Case.VENDOR) -> Validator[TccGwyConfigRespon
             vol.Required(fnc(S2_GATEWAY_INFO)): SCH_GATEWAY_INFO,
             vol.Required(fnc(S2_TEMPERATURE_CONTROL_SYSTEMS)): [factory_tcs_config(case)],
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -582,7 +590,7 @@ def factory_time_zone(case: Case = Case.VENDOR) -> vol.Schema:
             vol.Required(fnc(S2_CURRENT_OFFSET_MINUTES)): int,
             vol.Required(fnc(S2_SUPPORTS_DAYLIGHT_SAVING)): bool,
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -611,7 +619,7 @@ def factory_loc_config(case: Case = Case.VENDOR) -> Validator[TccLocConfigRespon
             vol.Required(fnc(S2_FIRSTNAME)): str,
             vol.Required(fnc(S2_LASTNAME)): vol.All(str, redact),
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     SCH_LOCATION_INFO: Final = vol.Schema(
@@ -627,7 +635,7 @@ def factory_loc_config(case: Case = Case.VENDOR) -> Validator[TccLocConfigRespon
             vol.Required(fnc(S2_TIME_ZONE)): factory_time_zone(case),
             vol.Required(fnc(S2_LOCATION_OWNER)): SCH_LOCATION_OWNER,
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     return vol.Schema(
@@ -635,7 +643,7 @@ def factory_loc_config(case: Case = Case.VENDOR) -> Validator[TccLocConfigRespon
             vol.Required(fnc(S2_LOCATION_INFO)): SCH_LOCATION_INFO,
             vol.Required(fnc(S2_GATEWAYS)): [factory_gwy_config(case)],
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -661,7 +669,7 @@ def factory_usr_locations(
 
     return vol.Schema(
         [factory_loc_config(case)],
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 

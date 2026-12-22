@@ -1,7 +1,7 @@
 #
 #
 
-name: Check Typing (mypy)
+name: Check Typing (mypy, ty)
 
 
 on:
@@ -52,14 +52,45 @@ jobs:
 
       - run: echo "🍏 This job's status is ${{ job.status }}."
 
+  # ty runs alongside mypy, and both must pass (see CONTRIBUTING.md)
+  ty:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"  # must match tool.ty.environment.python-version
+          check-latest: true
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Install dependencies
+        run: uv pip install --system -e .[cli,dev]
+
+      - name: Log ty version
+        run: ty --version
+
+      - name: Check with ty
+        run: ty check --python "$(which python)" --output-format concise
+
+      - run: echo "🍏 This job's status is ${{ job.status }}."
+
   type-ok:  # stable sentinel job for branch protection rules (avoids listing matrix variants)
-    needs: type
+    needs: [type, ty]
     runs-on: ubuntu-latest
     if: always()
     steps:
       - name: All type checks passed
         run: |
           if [[ "${{ needs.type.result }}" != "success" ]]; then
-            echo "type job failed or was cancelled"
+            echo "type (mypy) job failed or was cancelled"
+            exit 1
+          fi
+          if [[ "${{ needs.ty.result }}" != "success" ]]; then
+            echo "ty job failed or was cancelled"
             exit 1
           fi

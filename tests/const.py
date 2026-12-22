@@ -9,9 +9,7 @@ from evohomeasync2.auth import _APPLICATION_ID as _APPLICATION_ID_V2
 
 #
 # all _DBG_* flags are only for dev/test and should be False for published code
-_DBG_DISABLE_STRICT_ASSERTS = False  # of response content-type, schema
 _DBG_TEST_CRED_URLS = False  # avoid 429s: dont invalidate the credential cache
-_DBG_TEST_UNUSED_APIS = False  # also invoke vendor APIs that the client doesn't use
 _DBG_USE_REAL_AIOHTTP = False  # use 'real' aiohttp to reach vendor's servers
 _DBG_WAIT_FOR_COMM_TASKS = False  # poll each comm task until it succeeds
 
@@ -31,7 +29,7 @@ TIMEOUT_COMM_TASK_V1: Final = 45  # seconds
 
 #
 # the location under test, as an index into the user's list of locations: index the
-# vendor's JSON with it, or use get_loc() (tests_rf/common.py) for a Location object
+# vendor's JSON with it, or use get_loc() (tests/common.py) for a Location object
 TEST_LOC_IDX: Final = 0  # the test account has only one location
 # TODO: select the location by its id, not by an index: it is assumed that the v1
 # and v2 APIs list the same locations, in the same order, but that is unconfirmed
@@ -39,11 +37,9 @@ TEST_LOC_IDX: Final = 0  # the test account has only one location
 # tests would use a different location to that reset by reset_systems() (via v2).
 
 #
-# the fixtures (folders of tests/tests/fixtures_v2) used by test_v2_apis_edges.py, as
+# the fixtures (folders of tests/fixtures_v2) used by test_v2_apis_edges.py, as
 # they have old/new system modes, to test fallback and error handling logic
 EDGE_FIXTURES: Final = ("default", "hass_118169")
-# ...of which, those with a DHW (for its test_dhw_* tests, as hass_118169 has no DHW)
-EDGE_FIXTURES_WITH_DHW: Final = ("default",)
 
 #
 # vendors API URLs - the older API

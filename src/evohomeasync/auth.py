@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from datetime import UTC, datetime as dt, timedelta as td
 from typing import TYPE_CHECKING, Final, TypedDict, override
 
@@ -28,13 +29,8 @@ from .schemas import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     import aiohttp
     from aiohttp.typedefs import LooseHeaders, StrOrURL
-
-    from .schemas import TccSessionResponseT
-    from .typedefs import EvoSessionDictT, EvoUserAccountDictT
 
 
 # For API docs, enter this App ID on the following website under 'Session login':
@@ -62,7 +58,7 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
 
     _session_id: str
     _session_id_expires: dt
-    _user_info: EvoUserAccountDictT | None
+    _user_info: Mapping[str, object] | None  # only its SZ_LATEST_EULA_ACCEPTED is used
 
     def __init__(
         self,
@@ -171,7 +167,7 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
 
         url = f"https://{self.hostname}/{URL_CRED}"
 
-        response: TccSessionResponseT = await self._post_session_id_request(
+        response = await self._post_session_id_request(
             url,
             headers=HEADERS_CRED,
             data=credentials,  # NOTE: is camelCase
@@ -185,18 +181,22 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
         except vol.Invalid as err:
             self._logger.warning(f"POST {url}: payload may be invalid: {err}")
 
-        session: EvoSessionDictT = convert_keys_to_snake_case(response)  # type: ignore[assignment]
+        session = convert_keys_to_snake_case(response)
 
-        try:
-            self._session_id: str = session[SZ_SESSION_ID]
-            self._session_id_expires = dt.now(tz=UTC) + SESSION_ID_LIFETIME
-            self._user_info = session[SZ_USER_INFO]
+        session_id = session.get(SZ_SESSION_ID)
+        user_info = session.get(SZ_USER_INFO)
 
-        except (KeyError, TypeError) as err:
+        if not (  # the warning above (if any) will have said what is invalid
+            isinstance(session_id, str) and isinstance(user_info, Mapping)
+        ):
             raise exc.AuthenticationFailedError(
-                f"Authenticator response is invalid: {response}: {err.__class__.__name__}: {err}",
+                f"Authenticator response is invalid: {response}",
                 reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
-            ) from err
+            )
+
+        self._session_id = session_id
+        self._session_id_expires = dt.now(tz=UTC) + SESSION_ID_LIFETIME
+        self._user_info = user_info
 
         self._was_authenticated = True  # i.e. the credentials are valid
 
@@ -219,9 +219,9 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
         *,
         headers: LooseHeaders,
         data: Mapping[str, str],
-    ) -> TccSessionResponseT:
+    ) -> Mapping[str, object]:
         """Wrap the POST request to the vendor's TCC RESTful API."""
-        return await self._post_request(url, headers=headers, data=data)  # type: ignore[return-value]
+        return await self._post_request(url, headers=headers, data=data)
 
     @abstractmethod
     async def save_session_id(self) -> None:

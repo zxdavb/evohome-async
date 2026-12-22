@@ -34,11 +34,11 @@ from pathlib import Path
 # runtime deps that must track HA's pins; see [project.dependencies]
 TRACKED = ("aiohttp", "aiozoneinfo", "probatio")
 
-# Runtime deps HA no longer pins, so there is no pin for us to track. None at present:
-# HA 2026.9.0 replaced voluptuous with `probatio` (a clean-room, API-compatible
-# reimplementation; see home-assistant/core#175128), which it pins exactly, and this
-# library now imports probatio directly — so it is TRACKED, above.
-UNPINNED: tuple[str, ...] = ()
+# Runtime deps HA does not pin exactly, so there is no pin for us to track:
+#   typing-extensions: HA constrains it as `>=4.16.0,<5.0`, which our floor matches
+# (HA 2026.9.0 replaced voluptuous with `probatio`, which it pins exactly, and this
+# library now imports probatio directly — so it is TRACKED, above.)
+UNPINNED: tuple[str, ...] = ("typing-extensions",)
 
 STABLE = "master"  # HA cuts releases from master; dev is the next release
 DEV = "dev"

@@ -2,44 +2,51 @@
 
 from __future__ import annotations
 
-import json
-from datetime import UTC, datetime as dt, timedelta as td
-from typing import TYPE_CHECKING
+from importlib import import_module
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
 
+import aiohttp
 import pytest
-
-from evohome_cli.auth import TokenCacheManager
-from evohomeasync import EvohomeClient as EvohomeClientV1
-from evohomeasync2 import EvohomeClient as EvohomeClientV2
 
 from .const import TEST_PASSWORD, TEST_USERNAME, TIMEOUT_REAL_AIOHTTP
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
-    from pathlib import Path
 
-    import aiohttp
 
-    from evohome_cli.auth import CacheDataT
+_VENDOR_TESTS: Final = Path(__file__).parent / "vendor"
+
+
+def pytest_xdist_make_scheduler(config: pytest.Config, log: Any) -> object:
+    """Run tests in parallel (e.g. -n 4), but all of tests/vendor in the same worker.
+
+    So the tests of tests/vendor never run in parallel, whatever --dist is.
+    """
+
+    def split_scope(nodeid: str) -> str:
+        """Return the scope of a test: those with the same scope share a worker."""
+
+        path = config.rootpath / nodeid.partition("::")[0]
+        return "vendor" if path.is_relative_to(_VENDOR_TESTS) else nodeid
+
+    # is not imported as usual, as pytest-xdist is untyped
+    scheduler = import_module("xdist.scheduler").LoadScopeScheduling(config, log)
+    scheduler._split_scope = split_scope
+
+    return scheduler
 
 
 @pytest.fixture  # @pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def client_session(
-    use_real_aiohttp: bool,  # noqa: FBT001 (is a fixture)
-) -> AsyncGenerator[aiohttp.ClientSession]:
-    """Yield an aiohttp.ClientSession, which may be faked."""
+async def client_session() -> AsyncGenerator[aiohttp.ClientSession]:
+    """Yield an aiohttp.ClientSession (for the vendor's servers).
 
-    if use_real_aiohttp:
-        import aiohttp  # noqa: PLC0415
+    The offline suites (tests/public, tests/internal, tests/restful) override this.
+    """
 
-        client_session = aiohttp.ClientSession(
-            timeout=aiohttp.ClientTimeout(total=TIMEOUT_REAL_AIOHTTP)
-        )
-
-    else:
-        from .tests_rf.faked_server import ClientSession, FakedServer  # noqa: PLC0415
-
-        client_session = ClientSession(faked_server=FakedServer({}, {}))  # type: ignore[assignment]
+    client_session = aiohttp.ClientSession(
+        timeout=aiohttp.ClientTimeout(total=TIMEOUT_REAL_AIOHTTP)
+    )
 
     try:
         yield client_session
@@ -55,127 +62,3 @@ def credentials() -> tuple[str, str]:
     password: str = TEST_PASSWORD
 
     return username, password
-
-
-@pytest.fixture(scope="session")
-def cache_data_valid(credentials: tuple[str, str]) -> CacheDataT:
-    """Return the path to the token cache."""
-
-    return {
-        credentials[0]: {
-            "access_token": {
-                "access_token": "ncw...",
-                "access_token_expires": (dt.now(tz=UTC) + td(minutes=15)).isoformat(),
-                "refresh_token": "ryx...",
-            },
-            "session_id": {
-                "session_id": "123...",
-                "session_id_expires": (dt.now(tz=UTC) + td(minutes=15)).isoformat(),
-            },
-        },
-        "username@gmail.com.xx": {
-            "access_token": {
-                "access_token": "ncw...",
-                "access_token_expires": (dt.now(tz=UTC) + td(hours=1)).isoformat(),
-                "refresh_token": "ryx...",
-            },
-            "session_id": {
-                "session_id": "123...",
-                "session_id_expires": (dt.now(tz=UTC) - td(hours=1)).isoformat(),
-            },
-        },
-    }
-
-
-@pytest.fixture(scope="session")
-def cache_data_expired(credentials: tuple[str, str]) -> CacheDataT:
-    """Return the path to the token cache."""
-
-    return {
-        credentials[0]: {
-            "access_token": {
-                "access_token": "ncw...",
-                "access_token_expires": (dt.now(tz=UTC) - td(hours=1)).isoformat(),
-                "refresh_token": "ryx...",
-            },
-            "session_id": {
-                "session_id": "123...",
-                "session_id_expires": (dt.now(tz=UTC) - td(hours=1)).isoformat(),
-            },
-        },
-    }
-
-
-@pytest.fixture(scope="session")
-def cache_path(
-    cache_data_valid: dict[str, int | str],
-    tmp_path_factory: pytest.TempPathFactory,
-    use_real_aiohttp: bool,  # noqa: FBT001 (is a fixture)
-) -> Path:
-    """Return the path to the token cache."""
-
-    # don't pollute the cache of real tokens (from the vendor) with fake tokens
-    if use_real_aiohttp:
-        from evohome_cli.auth import _CACHE_PATH  # noqa: PLC0415
-
-        return _CACHE_PATH
-
-    cache_dir = tmp_path_factory.getbasetemp() / "evohome"
-    cache_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-
-    cache_path = cache_dir / ".evo-cache.tst~"
-
-    with cache_path.open("w") as f:
-        f.write(json.dumps(cache_data_valid, indent=4))
-
-    return cache_path
-
-
-@pytest.fixture  # @pytest_asyncio.fixture(scope="session", loop_scope="session")
-async def credentials_manager(
-    client_session: aiohttp.ClientSession,
-    credentials: tuple[str, str],
-    cache_path: Path,
-) -> AsyncGenerator[TokenCacheManager]:
-    """Yield a credentials manager for access_token & session_id caching."""
-
-    manager = TokenCacheManager(*credentials, client_session, cache_path=cache_path)
-
-    await manager.load_from_cache()
-
-    try:
-        yield manager
-    finally:
-        await manager.save_to_cache()  # for next run of tests
-
-
-@pytest.fixture
-async def ec1(
-    credentials_manager: TokenCacheManager,
-) -> AsyncGenerator[EvohomeClientV1]:
-    """Yield an instance of a v1 EvohomeClient."""
-
-    ec1 = EvohomeClientV1(credentials_manager)
-
-    # await ec1.update()
-
-    try:
-        yield ec1
-    finally:
-        pass
-
-
-@pytest.fixture
-async def ec2(
-    credentials_manager: TokenCacheManager,
-) -> AsyncGenerator[EvohomeClientV2]:
-    """Yield an instance of a v2 EvohomeClient."""
-
-    ec2 = EvohomeClientV2(credentials_manager)
-
-    # await ec2.update()
-
-    try:
-        yield ec2
-    finally:
-        pass

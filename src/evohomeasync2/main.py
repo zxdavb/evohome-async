@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Final
 from warnings import deprecated
@@ -65,6 +66,7 @@ class EvohomeClient:
 
         self._locations: list[Location] | None = None  # to preserve the order
         self._location_by_id: dict[str, Location] | None = None
+        self._config_lock = asyncio.Lock()  # so concurrent callers share one config
 
         self._tzinfo: ZoneInfo | None = None
         self._tzinfo_initialized: bool = False
@@ -95,20 +97,13 @@ class EvohomeClient:
         retrieve the status of any location: use `Location.get_status()` for that.
 
         There is one API call for the user info, and a second for the config of all the
-        user's locations. If they have already been retrieved, there are none.
+        user's locations. If they have already been retrieved, there are none. If they
+        are being retrieved (by a concurrent caller), will wait for that instead.
         """
 
-        if self._locations is None:
-            await self._get_config()
-
-    def _clear_config(self) -> None:
-        """Clear the user information & the config of their locations."""
-
-        self._user_info = None
-        self._user_locs = None
-
-        self._locations = None
-        self._location_by_id = None
+        async with self._config_lock:
+            if self._locations is None:
+                await self._get_config()
 
     @deprecated(
         "EvohomeClient.update() is deprecated: use .setup(), then Location.get_status()"

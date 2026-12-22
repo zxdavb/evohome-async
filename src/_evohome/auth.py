@@ -7,10 +7,11 @@ import logging
 from abc import ABC, abstractmethod
 from http import HTTPMethod, HTTPStatus
 from json import JSONDecodeError
-from typing import TYPE_CHECKING, ClassVar, Final, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Final
 
 import aiohttp
 import probatio as vol
+from typing_extensions import TypedDict  # for closed=True (PEP 728), until 3.15
 
 from . import exceptions as exc
 from .const import ERR_MSG_LOOKUP_BASE, HINT_CHECK_NETWORK, HOSTNAME, ContentType
@@ -36,11 +37,13 @@ _S2_PARAMETER_NAME: Final = "parameterName"  # as in the v2 vendor's JSON
 _SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
 
 
-class _ApiCallDetails(TypedDict, total=False):
+class _ApiCallDetails(TypedDict, total=False, closed=True):
     """The details of an ApiCallFailedError (as a TypedDict, so it is precisely typed).
 
     So that `**details` cannot be mistaken (e.g. by mypy) for another keyword argument
-    of the exception, such as `reason`.
+    of the exception, such as `reason`. It is closed (PEP 728), so that a type checker
+    knows it has no other keys (e.g. ty, which would otherwise allow for extra keys of
+    type object, so not `str`, when it is unpacked).
     """
 
     code: str  # the vendor's error code (if any), e.g. "DeviceIsLost"
@@ -54,16 +57,30 @@ if TYPE_CHECKING:
     from .helpers import Validator
 
 
+# for the message of an error with the body of a 200: unlike what is logged by request(),
+# it can't be redacted (as it is not JSON), but is kept, as it is useful for debugging
+_NOT_REDACTED: Final = (
+    "(WARNING: not redacted, so may include secrets/personal information)"
+)
+
+
 async def _payload(rsp: aiohttp.ClientResponse | None) -> str:
+    """Return the body of a response, as a string (for the message of an error).
+
+    It must not raise: it is called by the handlers of the errors of a request, so a
+    body that is not valid JSON (despite its content type) is returned as is.
+    """
+
     if rsp is None:
         return "<no response>"
 
     try:
         if rsp.content_type == ContentType.JSON:
-            return json.dumps(await rsp.json())
-        if rsp.content_type == ContentType.TEXT_PLAIN:
-            return await rsp.text()
-        return await rsp.text()  # text/html?
+            try:
+                return json.dumps(await rsp.json())
+            except (JSONDecodeError, UnicodeDecodeError):  # e.g. "{not json"
+                pass  # so return it as is (below)
+        return await rsp.text(errors="replace")  # e.g. text/plain, text/html
 
     except aiohttp.ClientPayloadError:
         return "<no response>"
@@ -82,7 +99,7 @@ async def _details(rsp: aiohttp.ClientResponse | None) -> _ApiCallDetails:
 
     try:
         body = await rsp.json()
-    except (aiohttp.ClientError, JSONDecodeError):
+    except (aiohttp.ClientError, JSONDecodeError, UnicodeDecodeError):
         return {}
 
     if isinstance(body, list) and body and isinstance(body[0], dict):
@@ -113,7 +130,7 @@ async def _errors(rsp: aiohttp.ClientResponse | None) -> tuple[exc.VendorErrorT,
 
     try:
         body = await rsp.json()
-    except (aiohttp.ClientError, JSONDecodeError):
+    except (aiohttp.ClientError, JSONDecodeError, UnicodeDecodeError):
         return ()
 
     if not isinstance(body, list):
@@ -390,7 +407,8 @@ class AbstractAuth(ABC):
             # can't assert content_length != 0 with aioresponses, so skip that check
             if rsp.content_type != ContentType.JSON:  # usu. "text/plain", "text/html"
                 raise exc.ApiCallFailedError(
-                    f"{method} {url}: response is not JSON: {await _payload(rsp)}",
+                    f"{method} {url}: response is not JSON {_NOT_REDACTED}: "
+                    f"{await _payload(rsp)}",
                     reason=ApiCallErrorReason.RESPONSE_NOT_JSON,
                     response=rsp,
                 )
@@ -404,9 +422,10 @@ class AbstractAuth(ABC):
                 )
             response: _TccResponse = raw
 
-        except (aiohttp.ContentTypeError, JSONDecodeError) as err:
+        except (aiohttp.ContentTypeError, JSONDecodeError, UnicodeDecodeError) as err:
             raise exc.ApiCallFailedError(
-                f"{method} {url}: response is not valid JSON: {await _payload(rsp)}",
+                f"{method} {url}: response is not valid JSON {_NOT_REDACTED}: "
+                f"{await _payload(rsp)}",
                 reason=ApiCallErrorReason.RESPONSE_NOT_JSON,
                 response=rsp,
             ) from err
@@ -418,7 +437,7 @@ class AbstractAuth(ABC):
 
         except aiohttp.ClientResponseError as err:
             if hint := ERR_MSG_LOOKUP_BASE.get(err.status):
-                self._logger.error(hint)  # noqa: TRY400
+                self._logger.debug(hint)
 
             msg = f"{err.status} {err.message}"
             if rsp:
@@ -434,7 +453,7 @@ class AbstractAuth(ABC):
 
         # e.g. ClientConnectionError, or a TimeoutError (not all are a ClientError)
         except (aiohttp.ClientError, TimeoutError) as err:
-            self._logger.error(HINT_CHECK_NETWORK)  # noqa: TRY400
+            self._logger.debug(HINT_CHECK_NETWORK)
 
             raise exc.ApiConnectionFailedError(
                 f"{method} {url}: {str(err) or type(err).__name__}",  # str(TimeoutError()) is ''

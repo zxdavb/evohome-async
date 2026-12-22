@@ -38,32 +38,69 @@ evo-client -u username@gmail.com -p password get-schedules --loc-idx 2 > schedul
 ... and to restore:
 
 ```bash
-evo-client -u username@gmail.com -p password set-schedules --loc-idx 2 -f schedules.json
+evo-client -u username@gmail.com -p password set-schedules --loc-idx 2 -i schedules.json
 ```
 
 To avoid exceeding the vendor's API rate limit, it will restore the access token cache, unless you use the `--no-load-tokens` switch.
 
-> **NOTE:** the client may save your access tokens to **.evo-cache.tmp**: this presents a small security concern.
+> **NOTE:** the CLI saves your access tokens to `~/.config/evohome/.evo-cache.tmp~`. Only you can read this file, but anyone who has a copy of it could access your account.
 
 ## Example code
 
+The library has no way of storing the access token (see [rate limits](#the-vendors-rate-limits)), so you provide one, by subclassing `AbstractTokenManager`:
+
 ```python
-websession = aiohttp.ClientSession()
-token_manager = TokenManager(username, password, websession)
-await token_manager.load_access_token()
+import asyncio
+import json
+from pathlib import Path
 
-evo = EvohomeClient(token_manager)
-await evo.setup()  # usually only once: gets the config of the user's locations
+import aiohttp
 
-loc = evo.locations[0]
-await loc.get_status()  # e.g. every few minutes: gets the status of this location
+from evohomeasync2 import AbstractTokenManager, EvohomeClient, SystemMode
 
-comm_task = await loc.gateways[0].systems[0].set_mode(SystemMode.AUTO)
-await comm_task.wait()  # until the system has the change (raises CommTaskFailedError if not)
+TOKEN_FILE = Path("tokens.json")  # keep this private: it gives access to your account
 
-await token_manager.save_access_token()
-await websession.close()
+
+class TokenManager(AbstractTokenManager):
+    async def save_access_token(self) -> None:  # called whenever there is a new token
+        TOKEN_FILE.write_text(json.dumps(self.export_access_token()))
+
+    def load_access_token(self) -> None:
+        if TOKEN_FILE.exists():
+            self.import_access_token(json.loads(TOKEN_FILE.read_text()))
+
+
+async def main(username: str, password: str) -> None:
+    async with aiohttp.ClientSession() as websession:
+        token_manager = TokenManager(username, password, websession)
+        token_manager.load_access_token()
+
+        ec2 = EvohomeClient(token_manager)
+        await ec2.setup()  # usually only once: gets the config of the user's locations
+
+        loc = ec2.locations[0]
+        await loc.get_status()  # e.g. every few minutes: gets its current status
+
+        for zone in loc.gateways[0].systems[0].zones:
+            print(zone.name, zone.temperature)
+
+        comm_task = await loc.gateways[0].systems[0].set_mode(SystemMode.AUTO)
+        async with asyncio.timeout(30):  # else waits forever, if the gateway is offline
+            await comm_task.wait()  # raises CommTaskFailedError if the change fails
+
+
+asyncio.run(main("username@gmail.com", "password"))
 ```
+
+## Backing up and restoring schedules (currently WIP)
+
+`ControlSystem.get_schedules()` returns the schedules of a TCS's zones and its DHW (if any), each with its id and name. `ControlSystem.set_schedules()` restores them:
+
+- by default, a schedule is matched to a zone/DHW by its id, and names are ignored
+- with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored, so the zone names must match
+- the DHW is the exception: when matching by name, it is matched by type, as a TCS has at most one DHW (a DHW's name is that of its location, e.g. "My Home DHW")
+
+A schedule that doesn't match is skipped, with a warning. `set_schedules()` returns `True` only if every schedule was restored, and there was one for each zone and DHW.
 
 ## The vendor's rate limits
 
@@ -88,13 +125,13 @@ Other differences include (but are not limited to):
 - namespace is refactored (simpler), and attrs are `snake_case` rather than `camelCase`
 - all datetimes are now TZ-aware internally, and exposed as such
 - can import schedule JSON by name as well as by zone/dhw id
-- newer API exposes a **TokenManager** class (for authentication) and an **Auth** class (for authorization)
-- older API exposes a **SessionManager** (for authentication) and an **Auth** class (for authorization)
+- newer API exposes an **AbstractTokenManager** class (for authentication) and an **Auth** class (for authorization)
+- older API exposes an **AbstractSessionManager** class (for authentication) and an **Auth** class (for authorization)
 - exceptions are parochial (e.g. `AuthenticationFailedError`) rather than generic (`TypeError`)
 - improved logging: better error messages when things do go wrong
 - additional logging: e.g. logs a warning for any active faults
 - is now fully typed, including TypedDicts and py.typed
-- uses best of class linting/typing via **ruff**/**mypy**
+- uses best of class linting/typing via **ruff**/**mypy**/**ty**
 - more extensive testing via **pytest**
 - (WIP) extended compatibility beyond pure evohome systems (e.g. VisionPro)
 
@@ -128,6 +165,7 @@ source .venv/bin/activate
 ruff check .
 ruff format --check .
 mypy
+ty check
 pytest --cov=src --cov-report=term-missing
 prek run --all-files  # all pre-commit hooks
 ```

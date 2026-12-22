@@ -24,6 +24,7 @@ Before opening a PR, **every one** of these commands must pass cleanly:
 ruff check .               # linting — zero warnings
 ruff format --check .      # formatting
 mypy --strict              # strict type checking
+ty check                   # type checking (as well as mypy)
 pytest                     # full test suite
 ```
 
@@ -54,6 +55,16 @@ Specifically:
 - Do **not** add new entries to `[tool.ruff.lint.ignore]`.
 - The single existing mypy override is for vendored third-party code and is not
   a precedent for application code.
+
+There are two type checkers, mypy and [ty](https://docs.astral.sh/ty/), and both must
+pass (`mypy` and `ty check`, as in CI). Fix the code so that both are satisfied; do
+**not** add `[tool.ty.rules]` overrides.
+
+In the rare case that a suppression can't be avoided, it must target only the checker
+that reports the problem: `# type: ignore[code]` for mypy, or `# ty: ignore[rule]` for
+ty (which does not honour `# type: ignore[code]`). Never put both on the same line:
+change the code instead. The one routine exception is a deliberate call of a
+deprecated API, in a test of that API, which is marked `# ty: ignore[deprecated]`.
 
 If you believe a rule is genuinely wrong for a specific case, raise it in the PR
 description for discussion — do not silently suppress it.
@@ -88,6 +99,12 @@ The project convention is to alias:
 
 Never call blocking I/O in an async code path. The `ASYNC` ruff rules enforce
 this.
+
+This rule is for the library (`src/_evohome`, `src/evohomeasync`,
+`src/evohomeasync2`), which shares its event loop with its host (e.g. HA). The CLI
+(`src/evohome_cli`) runs one command at a time, with nothing else on its event loop,
+so it may use click's own (sync) file handling, such as `click.File` for
+`--input-file`/`--output-file`: do not make its I/O async just to follow this rule.
 
 ### 4. Use the project's exception hierarchy
 
@@ -166,10 +183,10 @@ adding one is not. So are each reason's `details` keys: a reason has the same ke
 wherever it is raised (e.g. `TIMESPAN_NOT_ALLOWED` always has `mode` and `timing_mode`), so
 that a caller can use them (e.g. as the placeholders of a translated message); a reason
 whose keys would differ is two reasons. The one exception is the vendor's `code`, which
-an `ApiCallFailedError` has only if the vendor's response had one. `tests/tests/test_error_reasons.py` checks that
+an `ApiCallFailedError` has only if the vendor's response had one. `tests/internal/test_error_reasons.py` checks that
 no error is created with its class's default reason, that each reason's `details` keys
 are fixed, that every reason is used, and that every value is unique (and prefixed). Add any new raise site of an `InvalidSetModeError` to
-`tests/tests/test_v2_mode_request_reasons.py`.
+`tests/public/test_v2_mode_request_reasons.py`.
 
 - Do **not** raise generic `Exception`, `RuntimeError`, or `ValueError` in library
   code - instead, raise exceptions based upon `EvohomeError`.
@@ -274,16 +291,38 @@ async def test_dhw_set_off(
 ## Project structure
 
 ```text
-cli/
-  evohome_cli/        # CLI tool (excluded from coverage)
 src/
   _evohome/           # Shared internals (auth, comm tasks, exceptions, helpers, timezone)
+  evohome_cli/        # CLI tool (excluded from coverage)
   evohomeasync/       # Legacy v1 API client (backward compat)
   evohomeasync2/      # Primary v2 API client — most work happens here
 tests/
-  tests/              # Main test suite
-  tests_rf/           # Request/response fixture tests
+  public/             # The library's public API, as a consumer uses it (public names only)
+  internal/           # The library's internals, and their own logic (any names)
+  restful/            # The vendor's RESTful APIs: each URL, request & response, mocked on the wire
+    v1/, v2/          # ...each with vendor.py: its endpoints, conventions & recordings
+  client/             # The commands of the CLI (with the same fake vendor as public & internal)
+  vendor/             # Replays the restful requests against the vendor's servers
+  fixtures_v1/, fixtures_v2/  # The vendor's JSON of many systems, for public & internal
 ```
+
+`public` and `internal` share a fake vendor (`tests/fakes.py`), which answers the
+library's GETs from a folder of fixtures; `restful` mocks the socket instead. Place a
+test by what it touches:
+
+- if the code under test runs inside `Auth.request` or below (i.e. it is on the wire),
+  the test belongs in `restful`
+- else, if the test uses any private name (e.g. `_evohome`, `_get_status`), it belongs
+  in `internal` (`tests/public/test_public_names.py` checks that `public` uses none)
+- else, in `public`: a change to it is a change to the public API
+
+`vendor` is skipped unless `_DBG_USE_REAL_AIOHTTP` (in `tests/const.py`) is set and
+the credentials are in `TEST_USERNAME` / `TEST_PASSWORD`; its PUTs change the system
+under test (see `tests/vendor/conftest.py`).
+
+Tests run sequentially, unless you ask for them to be run in parallel, e.g.
+`pytest -n 4`. If so, one worker runs all of `vendor` (see `tests/conftest.py`), as
+those tests must never run in parallel: they change a real system.
 
 The **library** (`_evohome`, `evohomeasync`, `evohomeasync2`) is the published
 deliverable. The CLI is a developer convenience and is explicitly excluded from
@@ -352,8 +391,8 @@ to the following — these are the most common mistakes:
 5. **Do not add `sys.exit()`** outside of `cli/client.py:main()`.
 6. **Do not create sprawling documentation files.** A clear docstring and a
    concise PR description are preferred.
-7. **Run the full check suite** (`ruff check .`, `mypy`, `pytest`) and verify
-   it passes with zero new warnings before declaring the work complete.
+7. **Run the full check suite** (`ruff check .`, `mypy`, `ty check`, `pytest`)
+   and verify it passes with zero new warnings before declaring the work complete.
 8. **Do not modify `pyproject.toml`** unless the change is to project metadata
    (description, URLs, classifiers). Lint/type/test config changes require
    explicit maintainer approval.
