@@ -33,4 +33,4 @@ Synthesised fixture — minimal single-zone system (Belgium).
   minimum of 4.5, so it fails validation: `Zone.get_schedule()` raises
   `InvalidGetScheduleError` (not `BadApiResponseError`), and `ControlSystem.get_schedules()`
   returns an empty schedule for the zone. The value is valid per `TccZonSwitchpointT`
-  (a float), so the fixture still passes `test_schemas.py`.
+  (a float), so `test_schemas.py` expects it to pass that, but fail the vendor schema.

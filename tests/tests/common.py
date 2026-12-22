@@ -3,30 +3,13 @@
 from __future__ import annotations
 
 import inspect
-import json
 from datetime import datetime as dt
 from functools import cached_property
-from pathlib import Path
-from typing import TYPE_CHECKING
 
-import pytest
 import yaml
 from freezegun.api import FakeDatetime  # to check schedules, setpoints
 
 from _evohome import exceptions as exc
-
-if TYPE_CHECKING:
-    from _evohome.helpers import Validator
-
-
-def assert_schema(folder: Path, schema: Validator[object], file_name: str) -> None:
-    if not Path(folder).joinpath(file_name).is_file():
-        pytest.skip(f"No {file_name} in: {folder.name}")
-
-    with Path(folder).joinpath(file_name).open() as f:
-        data: dict[str, object] = json.load(f)  # is camelCase, as per vendor's schema
-
-    _ = schema(data)
 
 
 def datetime_representer(dumper: yaml.Dumper, data: dt) -> yaml.nodes.ScalarNode:
