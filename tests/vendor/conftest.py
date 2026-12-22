@@ -11,6 +11,10 @@ _DBG_WAIT_FOR_COMM_TASKS, its comm task is then polled until it ends (succeeded 
 failed: as expected), or skipped after TIMEOUT_COMM_TASK seconds (e.g. as the gateway
 is offline). After the last test, the location under test is reset (best effort): its
 TCS to Auto, and its zones and DHW to FollowSchedule.
+
+So these tests must never run in parallel: they change the same system, whose gateway
+carries out its tasks one at a time, and that reset is once per worker (not per run). If
+pytest-xdist is used (e.g. -n 4), one worker runs them all: see tests/conftest.py.
 """
 
 from __future__ import annotations
