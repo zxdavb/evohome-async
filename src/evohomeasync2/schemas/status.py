@@ -59,7 +59,7 @@ from .const import (
     TccSystemMode,
     TccZoneMode,
 )
-from .helpers import factory_datetime, factory_enum, factory_enum_or_str
+from .helpers import extra_keys, factory_datetime, factory_enum, factory_enum_or_str
 
 if TYPE_CHECKING:
     from _evohome.helpers import Validator
@@ -170,7 +170,7 @@ def factory_active_faults(case: Case = Case.VENDOR) -> vol.Schema:
             # naive, e.g. "2023-10-09T01:45:00" (some gateways send 7 fractional digits)
             vol.Required(fnc(S2_SINCE)): factory_datetime(case),
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -182,16 +182,16 @@ def factory_temp_status(case: Case = Case.VENDOR) -> vol.Any:
     return vol.Any(
         vol.Schema(
             {vol.Required(fnc(S2_IS_AVAILABLE)): False},
-            extra=vol.PREVENT_EXTRA,
+            extra=extra_keys(case),
         ),
         vol.Schema(
             {
                 vol.Required(fnc(S2_IS_AVAILABLE)): True,
                 vol.Required(fnc(S2_TEMPERATURE)): float,
             },
-            extra=vol.PREVENT_EXTRA,
+            extra=extra_keys(case),
         ),
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -219,7 +219,7 @@ def factory_zon_status(case: Case = Case.VENDOR) -> Validator[TccZonStatusRespon
             vol.Required(fnc(S2_SETPOINT_MODE)): factory_enum(case, TccZoneMode),
             vol.Optional(fnc(S2_UNTIL)): factory_datetime(case),
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )  # NOTE: S2_UNTIL is present only for some modes
 
     SCH_FAN_STATUS: Final = vol.Schema(
@@ -227,7 +227,7 @@ def factory_zon_status(case: Case = Case.VENDOR) -> Validator[TccZonStatusRespon
             vol.Required(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),
             vol.Required(fnc(S2_CAN_BE_CHANGED)): bool,
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
     return vol.Schema(
@@ -239,7 +239,7 @@ def factory_zon_status(case: Case = Case.VENDOR) -> Validator[TccZonStatusRespon
             vol.Required(fnc(S2_ACTIVE_FAULTS)): [factory_active_faults(case)],
             vol.Optional(fnc(S2_FAN_STATUS)): SCH_FAN_STATUS,  # non-evohome
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -267,7 +267,7 @@ def factory_dhw_status(case: Case = Case.VENDOR) -> Validator[TccDhwStatusRespon
             vol.Required(fnc(S2_MODE)): factory_enum(case, TccZoneMode),
             vol.Optional(fnc(S2_UNTIL)): factory_datetime(case),
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )  # NOTE: S2_UNTIL is present only for some modes
 
     return vol.Schema(
@@ -277,7 +277,7 @@ def factory_dhw_status(case: Case = Case.VENDOR) -> Validator[TccDhwStatusRespon
             vol.Required(fnc(S2_STATE_STATUS)): SCH_STATE_STATUS,
             vol.Required(fnc(S2_ACTIVE_FAULTS)): [factory_active_faults(case)],
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -307,16 +307,18 @@ def factory_system_mode_status(case: Case = Case.VENDOR) -> vol.Any:
             {
                 vol.Required(fnc(S2_MODE)): factory_enum(case, TccSystemMode),
                 vol.Required(fnc(S2_IS_PERMANENT)): True,
-            }
+            },
+            extra=extra_keys(case),
         ),
         vol.Schema(
             {
                 vol.Required(fnc(S2_MODE)): temporary_mode,
                 vol.Required(fnc(S2_TIME_UNTIL)): factory_datetime(case),
                 vol.Required(fnc(S2_IS_PERMANENT)): False,
-            }
+            },
+            extra=extra_keys(case),
         ),
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -346,7 +348,7 @@ def factory_tcs_status(case: Case = Case.VENDOR) -> Validator[TccTcsStatusRespon
             vol.Optional(fnc(S2_DHW)): factory_dhw_status(case),
             vol.Required(fnc(S2_ACTIVE_FAULTS)): [factory_active_faults(case)],
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -374,7 +376,7 @@ def factory_gwy_status(case: Case = Case.VENDOR) -> Validator[TccGwyStatusRespon
             vol.Required(fnc(S2_TEMPERATURE_CONTROL_SYSTEMS)): [factory_tcs_status(case)],
             vol.Required(fnc(S2_ACTIVE_FAULTS)): [factory_active_faults(case)],
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 
@@ -401,7 +403,7 @@ def factory_loc_status(case: Case = Case.VENDOR) -> Validator[TccLocStatusRespon
             vol.Required(fnc(S2_LOCATION_ID)): vol.Match(REGEX_LOCATION_ID),
             vol.Required(fnc(S2_GATEWAYS)): [factory_gwy_status(case)],
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 

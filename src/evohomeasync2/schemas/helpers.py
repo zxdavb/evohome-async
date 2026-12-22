@@ -14,6 +14,18 @@ if TYPE_CHECKING:
     from enum import StrEnum
 
 
+def extra_keys(case: Case) -> int:
+    """Return how a schema is to treat a key it doesn't know, per the casing convention.
+
+    For Case.VENDOR, raises vol.Invalid, as the schema documents the vendor's API.
+
+    For Case.PYTHONIC, keeps the key (and its value) as is, as a new key must not
+    invalidate the enclosing response: the alternative is to reject the entire payload.
+    """
+
+    return vol.PREVENT_EXTRA if case is Case.VENDOR else vol.ALLOW_EXTRA
+
+
 # The enum-field validator that switches between vendor and pythonic output.
 
 
