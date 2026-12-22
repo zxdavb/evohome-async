@@ -4,7 +4,7 @@
     "editor.rulers": [88, 120], // default: []
 
     // Trailing whitespace is trimmed per-language (below), not globally: the syrupy
-    // snapshots in tests/tests/__snapshots__/*.ambr carry significant trailing
+    // snapshots in tests/public/__snapshots__/*.ambr carry significant trailing
     // whitespace inside their triple-quoted payloads, so trimming it fails the
     // comparison (cf. the disabled end-of-file-fixer in .pre-commit-config.yaml).
     // Markdown is excluded too - a trailing double-space is a hard line break.
@@ -88,7 +88,7 @@
     "cSpell.ignorePaths": [
         ".vscode/**",
         "src/_evohome/windows_zones.*", // the .xml is ~200 timezone/city names
-        "tests/tests/fixtures*/**", // real user data & timezones: place names, rarely en-GB
+        "tests/fixtures_v*/**", "tests/internal/fixtures/**", // real user data & timezones: place names, rarely en-GB
         "tests/**/__snapshots__/**", // ditto, as serialized into the snapshots
         "pyproject.toml",
     ],
@@ -114,6 +114,7 @@
         "deadband",
         "dehum",
         "dtms",
+        "dunder",
         "EMEA",
         "endoflife",
         "ETAILER",

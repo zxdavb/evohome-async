@@ -10,45 +10,35 @@ import warnings
 
 import pytest
 
-import _evohome.exceptions as exc
 import evohomeasync2 as evo2
 
-# (module, deprecated name, its replacement)
+# the public modules that export the exceptions
+_MODULES_V1 = ("evohomeasync", "evohomeasync.exceptions")
+_MODULES_V2 = ("evohomeasync2", "evohomeasync2.exceptions")
+
+# (module, deprecated name, the name of its replacement)
 ALIASES = [
-    (module, "ApiRequestFailedError", exc.ApiCallFailedError)
-    for module in (
-        "_evohome.exceptions",
-        "evohomeasync",
-        "evohomeasync.exceptions",
-        "evohomeasync2",
-        "evohomeasync2.exceptions",
-    )
+    (module, "ApiRequestFailedError", "ApiCallFailedError")
+    for module in _MODULES_V1 + _MODULES_V2
 ] + [
-    (module, "InvalidSystemModeError", exc.InvalidSetModeError)
-    for module in ("_evohome.exceptions", "evohomeasync2", "evohomeasync2.exceptions")
+    (module, "InvalidSystemModeError", "InvalidSetModeError") for module in _MODULES_V2
 ]
 
 
 # (module, previous name, its new name): the previous names are still used (e.g. by HA),
 # so they are aliases that do not (yet) warn; they are to be deprecated in v4.0
 _RENAMED = {
-    "InvalidConfigError": exc.InvalidGetConfigError,
-    "InvalidModeRequestError": exc.InvalidSetModeError,  # v1 has never exported it
-    "InvalidScheduleError": exc.InvalidGetScheduleError,
-    "InvalidScheduleRequestError": exc.InvalidSetScheduleError,
-    "InvalidStatusError": exc.InvalidGetStatusError,
+    "InvalidConfigError": "InvalidGetConfigError",
+    "InvalidModeRequestError": "InvalidSetModeError",  # v1 has never exported it
+    "InvalidScheduleError": "InvalidGetScheduleError",
+    "InvalidScheduleRequestError": "InvalidSetScheduleError",
+    "InvalidStatusError": "InvalidGetStatusError",
 }
 RENAMED = [
     (module, name, new)
-    for module in (
-        "_evohome.exceptions",
-        "evohomeasync",
-        "evohomeasync.exceptions",
-        "evohomeasync2",
-        "evohomeasync2.exceptions",
-    )
+    for module in _MODULES_V1 + _MODULES_V2
     for name, new in _RENAMED.items()
-    if module.split(".")[0] != "evohomeasync" or name != "InvalidModeRequestError"
+    if module not in _MODULES_V1 or name != "InvalidModeRequestError"
 ]
 
 
@@ -56,7 +46,7 @@ RENAMED = [
 def test_previous_name_is_an_alias(
     module: str,
     name: str,
-    new: type[exc.EvohomeError],
+    new: str,
 ) -> None:
     """Test a previous name is its new name, and does not warn (not yet deprecated)."""
 
@@ -66,27 +56,27 @@ def test_previous_name_is_an_alias(
         warnings.simplefilter("error")
         alias = getattr(mod, name)
 
-    assert alias is new
-    assert module == "_evohome.exceptions" or name in mod.__all__
+    assert alias is getattr(mod, new)
+    assert name in mod.__all__
 
 
 @pytest.mark.parametrize(("module", "name", "new"), ALIASES)
 def test_alias_warns(
     module: str,
     name: str,
-    new: type[exc.EvohomeError],
+    new: str,
 ) -> None:
     """Test a deprecated alias warns (naming its replacement), and is its replacement."""
 
     mod = importlib.import_module(module)
 
-    with pytest.warns(DeprecationWarning, match=f"use {new.__name__} instead"):
+    with pytest.warns(DeprecationWarning, match=f"use {new} instead"):
         alias = getattr(mod, name)
 
-    assert alias is new
+    assert alias is getattr(mod, new)
 
 
-def _catch_with_alias(err: exc.ApiCallFailedError) -> exc.ApiCallFailedError:
+def _catch_with_alias(err: evo2.ApiCallFailedError) -> evo2.ApiCallFailedError:
     """Raise the error, and catch it with a deprecated alias (as HA's except clauses)."""
 
     try:
@@ -98,7 +88,7 @@ def _catch_with_alias(err: exc.ApiCallFailedError) -> exc.ApiCallFailedError:
 def test_alias_still_catches() -> None:
     """Test an except clause with a deprecated alias still catches its replacement."""
 
-    err = exc.ApiCallFailedError("no reply")
+    err = evo2.ApiCallFailedError("no reply")
 
     with pytest.warns(DeprecationWarning, match="use ApiCallFailedError instead"):
         caught = _catch_with_alias(err)
@@ -111,7 +101,6 @@ def test_alias_still_catches() -> None:
     [
         ("evohomeasync", "InvalidSystemModeError"),  # v1 has never exported it
         ("evohomeasync2", "NoSuchError"),
-        ("_evohome.exceptions", "NoSuchError"),
     ],
 )
 def test_unknown_name_raises(

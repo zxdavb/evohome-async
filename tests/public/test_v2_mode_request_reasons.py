@@ -17,8 +17,7 @@ import pytest
 
 from evohomeasync2 import InvalidSetModeError, RequestErrorReason as Reason
 from evohomeasync2.const import DhwState, SystemMode, ZoneMode
-
-from .conftest import FIXTURES_V2 as FIXTURES
+from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
     from evohomeasync2 import ControlSystem, HotWater, Zone
@@ -270,6 +269,7 @@ def entities(
 
 @pytest.mark.parametrize(("call", "reason", "details"), CASES)
 async def test_mode_request_error_reason(
+    put_requests: AsyncMock,
     entities: dict[str, ControlSystem | Zone | HotWater],
     call: _Call,
     reason: Reason,
@@ -293,12 +293,11 @@ async def test_mode_request_error_reason(
 
     with (
         allowed_states,
-        patch("_evohome.auth.AbstractAuth.request", new_callable=AsyncMock) as mock,
         pytest.raises(InvalidSetModeError) as exc_info,
     ):
         await entity.set_mode(call.mode, **call.kwargs)
 
-    mock.assert_not_awaited()  # it is rejected before any request is made
+    put_requests.assert_not_awaited()  # it is rejected before any request is made
 
     assert exc_info.value.reason is reason
     assert exc_info.value.details == details

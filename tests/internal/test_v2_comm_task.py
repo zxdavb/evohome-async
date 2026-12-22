@@ -18,9 +18,7 @@ from evohomeasync2 import (
     CommTaskFailedError,
 )
 from evohomeasync2.const import CommTaskState
-
-from .conftest import FIXTURES_V2 as FIXTURES
-from .const import PUT_RESPONSE_V2
+from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2
 
 if TYPE_CHECKING:
     from collections.abc import Generator

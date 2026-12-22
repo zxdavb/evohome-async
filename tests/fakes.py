@@ -1,13 +1,17 @@
-"""Fixtures for the offline tests."""
+"""The fake vendor of the offline tests (tests/public, tests/internal).
+
+It answers the library's GETs from a folder of fixtures (fixtures_v1/, fixtures_v2/), and
+fails any request it does not expect. The fixtures here are re-exported by the conftest
+of each suite.
+"""
 
 from __future__ import annotations
 
 import json
-import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
-from unittest.mock import patch
+from typing import TYPE_CHECKING, Any, Final, NoReturn
+from unittest.mock import AsyncMock, patch
 
 import aiohttp
 import probatio as vol
@@ -18,6 +22,12 @@ from _evohome.helpers import convert_keys_to_snake_case
 from evohomeasync import EvohomeClient as EvohomeClientV1
 from evohomeasync2 import EvohomeClient as EvohomeClientV2
 from tests.common import get_loc
+from tests.managers import (
+    SessionManager,
+    TokenManager,
+    session_manager_with_valid_session,
+    token_manager_with_valid_token,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Generator
@@ -25,7 +35,6 @@ if TYPE_CHECKING:
     from aiohttp.typedefs import StrOrURL
 
     from _evohome.helpers import Validator
-    from evohome_cli.auth import TokenCacheManager
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
     from evohomeasync2.auth import Auth
 
@@ -35,15 +44,6 @@ type JsonValueType = (
 )
 type JsonArrayType = list["JsonValueType"]
 type JsonObjectType = dict[str, "JsonValueType"]
-
-
-class ClientStub:
-    auth = None
-    _logger = logging.getLogger(__name__)
-
-    @property
-    def logger(self) -> logging.Logger:
-        return self._logger
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +63,23 @@ def fail_on_unmocked_request() -> Generator[None]:
 
     with patch.object(aiohttp.ClientSession, "_request", _request):
         yield
+
+
+@pytest.fixture
+def put_requests() -> Generator[AsyncMock]:
+    """Answer each of the library's requests as a successful PUT, and yield their mock.
+
+    The client fixtures answer the GETs: any other request (i.e. a PUT) is answered with
+    the id of a comm task (see PUT_RESPONSE_V2), and recorded, so a test can check what
+    was sent (or that nothing was).
+    """
+
+    with patch(
+        "_evohome.auth.AbstractAuth.request",
+        new_callable=AsyncMock,
+        return_value=PUT_RESPONSE_V2,
+    ) as mock:
+        yield mock
 
 
 @pytest.fixture  # @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -87,6 +104,9 @@ def load_fixture(file: Path) -> JsonArrayType | JsonObjectType:
         pytest.fail(f"Fixture is not a JSON object or array: {file}")
     return data
 
+
+# the vendor's response to a successful PUT: the id of its comm task
+PUT_RESPONSE_V2: Final = {"id": "1234567890"}
 
 FIXTURES_V1 = Path(__file__).parent / "fixtures_v1"
 FIXTURES_V2 = Path(__file__).parent / "fixtures_v2"
@@ -179,7 +199,28 @@ def zone_schedule_fixture(folder: Path, zon_type: str, zon_id: str) -> JsonObjec
     return schedule
 
 
-def auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
+def auth_get(
+    fixture: Path, urls: list[str] | None = None
+) -> Callable[[Any, str, Validator[Any]], Any]:
+    """Return a mock of Auth.get() for both v1 and v2 API.
+
+    If given a list, append the URL of each GET to it.
+    """
+
+    get = _auth_get(fixture)
+
+    if urls is None:
+        return get
+
+    async def recording_get[T](self: object, url: str, /, schema: Validator[T]) -> T:
+        urls.append(url)
+        result: T = await get(self, url, schema)
+        return result
+
+    return recording_get
+
+
+def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
     """Return a mock of Auth.get() for both v1 and v2 API."""
 
     def _get[T](url: str, schema: Validator[T]) -> T:
@@ -253,14 +294,32 @@ def use_real_aiohttp() -> bool:
 
 
 @pytest.fixture
+def session_manager(
+    credentials: tuple[str, str],
+    client_session: aiohttp.ClientSession,
+) -> SessionManager:
+    """Return an in-memory session manager (v1), with a valid session id."""
+    return session_manager_with_valid_session(credentials, client_session)
+
+
+@pytest.fixture
+def token_manager(
+    credentials: tuple[str, str],
+    client_session: aiohttp.ClientSession,
+) -> TokenManager:
+    """Return an in-memory token manager (v2), with a valid access token."""
+    return token_manager_with_valid_token(credentials, client_session)
+
+
+@pytest.fixture
 async def ec1(
-    credentials_manager: TokenCacheManager,
+    session_manager: SessionManager,
     fixture_folder: Path,
 ) -> AsyncGenerator[EvohomeClientV1]:
-    """Yield an instance of a v2 EvohomeClient."""
+    """Yield an instance of a v1 EvohomeClient."""
 
     with patch("evohomeasync.auth.Auth.get", auth_get(fixture_folder)):
-        ec1 = EvohomeClientV1(credentials_manager)
+        ec1 = EvohomeClientV1(session_manager)
 
         await ec1.setup()
 
@@ -272,13 +331,13 @@ async def ec1(
 
 @pytest.fixture
 async def ec2(
-    credentials_manager: TokenCacheManager,
+    token_manager: TokenManager,
     fixture_folder: Path,
 ) -> AsyncGenerator[EvohomeClientV2]:
     """Yield an instance of a v2 EvohomeClient."""
 
     with patch("evohomeasync2.auth.Auth.get", auth_get(fixture_folder)):
-        ec2 = EvohomeClientV2(credentials_manager)
+        ec2 = EvohomeClientV2(token_manager)
 
         await ec2.setup()
         for loc in ec2.locations:

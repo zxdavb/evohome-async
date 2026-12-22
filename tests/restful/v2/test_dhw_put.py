@@ -9,7 +9,7 @@ It is answered 201 with a comm task (see test_comm_task.py). Its modes and state
 as per the DHW's dhwStateCapabilitiesResponse. A TemporaryOverride requires an
 untilTime (a UTC datetime, with a Z), not timeUntil (as for a TCS or zone), and both
 overrides require a state. HotWater._put_mode() builds the body (as is, without
-checks); set_mode() checks the request first (see tests/tests), and turns a duration
+checks); set_mode() checks the request first (see tests/public), and turns a duration
 into an untilTime. The DHW's status then reports it as its until (not untilTime).
 
 The vendor's errors:

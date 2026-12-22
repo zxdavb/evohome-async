@@ -183,10 +183,10 @@ adding one is not. So are each reason's `details` keys: a reason has the same ke
 wherever it is raised (e.g. `TIMESPAN_NOT_ALLOWED` always has `mode` and `timing_mode`), so
 that a caller can use them (e.g. as the placeholders of a translated message); a reason
 whose keys would differ is two reasons. The one exception is the vendor's `code`, which
-an `ApiCallFailedError` has only if the vendor's response had one. `tests/tests/test_error_reasons.py` checks that
+an `ApiCallFailedError` has only if the vendor's response had one. `tests/internal/test_error_reasons.py` checks that
 no error is created with its class's default reason, that each reason's `details` keys
 are fixed, that every reason is used, and that every value is unique (and prefixed). Add any new raise site of an `InvalidSetModeError` to
-`tests/tests/test_v2_mode_request_reasons.py`.
+`tests/public/test_v2_mode_request_reasons.py`.
 
 - Do **not** raise generic `Exception`, `RuntimeError`, or `ValueError` in library
   code - instead, raise exceptions based upon `EvohomeError`.
@@ -297,11 +297,23 @@ src/
   evohomeasync/       # Legacy v1 API client (backward compat)
   evohomeasync2/      # Primary v2 API client — most work happens here
 tests/
-  tests/              # Main test suite: the client, mostly mocked above the wire
+  public/             # The library's public API, as a consumer uses it (public names only)
+  internal/           # The library's internals, and their own logic (any names)
   restful/            # The vendor's RESTful APIs: each URL, request & response, mocked on the wire
     v1/, v2/          # ...each with vendor.py: its endpoints, conventions & recordings
   vendor/             # Replays the restful requests against the vendor's servers
+  fixtures_v1/, fixtures_v2/  # The vendor's JSON of many systems, for public & internal
 ```
+
+`public` and `internal` share a fake vendor (`tests/fakes.py`), which answers the
+library's GETs from a folder of fixtures; `restful` mocks the socket instead. Place a
+test by what it touches:
+
+- if the code under test runs inside `Auth.request` or below (i.e. it is on the wire),
+  the test belongs in `restful`
+- else, if the test uses any private name (e.g. `_evohome`, `_clear_config`), it belongs
+  in `internal` (`tests/public/test_public_names.py` checks that `public` uses none)
+- else, in `public`: a change to it is a change to the public API
 
 `vendor` is skipped unless `_DBG_USE_REAL_AIOHTTP` (in `tests/const.py`) is set and
 the credentials are in `TEST_USERNAME` / `TEST_PASSWORD`; its PUTs change the system

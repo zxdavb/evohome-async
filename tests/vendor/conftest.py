@@ -28,7 +28,7 @@ from evohome_cli.auth import TokenCacheManager
 from tests.const import _DBG_USE_REAL_AIOHTTP, TIMEOUT_REAL_AIOHTTP
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Generator
+    from collections.abc import AsyncGenerator, Awaitable, Generator
 
 
 @pytest.fixture(scope="session")
@@ -48,6 +48,27 @@ def credentials() -> tuple[str, str]:
         pytest.skip("No credentials (set TEST_USERNAME and TEST_PASSWORD)")
 
     return username, password
+
+
+@pytest.fixture
+async def credentials_manager(
+    client_session: aiohttp.ClientSession,
+    credentials: tuple[str, str],
+) -> AsyncGenerator[TokenCacheManager]:
+    """Yield the CLI's credentials manager, with its (real) token cache.
+
+    The cache is shared with the CLI and between tests, so tokens are reused rather
+    than requested anew, which would soon be rate-limited (429s).
+    """
+
+    manager = TokenCacheManager(*credentials, client_session)
+
+    await manager.load_from_cache()
+
+    try:
+        yield manager
+    finally:
+        await manager.save_to_cache()  # for the next run of the tests
 
 
 @pytest.fixture(scope="session", autouse=True)

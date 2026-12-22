@@ -142,7 +142,7 @@ SESSION: Final[TccSessionResponseT] = {
 
 
 # GET /accountInfo
-# provenance: tests/tests/fixtures_v1/default/user_info.json (its userInfo) (redacted)
+# provenance: tests/fixtures_v1/default/user_info.json (its userInfo) (redacted)
 USR_INFO: Final[TccUserAccountInfoResponseT] = {
     "userID": _UserIdT(USR_ID),
     "username": "username@email.com",
@@ -158,7 +158,7 @@ USR_INFO: Final[TccUserAccountInfoResponseT] = {
 
 
 # GET /locations?userId={USR_ID}&allData=True
-# provenance: tests/tests/fixtures_v1/default/user_locs.json (with its 9 zones cut to 2),
+# provenance: tests/fixtures_v1/default/user_locs.json (with its 9 zones cut to 2),
 # and the FULL_DATA of the old tests_rf/test_v1_urls_auth.py
 # (for its contractor) (redacted)
 USR_LOCS: Final[list[TccLocationResponseT]] = [

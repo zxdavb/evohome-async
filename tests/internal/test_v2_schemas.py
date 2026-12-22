@@ -18,8 +18,7 @@ from evohomeasync2.schemas.const import (
     S2_TEMPERATURE_CONTROL_SYSTEMS,
     TccSystemMode,
 )
-
-from .conftest import FIXTURES_V2 as FIXTURES
+from tests.fakes import FIXTURES_V2 as FIXTURES
 
 # every TCS seen in the wild has one of each (see: TccSystemMode)
 _ON_MODES = (TccSystemMode.AUTO, TccSystemMode.HEAT)  # i.e. follow its schedule
