@@ -65,13 +65,13 @@ _REDACTION_BLOCKLIST: Final = tuple(
         "city",
         "crc",
         "email",
-        "mac",  # e.g. macID
+        "mac",  # e.g. macID, mac_id
         "name",  # e.g. username, locationOwnerName
         "password",
         "phone",  # e.g. telephone
         "postcode",
         "security",  # e.g. securityQuestion1
-        "session_id",
+        "session_id",  # e.g. sessionId, session_id
         "token",  # e.g. access_token
         "zipcode",
     )
