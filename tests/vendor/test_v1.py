@@ -240,6 +240,9 @@ PUTS: Final = [
         id="zon_changeable_values",
     ),
     pytest.param(
+        Call(M.PUT, ZON_MODE, {}), _bad("ParameterIsMissing"), None, id="zon_empty"
+    ),
+    pytest.param(
         Call(M.PUT, ZON_MODE, {"status": "Hold"}),
         _bad("ParameterIsMissing"),
         None,
