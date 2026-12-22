@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-from _evohome import exceptions as exc
+from evohomeasync2 import exceptions as exc
 from evohomeasync2.const import (
     SZ_DAILY_SCHEDULES,
     SZ_DHW_ID,
@@ -20,7 +20,7 @@ from evohomeasync2.const import (
     SZ_ZONE_ID,
 )
 from tests.common import has_status, serializable_attrs
-from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2
+from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
@@ -134,6 +134,7 @@ async def test_system_snapshot(
                 assert yaml.dump(zones, indent=4) == snapshot(name=f"loc_{loc.id}_zon")
 
 
+@pytest.mark.usefixtures("put_requests")
 async def test_system_schedules(
     ec2: EvohomeClientV2,
     freezer: FrozenDateTimeFactory,
@@ -153,12 +154,10 @@ async def test_system_schedules(
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
 
-    with patch("_evohome.auth.AbstractAuth.request", return_value=PUT_RESPONSE_V2):
-        result = await tcs.set_schedules(schedules)
+    result = await tcs.set_schedules(schedules)
     assert result is True
 
-    with patch("_evohome.auth.AbstractAuth.request", return_value=PUT_RESPONSE_V2):
-        result = await tcs.set_schedules(schedules, match_by_name=True)
+    result = await tcs.set_schedules(schedules, match_by_name=True)
     assert result is True
 
     data = []
@@ -201,6 +200,7 @@ async def test_entity_config(
     assert all(z.config[SZ_ZONE_ID] == z.id for z in tcs.zones)
 
 
+@pytest.mark.usefixtures("put_requests")
 @pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
 async def test_restore_schedules(
     ec2: EvohomeClientV2,
@@ -242,10 +242,7 @@ async def test_restore_schedules(
                 }
             )
 
-    with (
-        patch("_evohome.auth.AbstractAuth.request", return_value=PUT_RESPONSE_V2),
-        patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock,
-    ):
+    with patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock:
         result = await tcs.set_schedules(backup, match_by_name=match_by_name)
 
     assert result is True

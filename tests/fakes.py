@@ -11,7 +11,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NoReturn
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import aiohttp
 import probatio as vol
@@ -63,6 +63,23 @@ def fail_on_unmocked_request() -> Generator[None]:
 
     with patch.object(aiohttp.ClientSession, "_request", _request):
         yield
+
+
+@pytest.fixture
+def put_requests() -> Generator[AsyncMock]:
+    """Answer each of the library's requests as a successful PUT, and yield their mock.
+
+    The client fixtures answer the GETs: any other request (i.e. a PUT) is answered with
+    the id of a comm task (see PUT_RESPONSE_V2), and recorded, so a test can check what
+    was sent (or that nothing was).
+    """
+
+    with patch(
+        "_evohome.auth.AbstractAuth.request",
+        new_callable=AsyncMock,
+        return_value=PUT_RESPONSE_V2,
+    ) as mock:
+        yield mock
 
 
 @pytest.fixture  # @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -182,7 +199,28 @@ def zone_schedule_fixture(folder: Path, zon_type: str, zon_id: str) -> JsonObjec
     return schedule
 
 
-def auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
+def auth_get(
+    fixture: Path, urls: list[str] | None = None
+) -> Callable[[Any, str, Validator[Any]], Any]:
+    """Return a mock of Auth.get() for both v1 and v2 API.
+
+    If given a list, append the URL of each GET to it.
+    """
+
+    get = _auth_get(fixture)
+
+    if urls is None:
+        return get
+
+    async def recording_get[T](self: object, url: str, /, schema: Validator[T]) -> T:
+        urls.append(url)
+        result: T = await get(self, url, schema)
+        return result
+
+    return recording_get
+
+
+def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
     """Return a mock of Auth.get() for both v1 and v2 API."""
 
     def _get[T](url: str, schema: Validator[T]) -> T:

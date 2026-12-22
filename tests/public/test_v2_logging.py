@@ -113,7 +113,7 @@ async def test_multi_location_warning_once_per_config_load(
             await ec2.update()  # ty: ignore[deprecated]  # status update only: don't warn again
         assert warnings() == []
 
-        ec2._clear_config()  # i.e. the config will be reloaded
+        ec2 = EvohomeClientV2(token_manager)  # i.e. the config will be loaded afresh
 
         with pytest.warns(
             DeprecationWarning, match=r"use \.setup\(\), then Location\.get_status\(\)"

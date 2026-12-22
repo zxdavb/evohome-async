@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 # Of the EDGE_FIXTURES, only this one's zones allow VacationHold (without its limits)
 _VACATION_HOLD_FIXTURE: Final = "hass_118169"
 _NO_VACATION_HOLD_FIXTURE: Final = "default"
+# ...and of all the fixtures, only this one's zones have its limits (so can be temporary)
+_VACATION_HOLD_LIMITS_FIXTURE: Final = "hass_032585"
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -40,6 +42,8 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     names: tuple[str, ...]
     if name == test_zon_set_mode_rejects_vacation_hold.__name__:
         names = (_NO_VACATION_HOLD_FIXTURE,)
+    elif name == test_zon_set_mode_vacation_hold.__name__:
+        names = (_VACATION_HOLD_LIMITS_FIXTURE,)
     elif "_vacation_hold" in name:
         names = (_VACATION_HOLD_FIXTURE,)
     else:
@@ -57,6 +61,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 
 async def test_ctl_reset_emulates_auto_with_reset(
+    put_requests: AsyncMock,
     auth: Auth,
     tcs: ControlSystem,
 ) -> None:
@@ -77,11 +82,6 @@ async def test_ctl_reset_emulates_auto_with_reset(
         patch.object(
             tcs, "set_auto", new_callable=AsyncMock, return_value=tcs_task
         ) as mock_set_auto,
-        patch(
-            "_evohome.auth.AbstractAuth.request",
-            new_callable=AsyncMock,
-            return_value=PUT_RESPONSE_V2,
-        ) as mock_put,
     ):
         tasks = await tcs.reset()
 
@@ -92,7 +92,7 @@ async def test_ctl_reset_emulates_auto_with_reset(
             "permanent": True,
         }
 
-        mock_put.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
+        put_requests.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
         mock_set_auto.assert_not_awaited()
         mock_zone_reset.assert_not_awaited()
 
@@ -103,7 +103,7 @@ async def test_ctl_reset_emulates_auto_with_reset(
 
     else:
         mock_set_auto.assert_awaited_once()
-        mock_put.assert_not_awaited()
+        put_requests.assert_not_awaited()
         assert mock_zone_reset.await_count == len(tcs.zones)
 
         if tcs.hotwater is not None:
@@ -115,6 +115,7 @@ async def test_ctl_reset_emulates_auto_with_reset(
 
 
 async def test_ctl_set_auto_falls_back_to_heat(
+    put_requests: AsyncMock,
     tcs: ControlSystem,
 ) -> None:
     """ControlSystem.set_auto() should use `Heat` if `Auto` is unavailable."""
@@ -129,17 +130,13 @@ async def test_ctl_set_auto_falls_back_to_heat(
         "permanent": True,
     }
 
-    with patch(
-        "_evohome.auth.AbstractAuth.request",
-        new_callable=AsyncMock,
-        return_value=PUT_RESPONSE_V2,
-    ) as mock_put:
-        await tcs.set_auto()
+    await tcs.set_auto()
 
-    mock_put.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
+    put_requests.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
 
 
 async def test_ctl_set_heatingoff_falls_back_to_off(
+    put_requests: AsyncMock,
     tcs: ControlSystem,
 ) -> None:
     """ControlSystem.set_heatingoff() should use `Off` if `HeatingOff` is unavailable."""
@@ -156,14 +153,9 @@ async def test_ctl_set_heatingoff_falls_back_to_off(
         "permanent": True,
     }
 
-    with patch(
-        "_evohome.auth.AbstractAuth.request",
-        new_callable=AsyncMock,
-        return_value=PUT_RESPONSE_V2,
-    ) as mock_put:
-        await tcs.set_heatingoff()
+    await tcs.set_heatingoff()
 
-    mock_put.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
+    put_requests.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
 
 
 # Zone set_mode tests...
@@ -181,37 +173,27 @@ async def test_zon_set_mode_rejects_vacation_hold(
 
 
 async def test_zon_set_mode_vacation_hold(
+    put_requests: AsyncMock,
     zone: Zone,
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Zone.set_mode(VacationHold) should PUT the correct payload when supported.
 
-    An until is allowed only if the mode can be temporary: most fixtures that have
-    VacationHold lack its limits, so they are added to its entry here.
+    An until is allowed only if the mode can be temporary, i.e. if the zone has the
+    limits of VacationHold (as has this test's fixture, unlike most).
     """
 
     assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
-    zone._allowed_modes_table[ZoneMode.VACATION_HOLD] |= {
-        "can_be_temporary": True,
-        "max_duration": "365.23:45:00",
-        "timing_resolution": "00:15:00",
-    }
-
     freezer.move_to("2025-07-10T12:00:00Z")
 
-    with patch(
-        "_evohome.auth.AbstractAuth.request",
-        new_callable=AsyncMock,
-        return_value=PUT_RESPONSE_V2,
-    ) as mock_put:
-        await zone.set_mode(
-            ZoneMode.VACATION_HOLD,
-            temperature=15.0,
-            until=dt.now(tz=UTC) + td(days=7),
-        )
+    await zone.set_mode(
+        ZoneMode.VACATION_HOLD,
+        temperature=15.0,
+        until=dt.now(tz=UTC) + td(days=7),
+    )
 
-    mock_put.assert_awaited_once_with(
+    put_requests.assert_awaited_once_with(
         HTTPMethod.PUT,
         f"temperatureZone/{zone.id}/heatSetpoint",
         json={
@@ -229,8 +211,6 @@ async def test_zon_set_mode_vacation_hold_rejects_until(
 
     assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
-    assert not zone._allowed_modes_table[ZoneMode.VACATION_HOLD]["can_be_temporary"]
-
     with pytest.raises(evo2.InvalidSetModeError, match="until must be None"):
         await zone.set_mode(
             ZoneMode.VACATION_HOLD,
@@ -240,20 +220,16 @@ async def test_zon_set_mode_vacation_hold_rejects_until(
 
 
 async def test_zon_set_mode_vacation_hold_without_until(
+    put_requests: AsyncMock,
     zone: Zone,
 ) -> None:
     """Zone.set_mode(VacationHold) should need no until (and accept a string mode)."""
 
     assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
-    with patch(
-        "_evohome.auth.AbstractAuth.request",
-        new_callable=AsyncMock,
-        return_value=PUT_RESPONSE_V2,
-    ) as mock_put:
-        await zone.set_mode("vacation_hold", temperature=15.0)
+    await zone.set_mode("vacation_hold", temperature=15.0)
 
-    mock_put.assert_awaited_once_with(
+    put_requests.assert_awaited_once_with(
         HTTPMethod.PUT,
         f"temperatureZone/{zone.id}/heatSetpoint",
         json={
@@ -261,99 +237,6 @@ async def test_zon_set_mode_vacation_hold_without_until(
             "heat_setpoint_value": 15.0,
         },
     )
-
-
-async def test_zon_allowed_modes_table_vacation_hold(
-    zone: Zone,
-) -> None:
-    """A zone's table of allowed modes should include VacationHold, if it is allowed.
-
-    Its entry should have only the keys of the other modes' entries, and it can be
-    temporary only if it has the limits (from the zone's vacation_hold_capabilities).
-    """
-
-    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
-
-    entry = zone._allowed_modes_table[ZoneMode.VACATION_HOLD]
-    keys = {k for e in zone._allowed_modes_table.values() for k in e if e is not entry}
-
-    assert entry["can_be_permanent"]
-    assert entry["can_be_temporary"] is ("timing_resolution" in entry)
-    assert "timing_mode" not in entry
-    assert set(entry) <= keys
-
-
-async def test_zon_allowed_modes_table_vacation_hold_limits(
-    zone: Zone,
-) -> None:
-    """VacationHold's entry should have the max_duration/timing_resolution, if any.
-
-    The capabilities are as per hass_032585, the only fixture that has them.
-    """
-
-    table = zone._build_allowed_modes_table(
-        (ZoneMode.VACATION_HOLD,),
-        max_duration="1.00:00:00",
-        timing_resolution="00:10:00",  # these two are for TemporaryOverride
-        vacation_hold={
-            "is_changeable": True,
-            "is_cancelable": True,
-            "min_duration": "1.00:00:00",
-            "max_duration": "365.23:45:00",
-            "timing_resolution": "00:15:00",
-        },
-    )
-
-    assert table == {
-        ZoneMode.VACATION_HOLD: {
-            "mode": ZoneMode.VACATION_HOLD,
-            "can_be_permanent": True,
-            "can_be_temporary": True,
-            "max_duration": "365.23:45:00",
-            "timing_resolution": "00:15:00",
-        }
-    }
-
-
-async def test_zon_allowed_modes_table_vacation_hold_no_limits(
-    zone: Zone,
-) -> None:
-    """VacationHold's entry should not be temporary, if it has no limits.
-
-    The capabilities are as per most fixtures that have VacationHold.
-    """
-
-    table = zone._build_allowed_modes_table(
-        (ZoneMode.VACATION_HOLD,),
-        max_duration="1.00:00:00",
-        timing_resolution="00:10:00",  # these two are for TemporaryOverride
-        vacation_hold={"is_changeable": False, "is_cancelable": True},
-    )
-
-    assert table == {
-        ZoneMode.VACATION_HOLD: {
-            "mode": ZoneMode.VACATION_HOLD,
-            "can_be_permanent": True,
-            "can_be_temporary": False,
-        }
-    }
-
-
-async def test_zon_allowed_modes_table_vacation_hold_no_capabilities(
-    zone: Zone,
-) -> None:
-    """VacationHold's entry should not be temporary, if there are no capabilities.
-
-    A DHW has no vacation_hold_capabilities (nor need a zone).
-    """
-
-    table = zone._build_allowed_modes_table(
-        (ZoneMode.VACATION_HOLD,),
-        max_duration="1.00:00:00",
-        timing_resolution="00:10:00",  # these two are for TemporaryOverride
-    )
-
-    assert table[ZoneMode.VACATION_HOLD]["can_be_temporary"] is False
 
 
 async def test_zon_set_mode_vacation_hold_rejects_duration(
