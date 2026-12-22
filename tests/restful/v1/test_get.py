@@ -267,3 +267,26 @@ async def test_response_malformed(
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
     assert "{not json" in err.value.message  # the body, as is
+
+    # there is a warning only if the request did not fail (so its body may be data)
+    assert ("not redacted" in err.value.message) is (status == HTTPStatus.OK)
+
+
+async def test_response_not_json(
+    ec1: EvohomeClientV1,
+    mock: AioResponses,
+) -> None:
+    """A 200 that is not application/json is an ApiCallFailedError.
+
+    Its message has the body as is, with a warning that it is not redacted.
+    """
+
+    mock.get(URL_ACCOUNT_INFO, body="Down for maintenance", content_type="text/plain")
+
+    with pytest.raises(ApiCallFailedError) as err:
+        await ec1.auth.get("accountInfo", schema=SCH_GET_ACCOUNT_INFO)
+
+    assert err.value.status is None  # the request did not fail
+    assert err.value.reason is ApiCallErrorReason.RESPONSE_NOT_JSON
+    assert "not redacted" in err.value.message
+    assert err.value.message.endswith(": Down for maintenance")
