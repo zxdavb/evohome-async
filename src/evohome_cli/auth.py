@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from contextlib import suppress
 from datetime import UTC, datetime as dt, timedelta as td
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, NotRequired, TypedDict, override
@@ -164,6 +165,7 @@ class TokenCacheManager(AbstractTokenManager, AbstractSessionManager):
         )
 
         self._cache_path: Final = cache_path
+        self._warned_of_cache = False  # as the file is read more than once
 
     @property
     def cache_path(self) -> Path:
@@ -172,7 +174,7 @@ class TokenCacheManager(AbstractTokenManager, AbstractSessionManager):
 
     @staticmethod
     def _clean_cache(old_cache: CacheDataT) -> CacheDataT:
-        """Return a copy of a cache with any expired data removed.
+        """Return a copy of a cache with any expired (or malformed) data removed.
 
         An expired access token is kept if it has a refresh token, as that can be used
         to get a new one, rather than the user's password (whose logins are limited).
@@ -185,30 +187,54 @@ class TokenCacheManager(AbstractTokenManager, AbstractSessionManager):
         for user_id, entry in old_cache.items():
             user_data: UserEntryT = {}
 
-            if (t := entry.get(SZ_ACCESS_TOKEN)) and (
-                t[SZ_ACCESS_TOKEN_EXPIRES] > dt_now or t.get(SZ_REFRESH_TOKEN)
-            ):
-                user_data[SZ_ACCESS_TOKEN] = t
+            with suppress(KeyError, TypeError):  # if malformed
+                if (t := entry.get(SZ_ACCESS_TOKEN)) and (
+                    t[SZ_ACCESS_TOKEN_EXPIRES] > dt_now or t.get(SZ_REFRESH_TOKEN)
+                ):
+                    user_data[SZ_ACCESS_TOKEN] = t
 
             # session_id is not used by evohomeasync2
-            if (s := entry.get(SZ_SESSION_ID)) and s[SZ_SESSION_ID_EXPIRES] > dt_now:
-                user_data[SZ_SESSION_ID] = s
+            with suppress(KeyError, TypeError):
+                if (s := entry.get(SZ_SESSION_ID)) and s[
+                    SZ_SESSION_ID_EXPIRES
+                ] > dt_now:
+                    user_data[SZ_SESSION_ID] = s
 
             if user_data:
                 new_cache[user_id] = user_data
 
         return new_cache  # could be Falsey
 
+    def _warn_of_invalid_cache(self) -> None:
+        """Warn (once) that the cache has invalid data: the user need only log in again."""
+
+        if not self._warned_of_cache:
+            self._logger.warning(
+                "Ignoring the invalid data in the token cache: %s", self.cache_path
+            )
+            self._warned_of_cache = True
+
     async def _read_cache_from_file(self) -> CacheDataT:
-        """Return a copy of the cache as read from file."""
+        """Return a copy of the cache as read from file (is empty if it is invalid)."""
 
         try:
             async with aiofiles.open(self.cache_path) as fp:
                 content = await fp.read() or "{}"
+            data: object = json.loads(content)
         except FileNotFoundError:
             return {}
+        except ValueError:  # is not JSON, or not even text
+            data = None
 
-        cache: CacheDataT = json.loads(content)
+        if not isinstance(data, dict):
+            self._warn_of_invalid_cache()
+            return {}
+
+        for user_id in [k for k, v in data.items() if not isinstance(v, dict)]:
+            self._warn_of_invalid_cache()
+            del data[user_id]
+
+        cache: CacheDataT = data
         return cache
 
     async def _write_cache_to_file(self, cache: CacheDataT) -> None:
@@ -221,6 +247,7 @@ class TokenCacheManager(AbstractTokenManager, AbstractSessionManager):
 
         fd = os.open(self.cache_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         async with aiofiles.open(fd, "w", closefd=True) as fp:
+            os.fchmod(fd, 0o600)  # as the above mode is only for a new file
             await fp.write(content)
 
     @override
@@ -260,8 +287,13 @@ class TokenCacheManager(AbstractTokenManager, AbstractSessionManager):
             return
 
         # if not self._access_token:  # not needed as dt.min is sentinel for this
-        if self._access_token_expires.isoformat() < tokens[SZ_ACCESS_TOKEN_EXPIRES]:
-            self.import_access_token(tokens)
+        try:
+            if self._access_token_expires.isoformat() < tokens[SZ_ACCESS_TOKEN_EXPIRES]:
+                self.import_access_token(tokens)
+                self.is_token_valid()  # a TypeError, if the expiry is naive
+        except (KeyError, TypeError, ValueError):
+            self.clear_access_token()  # as may be partly imported
+            self._warn_of_invalid_cache()
 
     async def _load_session_id(self, cache: CacheDataT | None = None) -> None:
         """Load the (serialized) session ID from the cache."""
@@ -277,8 +309,13 @@ class TokenCacheManager(AbstractTokenManager, AbstractSessionManager):
             return
 
         # if not self._session_id:  # not needed as dt.min is sentinel for this
-        if self._session_id_expires.isoformat() < session[SZ_SESSION_ID_EXPIRES]:
-            self.import_session_id(session)
+        try:
+            if self._session_id_expires.isoformat() < session[SZ_SESSION_ID_EXPIRES]:
+                self.import_session_id(session)
+                self.is_session_valid()  # a TypeError, if the expiry is naive
+        except (KeyError, TypeError, ValueError):
+            self.clear_session_id()  # as may be partly imported
+            self._warn_of_invalid_cache()
 
     async def save_to_cache(self) -> None:
         """Save the user entry to the cache."""
