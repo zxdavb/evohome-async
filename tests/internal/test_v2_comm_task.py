@@ -147,7 +147,7 @@ async def test_put_with_bad_response(
         await zone.reset()
 
     assert exc_info.value.message.startswith(
-        f"PUT temperatureZone/{zone.id}/heatSetpoint: response is not a comm task: "
+        f"PUT temperatureZone/{zone.id}/heatSetpoint: response is invalid: it is not a comm task: "
     )
     assert exc_info.value.reason is ApiCallErrorReason.COMM_TASK_INVALID
 

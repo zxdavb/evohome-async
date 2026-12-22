@@ -14,7 +14,7 @@ import probatio as vol
 from _evohome.auth import AbstractAuth
 from _evohome.const import HEADERS_BASE, HEADERS_CRED
 from _evohome.credentials import CredentialsManagerBase
-from _evohome.helpers import convert_keys_to_snake_case, describe_secrets, redact
+from _evohome.helpers import convert_keys_to_snake_case, redact, redact_to_types
 
 from . import exceptions as exc
 from .const import SZ_LATEST_EULA_ACCEPTED, URL_ACCOUNT_INFO, URL_BASE, URL_CRED
@@ -173,14 +173,12 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
             data=credentials,  # NOTE: is camelCase
         )
 
-        try:  # the dict _should_ be the expected schema...
-            self._logger.debug(
-                f"POST {url}: {TCC_POST_USR_SESSION(response)}"  # secrets are redacted via validator
-            )
+        self._logger.debug(f"POST {url}: {redact_to_types(response)}")
 
+        try:  # the dict _should_ be the expected schema...
+            TCC_POST_USR_SESSION(response)
         except vol.Invalid as err:
             self._logger.warning(f"POST {url}: payload may be invalid: {err}")
-            self._logger.debug(f"POST {url}: {describe_secrets(response)}")
 
         session = convert_keys_to_snake_case(response)
 
