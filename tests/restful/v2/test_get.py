@@ -226,6 +226,8 @@ async def test_get_status_location_inaccessible(
         (HTTPMethod.GET, URL_USR_ACCOUNT),
     ]
     assert err.value.reason is ClientStateErrorReason.LOCATION_INACCESSIBLE
+    assert isinstance(err.value.__cause__, ApiCallFailedError)  # the 401
+    assert err.value.__cause__.status == HTTPStatus.UNAUTHORIZED
 
 
 @pytest.mark.parametrize(

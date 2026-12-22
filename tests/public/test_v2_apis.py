@@ -69,19 +69,6 @@ async def test_ctl_set_mode_sans_until(
 # Test input flexibility (accept str/StrEnum mode/state, dt|str until)...
 
 
-async def test_ctl_set_mode_accepts_str_mode(
-    put_requests: AsyncMock,
-    tcs: ControlSystem,
-) -> None:
-    """A snake_case string mode is accepted (and coerced to the StrEnum)."""
-
-    await tcs.set_mode("away")  # instead of SystemMode.AWAY
-
-    EXPECTED_JSON = {"system_mode": SystemMode.AWAY, "permanent": True}
-
-    assert put_requests.call_args[1] == {"json": EXPECTED_JSON}
-
-
 async def test_dhw_set_state_accepts_str_inputs(
     put_requests: AsyncMock,
     dhw: HotWater,
@@ -248,12 +235,15 @@ async def test_ctl_set_mode_permanent(
     put_requests: AsyncMock,
     tcs: ControlSystem,
 ) -> None:
-    """Test set_mode() without a duration/period sets the mode indefinitely."""
+    """Test set_mode() without a duration/period sets the mode indefinitely.
+
+    A snake_case string mode is accepted (and coerced to the StrEnum).
+    """
 
     url = f"temperatureControlSystem/{tcs.id}/mode"
     mode = {"system_mode": SystemMode.AWAY, "permanent": True}
 
-    await tcs.set_mode("away")
+    await tcs.set_mode("away")  # instead of SystemMode.AWAY
 
     put_requests.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
 
