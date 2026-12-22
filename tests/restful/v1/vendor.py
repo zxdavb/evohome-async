@@ -65,13 +65,23 @@ And its errors are regular:
 The responses below are typed as the schema module's Tcc*T TypedDicts, so that mypy
 checks this record against them (an enum value is given as its Tcc* StrEnum, which is
 the same on the wire). Their ids, names and addresses are redacted.
+
+The cases (CASES, at the end) are each request (as the client makes it, or a probe) and
+the vendor's answer, in status, code and shape: tests/vendor replays them all against
+its servers. A recorded case names the test here that mocks its answer (its mocked_by:
+test_cases.py checks that it exists); a probe is replayed live only, as it is of the
+vendor's API, not of the client's (see tests/restful/cases.py).
 """
 
 from __future__ import annotations
 
+from http import HTTPMethod as M, HTTPStatus as S
 from typing import TYPE_CHECKING, Final
 
 from evohomeasync.schemas import (
+    TCC_GET_USR_INFO,
+    TCC_GET_USR_LOCS,
+    TCC_TASK_RESPONSE,
     TccDhwMode,
     TccLocationType,
     TccSensorStatus,
@@ -84,6 +94,7 @@ from evohomeasync.schemas import (
     _UserIdT,
     _ZoneIdT,
 )
+from tests.restful.cases import Call, Case, Expect
 
 if TYPE_CHECKING:
     from evohomeasync.schemas import (
@@ -457,3 +468,340 @@ ZON_CHANGEABLE_VALUES: Final[dict[str, object]] = dict(
     "modeChangeSource": {"partnerName": "EMEA", "changeTag": ""},
     "heatSetpointChangeSource": {"partnerName": "EMEA", "changeTag": ""},
 }
+
+
+# The cases: each request (as the client makes it, or a probe), and the vendor's answer
+# (see tests/restful/cases.py): tests/vendor replays them all against its servers
+
+NOT_FOUND_HTML: Final = Expect(S.NOT_FOUND, html=True)
+NOT_FOUND_JSON: Final = Expect(S.NOT_FOUND)
+TASK: Final = Expect(S.CREATED, schema=TCC_TASK_RESPONSE)
+DEVICE_IS_LOST: Final = Expect(S.BAD_REQUEST, code="DeviceIsLost")
+
+
+def _bad(code: str) -> Expect:
+    return Expect(S.BAD_REQUEST, code=code)
+
+
+def _loc(body: object) -> object:
+    """Validate a location (as is a list of one, by its schema)."""
+    return TCC_GET_USR_LOCS([body])
+
+
+_GET: Final = "test_get.py::"
+_DEV: Final = "test_get_device.py::"
+_TSK: Final = "test_comm_task.py::"
+_TCS: Final = "test_tcs_put.py::"
+_ZON: Final = "test_zone_put.py::"
+_DHW: Final = "test_dhw_put.py::"
+
+_ZON_MODE: Final = "devices/{zon}/thermostat/changeableValues/heatSetpoint"
+_ZON_VALUES: Final = "devices/{zon}/thermostat/changeableValues"
+_DHW_VALUES: Final = "devices/{dhw}/thermostat/changeableValues"
+
+GETS: Final[list[Case]] = [
+    Case(
+        "account_info",
+        Call(M.GET, "accountInfo"),
+        Expect(S.OK, schema=TCC_GET_USR_INFO),
+        f"{_GET}test_setup",
+    ),
+    Case(
+        "locations",
+        Call(M.GET, "locations?userId={usr}&allData=True"),
+        Expect(S.OK, schema=TCC_GET_USR_LOCS),
+        f"{_GET}test_setup",
+    ),
+    Case(
+        "locations_sans_all_data",
+        Call(M.GET, "locations?userId={usr}"),
+        Expect(S.OK, absent='"devices"'),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "location",
+        Call(M.GET, "locations?locationId={loc}&allData=True"),
+        Expect(S.OK, schema=_loc),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "location_sans_all_data",
+        Call(M.GET, "locations?locationId={loc}"),
+        Expect(S.OK, absent='"devices"'),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "gateways",
+        Call(M.GET, "gateways?locationId={loc}&allData=True"),
+        Expect(S.OK),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "gateways_sans_all_data",
+        Call(M.GET, "gateways?locationId={loc}"),
+        Expect(S.OK, absent='"devices"'),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "devices",
+        Call(M.GET, "devices?locationId={loc}&allData=True"),
+        Expect(S.OK),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "devices_sans_all_data",
+        Call(M.GET, "devices?locationId={loc}"),
+        Expect(S.OK, absent='"thermostat"'),
+        f"{_DEV}test_get_sans_all_data",
+    ),
+    Case(
+        "device",
+        Call(M.GET, "devices/{zon}"),
+        Expect(S.OK, absent='"thermostat"'),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "thermostat",
+        Call(M.GET, "devices/{zon}/thermostat"),
+        Expect(S.OK, absent='"changeableValues"'),
+        f"{_DEV}test_get",
+    ),
+    Case(
+        "changeable_values",
+        Call(M.GET, _ZON_VALUES),
+        Expect(S.OK),
+        f"{_DEV}test_get",
+    ),
+    # the wrong method (a GET of a PUT-only URL, or vice versa)
+    Case("get_heat_setpoint", Call(M.GET, _ZON_MODE), NOT_FOUND_HTML),
+    Case(
+        "put_locations",
+        Call(M.PUT, "locations?userId={usr}&allData=True", {}),
+        NOT_FOUND_JSON,
+    ),
+    # an unknown path, or a known path without its required query key
+    Case(
+        "unknown_path",
+        Call(M.GET, "xxxxxxx"),
+        NOT_FOUND_HTML,
+        f"{_GET}test_get_unknown_path",
+    ),
+    Case(
+        "no_user_id",
+        Call(M.GET, "locations?noSuchKey={usr}"),
+        NOT_FOUND_JSON,
+        f"{_GET}test_get_without_query_key",
+    ),
+    # an id that is not the user's, or is not numeric
+    Case(
+        "locations_not_the_users",
+        Call(M.GET, f"locations?userId={NOT_THE_USERS_ID}&allData=True"),
+        Expect(S.UNAUTHORIZED, code="Unauthorized"),
+        f"{_GET}test_get_not_the_users",
+    ),
+    Case(
+        "locations_not_numeric",
+        Call(M.GET, f"locations?userId='{NOT_THE_USERS_ID}'"),
+        Expect(S.BAD_REQUEST),
+    ),
+    # comm tasks (of no task, or with a bad id)
+    Case(
+        "task_not_found",
+        Call(M.GET, "commTasks?commTaskId=12345678"),
+        Expect(S.NOT_FOUND, code="CommTaskNotFound"),
+        f"{_TSK}test_get_state_of_bad_id",
+    ),
+    Case(
+        "task_not_numeric",
+        Call(M.GET, "commTasks?commTaskId=ABC"),
+        _bad("InvalidInput"),
+        f"{_TSK}test_get_state_of_bad_id",
+    ),
+    Case(
+        "task_empty",
+        Call(M.GET, "commTasks?commTaskId="),
+        _bad("InvalidInput"),
+        f"{_TSK}test_get_state_of_bad_id",
+    ),
+    Case(
+        "task_no_id",
+        Call(M.GET, "commTasks"),
+        NOT_FOUND_JSON,
+        f"{_TSK}test_get_without_id",
+    ),
+    # the TCS's mode (its URL has been removed)
+    Case(
+        "get_tcs_mode",
+        Call(M.GET, "evoTouchSystems?locationId={loc}"),
+        NOT_FOUND_HTML,
+        f"{_TCS}test_get",
+    ),
+    Case(
+        "put_tcs_mode",
+        Call(
+            M.PUT,
+            "evoTouchSystems?locationId={loc}",
+            {"QuickAction": "Auto", "QuickActionNextTime": None},
+        ),
+        NOT_FOUND_HTML,
+        f"{_TCS}test_put",
+    ),
+]
+
+# the PUTs of a device: each that would be a 201 has the device that it changes (as a
+# PUT to a lost device is a DeviceIsLost)
+PUTS: Final[list[Case]] = [
+    # a zone's setpoint
+    Case(
+        "zon_temporary",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {
+                "status": "Temporary",
+                "value": "{zon_setpoint}",
+                "nextTime": "{until_local}",
+            },
+        ),
+        TASK,
+        f"{_ZON}test_set_heat_setpoint",
+        device="zon",
+    ),
+    Case(
+        "zon_hold_pascal_case",
+        Call(M.PUT, _ZON_MODE, {"Status": "Hold", "Value": "{zon_setpoint}"}),
+        TASK,
+        device="zon",
+    ),
+    Case(
+        "zon_scheduled",
+        Call(M.PUT, _ZON_MODE, {"status": "Scheduled"}),
+        TASK,
+        f"{_ZON}test_set_heat_setpoint",
+        device="zon",
+    ),
+    Case(  # the older client's body
+        "zon_scheduled_older_client",
+        Call(
+            M.PUT, _ZON_MODE, {"Value": None, "Status": "Scheduled", "NextTime": None}
+        ),
+        TASK,
+        device="zon",
+    ),
+    Case(
+        "zon_changeable_values",
+        Call(
+            M.PUT,
+            _ZON_VALUES,
+            {
+                "mode": "{zon_mode}",
+                "heatSetpoint": {
+                    "value": None,
+                    "status": "Scheduled",
+                    "nextTime": None,
+                },
+            },
+        ),
+        TASK,
+        f"{_ZON}test_changeable_values",
+        device="zon",
+    ),
+    Case(
+        "zon_empty",
+        Call(M.PUT, _ZON_MODE, {}),
+        _bad("ParameterIsMissing"),
+        f"{_ZON}test_put_rejected",
+    ),
+    Case(
+        "zon_hold_no_value",
+        Call(M.PUT, _ZON_MODE, {"status": "Hold"}),
+        _bad("ParameterIsMissing"),
+        f"{_ZON}test_put_rejected",
+    ),
+    Case(
+        "zon_hold_upper_lower_case",
+        Call(M.PUT, _ZON_MODE, {"STATUS": "hold"}),
+        _bad("ParameterIsMissing"),
+    ),
+    Case(
+        "zon_invalid_status",
+        Call(M.PUT, _ZON_MODE, {"status": "NoSuchStatus"}),
+        _bad("InvalidInput"),
+        f"{_ZON}test_put_rejected",
+    ),
+    Case(
+        "zon_mode_not_allowed",
+        Call(M.PUT, _ZON_VALUES, {"mode": "Cool"}),
+        _bad("ThermostatModeNotAllowed"),
+        f"{_ZON}test_put_rejected",
+    ),
+    # a DHW's mode
+    Case(
+        "dhw_mode",
+        Call(M.PUT, _DHW_VALUES, {"mode": "{dhw_mode}"}),
+        TASK,
+        f"{_DHW}test_put_mode_only",
+        device="dhw",
+    ),
+    Case(
+        "dhw_mode_pascal_case",
+        Call(M.PUT, _DHW_VALUES, {"Mode": "{dhw_mode}"}),
+        TASK,
+        device="dhw",
+    ),
+    Case(  # the older client's body, without its Status
+        "dhw_older_client_sans_status",
+        Call(
+            M.PUT,
+            _DHW_VALUES,
+            {
+                "Mode": "{dhw_mode}",
+                "NextTime": None,
+                "SpecialModes": None,
+                "HeatSetpoint": None,
+                "CoolSetpoint": None,
+            },
+        ),
+        TASK,
+        device="dhw",
+    ),
+    Case("dhw_empty", Call(M.PUT, _DHW_VALUES, {}), _bad("ParameterIsMissing")),
+    Case(
+        "dhw_mode_null",
+        Call(M.PUT, _DHW_VALUES, {"mode": None}),
+        _bad("ParameterIsMissing"),
+        f"{_DHW}test_put_rejected",
+    ),
+    Case(  # on the test system
+        "dhw_status_forbidden",
+        Call(M.PUT, _DHW_VALUES, {"mode": "{dhw_mode}", "status": "Hold"}),
+        _bad("ForbiddenParameter"),
+        f"{_DHW}test_put_rejected",
+    ),
+    Case(  # on the test system
+        "dhw_next_time_forbidden",
+        Call(M.PUT, _DHW_VALUES, {"mode": "{dhw_mode}", "nextTime": "{until_local}"}),
+        _bad("ForbiddenParameter"),
+        f"{_DHW}test_put_rejected",
+    ),
+    Case(  # on the test system: the library's set_dhw_auto() (see O1)
+        "dhw_set_dhw_auto",
+        Call(M.PUT, _DHW_VALUES, {"status": "Scheduled", "mode": None}),
+        Expect(S.BAD_REQUEST),
+        f"{_DHW}test_set_dhw_auto_forbidden",
+    ),
+    Case(
+        "dhw_mode_not_allowed",
+        Call(M.PUT, _DHW_VALUES, {"mode": "Off"}),
+        _bad("ThermostatModeNotAllowed"),
+        f"{_DHW}test_put_rejected",
+    ),
+    Case(
+        "dhw_invalid_mode",
+        Call(M.PUT, _DHW_VALUES, {"mode": "Auto"}),
+        _bad("InvalidInput"),
+        f"{_DHW}test_put_rejected",
+    ),
+]
+
+CASES: Final = GETS + PUTS

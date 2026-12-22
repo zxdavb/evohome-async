@@ -64,12 +64,28 @@ And its errors are regular:
 The responses below are typed as the schema modules' Tcc*T TypedDicts, so that mypy
 checks this record against them (an enum value is given as its Tcc* StrEnum, which is
 the same on the wire). Their ids, names and addresses are redacted.
+
+The cases (CASES, at the end) are each request (as the client makes it, or a probe) and
+the vendor's answer, in status, code and shape: tests/vendor replays them all against
+its servers. A recorded case names the test here that mocks its answer (its mocked_by:
+test_cases.py checks that it exists); a probe is replayed live only, as it is of the
+vendor's API, not of the client's (see tests/restful/cases.py).
 """
 
 from __future__ import annotations
 
+from http import HTTPMethod as M, HTTPStatus as S
 from typing import TYPE_CHECKING, Final
 
+from evohomeasync2.schemas.account import TCC_GET_USR_ACCOUNT, TCC_TASK_RESPONSE
+from evohomeasync2.schemas.config import (
+    TCC_GET_DHW_CONFIG,
+    TCC_GET_GWY_CONFIG,
+    TCC_GET_LOC_CONFIG,
+    TCC_GET_TCS_CONFIG,
+    TCC_GET_USR_LOCATIONS,
+    TCC_GET_ZON_CONFIG,
+)
 from evohomeasync2.schemas.const import (
     TccDayOfWeek,
     TccDhwState,
@@ -82,6 +98,15 @@ from evohomeasync2.schemas.const import (
     TccZoneModelType,
     TccZoneType,
 )
+from evohomeasync2.schemas.schedule import TCC_GET_DHW_SCHEDULE, TCC_GET_ZON_SCHEDULE
+from evohomeasync2.schemas.status import (
+    TCC_GET_DHW_STATUS,
+    TCC_GET_GWY_STATUS,
+    TCC_GET_LOC_STATUS,
+    TCC_GET_TCS_STATUS,
+    TCC_GET_ZON_STATUS,
+)
+from tests.restful.cases import Call, Case, Expect
 
 if TYPE_CHECKING:
     from evohomeasync2.schemas.account import (
@@ -647,3 +672,568 @@ TOKEN: Final[TccOAuthTokenResponseT] = {
     "refresh_token": "vdBdHjxK...",
     "scope": "EMEA-V1-Basic EMEA-V1-Anonymous",
 }
+
+
+# The cases: each request (as the client makes it, or a probe), and the vendor's answer
+# (see tests/restful/cases.py): tests/vendor replays them all against its servers
+
+INC_TCS: Final = "includeTemperatureControlSystems=True"
+
+UNAUTHORIZED: Final = Expect(S.UNAUTHORIZED, code="Unauthorized")
+NOT_FOUND_HTML: Final = Expect(S.NOT_FOUND, html=True)
+NOT_FOUND_JSON: Final = Expect(S.NOT_FOUND)
+NOT_ALLOWED: Final = Expect(S.METHOD_NOT_ALLOWED)
+SERVER_ERROR: Final = Expect(S.INTERNAL_SERVER_ERROR)
+TASK: Final = Expect(S.CREATED, schema=TCC_TASK_RESPONSE)
+
+
+def _bad(code: str) -> Expect:
+    return Expect(S.BAD_REQUEST, code=code)
+
+
+_GET: Final = "test_get.py::"
+_ENT: Final = "test_get_entity.py::"
+_SCH: Final = "test_schedule.py::"
+_TSK: Final = "test_comm_task.py::"
+_TCS: Final = "test_tcs_put.py::"
+_ZON: Final = "test_zone_put.py::"
+_DHW: Final = "test_dhw_put.py::"
+
+_TCS_MODE: Final = "temperatureControlSystem/{tcs}/mode"
+_ZON_MODE: Final = "temperatureZone/{zon}/heatSetpoint"
+_DHW_MODE: Final = "domesticHotWater/{dhw}/state"
+
+GETS: Final[list[Case]] = [
+    # the config & status of each entity
+    Case(
+        "usr_account",
+        Call(M.GET, "userAccount"),
+        Expect(S.OK, schema=TCC_GET_USR_ACCOUNT),
+        f"{_GET}test_setup",
+    ),
+    Case(
+        "usr_locations",
+        Call(M.GET, f"location/installationInfo?userId={{usr}}&{INC_TCS}"),
+        Expect(S.OK, schema=TCC_GET_USR_LOCATIONS),
+        f"{_GET}test_setup",
+    ),
+    Case(
+        "usr_locations_sans_tcss",
+        Call(M.GET, "location/installationInfo?userId={usr}"),
+        Expect(S.OK, absent="temperatureControlSystems"),
+    ),
+    Case(
+        "loc_config",
+        Call(M.GET, f"location/{{loc}}/installationInfo?{INC_TCS}"),
+        Expect(S.OK, schema=TCC_GET_LOC_CONFIG),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "loc_config_sans_tcss",
+        Call(M.GET, "location/{loc}/installationInfo"),
+        Expect(S.OK, absent="temperatureControlSystems"),
+        f"{_ENT}test_get_sans_tcss",
+    ),
+    Case(
+        "loc_status",
+        Call(M.GET, f"location/{{loc}}/status?{INC_TCS}"),
+        Expect(S.OK, schema=TCC_GET_LOC_STATUS),
+        f"{_GET}test_get_status",
+    ),
+    Case(
+        "loc_status_sans_tcss",
+        Call(M.GET, "location/{loc}/status"),
+        Expect(S.OK, absent="temperatureControlSystems"),
+        f"{_ENT}test_get_sans_tcss",
+    ),
+    Case(
+        "gwy_config",
+        Call(M.GET, f"gateway/{{gwy}}/installationInfo?{INC_TCS}"),
+        Expect(S.OK, schema=TCC_GET_GWY_CONFIG),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "gwy_config_sans_tcss",
+        Call(M.GET, "gateway/{gwy}/installationInfo"),
+        Expect(S.OK, absent="temperatureControlSystems"),
+        f"{_ENT}test_get_sans_tcss",
+    ),
+    Case(
+        "gwy_status",
+        Call(M.GET, f"gateway/{{gwy}}/status?{INC_TCS}"),
+        Expect(S.OK, schema=TCC_GET_GWY_STATUS),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "gwy_status_sans_tcss",
+        Call(M.GET, "gateway/{gwy}/status"),
+        Expect(S.OK, absent="temperatureControlSystems"),
+        f"{_ENT}test_get_sans_tcss",
+    ),
+    Case(
+        "tcs_config",
+        Call(M.GET, "temperatureControlSystem/{tcs}/installationInfo"),
+        Expect(S.OK, schema=TCC_GET_TCS_CONFIG),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "tcs_status",
+        Call(M.GET, "temperatureControlSystem/{tcs}/status"),
+        Expect(S.OK, schema=TCC_GET_TCS_STATUS),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "zon_config",
+        Call(M.GET, "temperatureZone/{zon}/installationInfo"),
+        Expect(S.OK, schema=TCC_GET_ZON_CONFIG),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "zon_status",
+        Call(M.GET, "temperatureZone/{zon}/status"),
+        Expect(S.OK, schema=TCC_GET_ZON_STATUS),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "zon_schedule",
+        Call(M.GET, "temperatureZone/{zon}/schedule"),
+        Expect(S.OK, schema=TCC_GET_ZON_SCHEDULE),
+        f"{_SCH}test_zone_get_schedule",
+    ),
+    Case(
+        "dhw_config",
+        Call(M.GET, "domesticHotWater/{dhw}/installationInfo"),
+        Expect(S.OK, schema=TCC_GET_DHW_CONFIG),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "dhw_status",
+        Call(M.GET, "domesticHotWater/{dhw}/status"),
+        Expect(S.OK, schema=TCC_GET_DHW_STATUS),
+        f"{_ENT}test_get",
+    ),
+    Case(
+        "dhw_schedule",
+        Call(M.GET, "domesticHotWater/{dhw}/schedule"),
+        Expect(S.OK, schema=TCC_GET_DHW_SCHEDULE),
+        f"{_SCH}test_dhw_get_schedule",
+    ),
+    # an unknown path, or a known path without its required query key
+    Case(
+        "unknown_path",
+        Call(M.GET, "userXxxxxxx"),
+        NOT_FOUND_HTML,
+        f"{_GET}test_get_unknown_path",
+    ),
+    Case(
+        "no_user_id",
+        Call(M.GET, "location/installationInfo?xxxxXx=xxxxxxx"),
+        NOT_FOUND_JSON,
+        f"{_GET}test_get_without_query_key",
+    ),
+    Case("loc_no_verb", Call(M.GET, "location/{loc}"), NOT_FOUND_HTML),
+    Case("loc_bad_verb", Call(M.GET, "location/{loc}/xxxxxxx"), NOT_FOUND_HTML),
+    # an id that is not the user's (whether or not it exists)
+    Case(
+        "usr_locations_not_the_users",
+        Call(M.GET, f"location/installationInfo?userId={NOT_THE_USERS_ID}&{INC_TCS}"),
+        UNAUTHORIZED,
+        f"{_GET}test_get_not_the_users",
+    ),
+    Case(
+        "loc_config_not_the_users",
+        Call(M.GET, f"location/{NOT_THE_USERS_ID}/installationInfo?{INC_TCS}"),
+        UNAUTHORIZED,
+    ),
+    Case(  # e.g. a location that the user has since deleted
+        "loc_status_not_the_users",
+        Call(M.GET, f"location/{NOT_THE_USERS_ID}/status?{INC_TCS}"),
+        UNAUTHORIZED,
+        f"{_GET}test_get_status_location_inaccessible",
+    ),
+    Case(
+        "tcs_status_not_the_users",
+        Call(M.GET, f"temperatureControlSystem/{NOT_THE_USERS_ID}/status"),
+        UNAUTHORIZED,
+    ),
+    Case(
+        "zon_status_not_the_users",
+        Call(M.GET, f"temperatureZone/{NOT_THE_USERS_ID}/status"),
+        UNAUTHORIZED,
+    ),
+    Case(
+        "zon_schedule_not_the_users",
+        Call(M.GET, f"temperatureZone/{NOT_THE_USERS_ID}/schedule"),
+        UNAUTHORIZED,
+        f"{_SCH}test_get_schedule_not_the_users",
+    ),
+    Case(
+        "dhw_status_not_the_users",
+        Call(M.GET, f"domesticHotWater/{NOT_THE_USERS_ID}/status"),
+        UNAUTHORIZED,
+    ),
+    Case(
+        "dhw_schedule_not_the_users",
+        Call(M.GET, f"domesticHotWater/{NOT_THE_USERS_ID}/schedule"),
+        UNAUTHORIZED,
+    ),
+    # an id that is not numeric
+    Case(
+        "usr_locations_not_numeric",
+        Call(M.GET, "location/installationInfo?userId=xxxxxxx"),
+        Expect(S.BAD_REQUEST),
+    ),
+    Case(
+        "loc_status_not_numeric",
+        Call(M.GET, "location/xxxxxxx/status"),
+        Expect(S.BAD_REQUEST),
+    ),
+    # an id that is the user's, but of another type of entity
+    Case(
+        "zon_status_of_tcs",
+        Call(M.GET, "temperatureZone/{tcs}/status"),
+        _bad("TemperatureZoneNotFound"),
+        f"{_ENT}test_get_id_of_another_type",
+    ),
+    Case(
+        "zon_schedule_of_tcs",
+        Call(M.GET, "temperatureZone/{tcs}/schedule"),
+        _bad("ScheduleNotFound"),
+        f"{_SCH}test_zone_get_schedule_not_found",
+    ),
+    Case(
+        "dhw_status_of_zon",
+        Call(M.GET, "domesticHotWater/{zon}/status"),
+        _bad("DHWNotFound"),
+        f"{_ENT}test_get_id_of_another_type",
+    ),
+    Case(
+        "dhw_schedule_of_zon",
+        Call(M.GET, "domesticHotWater/{zon}/schedule"),
+        _bad("DHWNotFound"),
+        f"{_SCH}test_dhw_get_schedule_not_found",
+    ),
+    # the wrong method (a GET of a PUT-only URL, or vice versa)
+    Case("tcs_mode", Call(M.GET, _TCS_MODE), NOT_ALLOWED),
+    Case(  # not a 405, unlike the others
+        "zon_heat_setpoint", Call(M.GET, _ZON_MODE), NOT_FOUND_HTML
+    ),
+    Case("dhw_state", Call(M.GET, _DHW_MODE), NOT_ALLOWED),
+    Case("put_usr_account", Call(M.PUT, "userAccount", json={}), NOT_ALLOWED),
+    Case(
+        "put_loc_status",
+        Call(M.PUT, f"location/{{loc}}/status?{INC_TCS}", json={}),
+        NOT_ALLOWED,
+    ),
+    Case(
+        "put_dhw_status",
+        Call(M.PUT, "domesticHotWater/{dhw}/status", json={}),
+        NOT_ALLOWED,
+    ),
+    # comm tasks (of no task, or with a bad id)
+    Case(
+        "task_not_found",
+        Call(M.GET, "commTasks?commTaskId=12345678"),
+        Expect(S.NOT_FOUND, code="CommTaskNotFound"),
+        f"{_TSK}test_get_state_of_bad_id",
+    ),
+    Case(
+        "task_not_numeric",
+        Call(M.GET, "commTasks?commTaskId=ABC"),
+        _bad("InvalidInput"),
+        f"{_TSK}test_get_state_of_bad_id",
+    ),
+    Case(
+        "task_empty",
+        Call(M.GET, "commTasks?commTaskId="),
+        _bad("ParameterIsMissing"),
+        f"{_TSK}test_get_state_of_empty_id",
+    ),
+    Case(
+        "task_no_id",
+        Call(M.GET, "commTasks"),
+        NOT_FOUND_JSON,
+        f"{_TSK}test_get_without_id",
+    ),
+]
+
+PUTS: Final[list[Case]] = [
+    # a TCS's mode
+    Case(
+        "tcs_away_temporary",
+        Call(
+            M.PUT,
+            _TCS_MODE,
+            {"systemMode": "Away", "permanent": False, "timeUntil": "{until}"},
+        ),
+        TASK,
+        f"{_TCS}test_put_mode_temporary",
+    ),
+    Case(
+        "tcs_auto",
+        Call(M.PUT, _TCS_MODE, {"systemMode": "Auto", "permanent": True}),
+        TASK,
+        f"{_TCS}test_put_mode_permanent",
+    ),
+    Case(
+        "tcs_until_time",
+        Call(
+            M.PUT,
+            _TCS_MODE,
+            {"systemMode": "Away", "permanent": False, "untilTime": "{until}"},
+        ),
+        _bad("SystemModeChangeTimeUntilNotSet"),
+        f"{_TCS}test_put_mode_rejected",
+    ),
+    Case(
+        "tcs_empty",
+        Call(M.PUT, _TCS_MODE, {}),
+        _bad("ParameterIsMissing"),
+        f"{_TCS}test_put_mode_rejected",
+    ),
+    Case(
+        "tcs_invalid_mode",
+        Call(M.PUT, _TCS_MODE, {"systemMode": "xxxxx", "permanent": True}),
+        _bad("InvalidInput"),
+        f"{_TCS}test_put_mode_rejected",
+    ),
+    Case(
+        "tcs_cool",
+        Call(M.PUT, _TCS_MODE, {"systemMode": "Cool", "permanent": True}),
+        SERVER_ERROR,
+        f"{_TCS}test_put_mode_not_the_tcss",
+    ),
+    Case(
+        "tcs_not_the_users",
+        Call(
+            M.PUT,
+            f"temperatureControlSystem/{NOT_THE_USERS_ID}/mode",
+            {"systemMode": "Auto", "permanent": True},
+        ),
+        UNAUTHORIZED,
+        f"{_TCS}test_put_mode_not_the_users",
+    ),
+    Case(
+        "tcs_bad_verb",
+        Call(
+            M.PUT,
+            "temperatureControlSystem/{tcs}/systemMode",
+            {"systemMode": "Auto", "permanent": True},
+        ),
+        NOT_FOUND_HTML,
+    ),
+    # a zone's mode
+    Case(
+        "zon_temporary",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {
+                "setpointMode": "TemporaryOverride",
+                "heatSetpointValue": 20.5,
+                "timeUntil": "{until}",
+            },
+        ),
+        TASK,
+        f"{_ZON}test_put_mode",
+    ),
+    Case(
+        "zon_permanent_pascal_case",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {"setpointMode": "PermanentOverride", "HeatSetpointValue": 20.5},
+        ),
+        TASK,
+    ),
+    Case(
+        "zon_follow_schedule",
+        Call(M.PUT, _ZON_MODE, {"setpointMode": "FollowSchedule"}),
+        TASK,
+        f"{_ZON}test_put_mode",
+    ),
+    Case(
+        "zon_no_value",
+        Call(M.PUT, _ZON_MODE, {"setpointMode": "PermanentOverride"}),
+        _bad("HeatSetpointChangeTargetTemperatureNotSet"),
+        f"{_ZON}test_put_mode_rejected",
+    ),
+    Case(
+        "zon_no_until",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {"setpointMode": "TemporaryOverride", "heatSetpointValue": 19.5},
+        ),
+        _bad("HeatSetpointChangeTimeUntilNotSet"),
+        f"{_ZON}test_put_mode_rejected",
+    ),
+    Case(
+        "zon_until_time",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {
+                "setpointMode": "TemporaryOverride",
+                "heatSetpointValue": 19.5,
+                "untilTime": "{until}",
+            },
+        ),
+        _bad("HeatSetpointChangeTimeUntilNotSet"),
+    ),
+    Case(  # lower case is recognised...
+        "zon_lower_case",
+        Call(M.PUT, _ZON_MODE, {"setpointMode": "permanentoverride"}),
+        _bad("HeatSetpointChangeTargetTemperatureNotSet"),
+    ),
+    Case(  # ...but snake_case is not
+        "zon_snake_case",
+        Call(M.PUT, _ZON_MODE, {"setpointMode": "permanent_override"}),
+        _bad("InvalidInput"),
+    ),
+    Case(
+        "zon_advanced_override",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {
+                "setpointMode": "AdvancedOverride",
+                "heatSetpointValue": 20.0,
+                "timeUntil": "{until}",
+            },
+        ),
+        _bad("InvalidInput"),
+        f"{_ZON}test_put_mode_invalid_input",
+    ),
+    Case(
+        "zon_mode_as_int",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {"setpointMode": 4, "heatSetpointValue": 20.0, "timeUntil": "{until}"},
+        ),
+        SERVER_ERROR,
+        f"{_ZON}test_put_mode_as_int",
+    ),
+    Case(
+        "zon_vacation_hold",
+        Call(
+            M.PUT,
+            _ZON_MODE,
+            {
+                "setpointMode": "VacationHold",
+                "heatSetpointValue": 12.0,
+                "timeUntil": "{until}",
+            },
+        ),
+        Expect(S.CREATED, schema=TCC_TASK_RESPONSE, task="Failed"),
+    ),
+    Case(
+        "zon_not_the_users",
+        Call(
+            M.PUT,
+            f"temperatureZone/{NOT_THE_USERS_ID}/heatSetpoint",
+            {"setpointMode": "FollowSchedule"},
+        ),
+        UNAUTHORIZED,
+        f"{_ZON}test_put_mode_not_the_users",
+    ),
+    # a DHW's mode
+    Case(
+        "dhw_temporary",
+        Call(
+            M.PUT,
+            _DHW_MODE,
+            {"mode": "TemporaryOverride", "state": "On", "untilTime": "{until}"},
+        ),
+        TASK,
+        f"{_DHW}test_put_mode",
+    ),
+    Case(
+        "dhw_permanent_pascal_case",
+        Call(M.PUT, _DHW_MODE, {"Mode": "PermanentOverride", "State": "Off"}),
+        TASK,
+    ),
+    Case(
+        "dhw_follow_schedule",
+        Call(M.PUT, _DHW_MODE, {"mode": "FollowSchedule"}),
+        TASK,
+        f"{_DHW}test_put_mode",
+    ),
+    Case(
+        "dhw_empty",
+        Call(M.PUT, _DHW_MODE, {}),
+        _bad("ParameterIsMissing"),
+        f"{_DHW}test_put_mode_parameter_is_missing",
+    ),
+    Case(
+        "dhw_swapped",
+        Call(M.PUT, _DHW_MODE, {"state": "TemporaryOverride", "mode": "Off"}),
+        _bad("InvalidInput"),
+        f"{_DHW}test_put_mode_invalid_input",
+    ),
+    Case(
+        "dhw_no_state",
+        Call(M.PUT, _DHW_MODE, {"mode": "PermanentOverride"}),
+        _bad("DHWStateNotSet"),
+        f"{_DHW}test_put_mode_rejected",
+    ),
+    Case(
+        "dhw_time_until",
+        Call(
+            M.PUT,
+            _DHW_MODE,
+            {"mode": "TemporaryOverride", "state": "On", "timeUntil": "{until}"},
+        ),
+        _bad("DHWUntilTimeNotSet"),
+        f"{_DHW}test_put_mode_rejected",
+    ),
+    Case(
+        "dhw_not_the_users",
+        Call(
+            M.PUT,
+            f"domesticHotWater/{NOT_THE_USERS_ID}/state",
+            {"mode": "FollowSchedule"},
+        ),
+        UNAUTHORIZED,
+        f"{_DHW}test_put_mode_not_the_users",
+    ),
+    Case(
+        "dhw_bad_verb",
+        Call(M.PUT, "domesticHotWater/{dhw}/mode", {"mode": "FollowSchedule"}),
+        NOT_FOUND_HTML,
+    ),
+    # a schedule (PUT as it was got: so a no-op)
+    Case(
+        "put_zon_schedule",
+        Call(M.PUT, "temperatureZone/{zon}/schedule", "{zon_schedule}"),
+        TASK,
+        f"{_SCH}test_zone_set_schedule",
+    ),
+    Case(
+        "put_zon_schedule_empty",
+        Call(M.PUT, "temperatureZone/{zon}/schedule", {}),
+        _bad("DayOfWeekMissing"),
+        f"{_SCH}test_put_schedule_without_days",
+    ),
+    Case(  # without a body (i.e. null)
+        "put_zon_schedule_null",
+        Call(M.PUT, "temperatureZone/{zon}/schedule"),
+        _bad("ParameterIsMissing"),
+        f"{_SCH}test_put_schedule_null",
+    ),
+    Case(
+        "put_zon_schedule_not_the_users",
+        Call(M.PUT, f"temperatureZone/{NOT_THE_USERS_ID}/schedule", "{zon_schedule}"),
+        UNAUTHORIZED,
+        f"{_SCH}test_get_schedule_not_the_users",
+    ),
+    Case(
+        "put_dhw_schedule",
+        Call(M.PUT, "domesticHotWater/{dhw}/schedule", "{dhw_schedule}"),
+        TASK,
+        f"{_SCH}test_dhw_set_schedule",
+    ),
+]
+
+CASES: Final = GETS + PUTS

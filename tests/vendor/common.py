@@ -1,6 +1,7 @@
 """Helpers for the tests against the vendor's real servers (know neither v1 nor v2).
 
-A test replays a recorded request (a Call) and checks the vendor's answer (an Expect).
+A test replays a case's request (a Call) and checks the vendor's answer (an Expect):
+each API's cases are in its tests/restful/v{1,2}/vendor.py (see tests/restful/cases.py).
 The request is made via the client's own session and headers (so with its session id
 or access token), but not via its request methods, so that the vendor's answer is seen
 as is (its status, content type and body).
@@ -16,46 +17,13 @@ import pytest
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from http import HTTPMethod, HTTPStatus
 
     from _evohome.auth import AbstractAuth
-    from _evohome.helpers import Validator
+    from tests.restful.cases import Call, Expect
 
 
 CONTENT_TYPE_HTML: Final = "text/html"
 CONTENT_TYPE_JSON: Final = "application/json"
-
-
-@dataclass(frozen=True)
-class Call:
-    """A request: a method, its URL (relative to the base), and its body (if any).
-
-    The URL and the body are templates: each "{key}" in them is replaced by the value
-    of that key of the live ids (see fill()).
-    """
-
-    method: HTTPMethod
-    url: str
-    json: object = None
-
-
-@dataclass(frozen=True)
-class Expect:
-    """What the vendor answers: its status, and either its code, schema, or HTML.
-
-    - code:   the vendor's error code (of any error, of the list of them)
-    - schema: the validator of a success (a 200 or 201)
-    - html:   its body is HTML (a 404 of an unknown path), not JSON
-    - absent: a key that must not be in its body (e.g. temperatureControlSystems)
-    - task:   (a PUT) the state its comm task is expected to end in, if waited for
-    """
-
-    status: HTTPStatus
-    code: str | None = None
-    schema: Validator[object] | None = None
-    html: bool = False
-    absent: str | None = None
-    task: str = "Succeeded"
 
 
 @dataclass(frozen=True)

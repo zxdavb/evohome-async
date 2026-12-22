@@ -300,8 +300,8 @@ tests/
   public/             # The library's public API, as a consumer uses it (public names only)
   internal/           # The library's internals, and their own logic (any names)
   restful/            # The vendor's RESTful APIs: each URL, request & response, mocked on the wire
-    v1/, v2/          # ...each with vendor.py: its endpoints, conventions & recordings
-  vendor/             # Replays the restful requests against the vendor's servers
+    v1/, v2/          # ...each with vendor.py: its endpoints, conventions, recordings & cases
+  vendor/             # Replays those cases against the vendor's servers
   fixtures_v1/, fixtures_v2/  # The vendor's JSON of many systems, for public & internal
 ```
 
@@ -314,6 +314,13 @@ test by what it touches:
 - else, if the test uses any private name (e.g. `_evohome`, `_get_status`), it belongs
   in `internal` (`tests/public/test_public_names.py` checks that `public` uses none)
 - else, in `public`: a change to it is a change to the public API
+
+Each API's cases (`CASES`, in its `restful/v{1,2}/vendor.py`) are listed once: a
+request, and the vendor's answer. A *recorded* case names the `restful` test that mocks
+its answer (its `mocked_by`, checked by that API's `test_cases.py`); a *probe* is of the
+vendor's API, not of the client's (e.g. a 405, or the casing of a key), so has none.
+`vendor` replays every case, so it covers more than `restful`; an answer that can't be
+replayed (e.g. a 429, a 503, a malformed body, or a timeout) is mocked in `restful` only.
 
 `vendor` is skipped unless `_DBG_USE_REAL_AIOHTTP` (in `tests/const.py`) is set and
 the credentials are in `TEST_USERNAME` / `TEST_PASSWORD`; its PUTs change the system

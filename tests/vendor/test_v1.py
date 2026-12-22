@@ -1,13 +1,14 @@
-"""Replay the recorded v1 requests against the vendor's servers (see tests/restful/v1).
+"""Replay the v1 cases against the vendor's servers (see tests/restful/v1/vendor.py).
 
-Each request is as recorded (with the ids of the user under test), and its answer is
-checked against the recording in status, content type and shape (not values). Every
-PUT is made (as is), so changes the test system; its comm task is checked only if
-_DBG_WAIT_FOR_COMM_TASKS (see conftest.py).
+Each case's request is made as listed (with the ids of the user under test), and its
+answer is checked in status, content type and shape (not values). A recorded case's
+answer is the one that tests/restful mocks; a probe's is of the vendor's API only (so
+this suite covers more than tests/restful). Every PUT is made (as is), so changes the
+test system; its comm task is checked only if _DBG_WAIT_FOR_COMM_TASKS (conftest.py).
 
 A PUT to a device that is not alive (i.e. its gateway is offline) is a 400
 (DeviceIsLost), whatever its body: so a PUT that would be a 201 is expected to be that,
-if its device is lost (the test system's gateway has been offline since 2026-11-04).
+if its device is lost (e.g. the test system's, 2026-11-04 to 13, its gateway offline).
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ from evohomeasync.schemas import (
     TCC_GET_USR_INFO,
     TCC_GET_USR_LOCS,
     TCC_POST_USR_SESSION,
-    TCC_TASK_RESPONSE,
 )
 from tests.const import (
     _DBG_TEST_CRED_URLS,
@@ -37,8 +37,10 @@ from tests.const import (
     URL_BASE_V1,
     URL_CRED_V1,
 )
+from tests.restful.cases import Call, Expect
+from tests.restful.v1.vendor import DEVICE_IS_LOST, GETS, PUTS
 
-from .common import Answer, Call, Expect, check, replay
+from .common import Answer, check, replay
 
 if TYPE_CHECKING:
     import aiohttp
@@ -50,291 +52,12 @@ pytestmark = pytest.mark.skipif(
     not _DBG_USE_REAL_AIOHTTP, reason="requires the vendor's servers"
 )
 
-_NOT_THE_USERS: Final = "123456"  # an id that is not the user's (see vendor.py)
-
 _LOCAL_STRFTIME: Final = "%Y-%m-%dT%H:%M:%S"  # i.e. a nextTime (local, without a Z)
 
-NOT_FOUND_HTML: Final = Expect(S.NOT_FOUND, html=True)
-NOT_FOUND_JSON: Final = Expect(S.NOT_FOUND)
-TASK: Final = Expect(S.CREATED, schema=TCC_TASK_RESPONSE)
-DEVICE_IS_LOST: Final = Expect(S.BAD_REQUEST, code="DeviceIsLost")
-
-
-def _bad(code: str) -> Expect:
-    return Expect(S.BAD_REQUEST, code=code)
-
-
-def _loc(body: object) -> object:
-    """Validate a location (as is a list of one, by its schema)."""
-    return TCC_GET_USR_LOCS([body])
-
-
-ZON_MODE: Final = "devices/{zon}/thermostat/changeableValues/heatSetpoint"
-ZON_VALUES: Final = "devices/{zon}/thermostat/changeableValues"
-DHW_VALUES: Final = "devices/{dhw}/thermostat/changeableValues"
-
-# the GETs (as per test_get.py, test_get_device.py, test_comm_task.py, test_tcs_put.py)
-GETS: Final = [
-    pytest.param(
-        Call(M.GET, "accountInfo"),
-        Expect(S.OK, schema=TCC_GET_USR_INFO),
-        id="account_info",
-    ),
-    pytest.param(
-        Call(M.GET, "locations?userId={usr}&allData=True"),
-        Expect(S.OK, schema=TCC_GET_USR_LOCS),
-        id="locations",
-    ),
-    pytest.param(
-        Call(M.GET, "locations?userId={usr}"),
-        Expect(S.OK, absent='"devices"'),
-        id="locations_sans_all_data",
-    ),
-    pytest.param(
-        Call(M.GET, "locations?locationId={loc}&allData=True"),
-        Expect(S.OK, schema=_loc),
-        id="location",
-    ),
-    pytest.param(
-        Call(M.GET, "locations?locationId={loc}"),
-        Expect(S.OK, absent='"devices"'),
-        id="location_sans_all_data",
-    ),
-    pytest.param(
-        Call(M.GET, "gateways?locationId={loc}&allData=True"),
-        Expect(S.OK),
-        id="gateways",
-    ),
-    pytest.param(
-        Call(M.GET, "gateways?locationId={loc}"),
-        Expect(S.OK, absent='"devices"'),
-        id="gateways_sans_all_data",
-    ),
-    pytest.param(
-        Call(M.GET, "devices?locationId={loc}&allData=True"),
-        Expect(S.OK),
-        id="devices",
-    ),
-    pytest.param(
-        Call(M.GET, "devices?locationId={loc}"),
-        Expect(S.OK, absent='"thermostat"'),
-        id="devices_sans_all_data",
-    ),
-    pytest.param(
-        Call(M.GET, "devices/{zon}"),
-        Expect(S.OK, absent='"thermostat"'),
-        id="device",
-    ),
-    pytest.param(
-        Call(M.GET, "devices/{zon}/thermostat"),
-        Expect(S.OK, absent='"changeableValues"'),
-        id="thermostat",
-    ),
-    pytest.param(Call(M.GET, ZON_VALUES), Expect(S.OK), id="changeable_values"),
-    # the wrong method (a GET of a PUT-only URL, or vice versa)
-    pytest.param(Call(M.GET, ZON_MODE), NOT_FOUND_HTML, id="get_heat_setpoint"),
-    pytest.param(
-        Call(M.PUT, "locations?userId={usr}&allData=True", {}),
-        NOT_FOUND_JSON,
-        id="put_locations",
-    ),
-    # an unknown path, or a known path without its required query key
-    pytest.param(Call(M.GET, "xxxxxxx"), NOT_FOUND_HTML, id="unknown_path"),
-    pytest.param(
-        Call(M.GET, "locations?noSuchKey={usr}"), NOT_FOUND_JSON, id="no_user_id"
-    ),
-    # an id that is not the user's, or is not numeric
-    pytest.param(
-        Call(M.GET, f"locations?userId={_NOT_THE_USERS}&allData=True"),
-        Expect(S.UNAUTHORIZED, code="Unauthorized"),
-        id="locations_not_the_users",
-    ),
-    pytest.param(
-        Call(M.GET, f"locations?userId='{_NOT_THE_USERS}'"),
-        Expect(S.BAD_REQUEST),
-        id="locations_not_numeric",
-    ),
-    # comm tasks (of no task, or with a bad id)
-    pytest.param(
-        Call(M.GET, "commTasks?commTaskId=12345678"),
-        Expect(S.NOT_FOUND, code="CommTaskNotFound"),
-        id="task_not_found",
-    ),
-    pytest.param(
-        Call(M.GET, "commTasks?commTaskId=ABC"),
-        _bad("InvalidInput"),
-        id="task_not_numeric",
-    ),
-    pytest.param(
-        Call(M.GET, "commTasks?commTaskId="), _bad("InvalidInput"), id="task_empty"
-    ),
-    pytest.param(Call(M.GET, "commTasks"), NOT_FOUND_JSON, id="task_no_id"),
-    # the TCS's mode (its URL has been removed)
-    pytest.param(
-        Call(M.GET, "evoTouchSystems?locationId={loc}"),
-        NOT_FOUND_HTML,
-        id="get_tcs_mode",
-    ),
-    pytest.param(
-        Call(
-            M.PUT,
-            "evoTouchSystems?locationId={loc}",
-            {"QuickAction": "Auto", "QuickActionNextTime": None},
-        ),
-        NOT_FOUND_HTML,
-        id="put_tcs_mode",
-    ),
+GETS_V1: Final = [  # i.e. tests/restful/v1/vendor.py's
+    pytest.param(c.call, c.expect, id=c.id) for c in GETS
 ]
-
-# the PUTs of a device (as per test_zone_put.py, test_dhw_put.py), each with the device
-# that it is of (if its PUT is a 201, it is a DeviceIsLost if that device is lost)
-PUTS: Final = [
-    # a zone's setpoint
-    pytest.param(
-        Call(
-            M.PUT,
-            ZON_MODE,
-            {
-                "status": "Temporary",
-                "value": "{zon_setpoint}",
-                "nextTime": "{until_local}",
-            },
-        ),
-        TASK,
-        "zon",
-        id="zon_temporary",
-    ),
-    pytest.param(
-        Call(M.PUT, ZON_MODE, {"Status": "Hold", "Value": "{zon_setpoint}"}),
-        TASK,
-        "zon",
-        id="zon_hold_pascal_case",
-    ),
-    pytest.param(
-        Call(M.PUT, ZON_MODE, {"status": "Scheduled"}),
-        TASK,
-        "zon",
-        id="zon_scheduled",
-    ),
-    pytest.param(  # the older client's body
-        Call(M.PUT, ZON_MODE, {"Value": None, "Status": "Scheduled", "NextTime": None}),
-        TASK,
-        "zon",
-        id="zon_scheduled_older_client",
-    ),
-    pytest.param(
-        Call(
-            M.PUT,
-            ZON_VALUES,
-            {
-                "mode": "{zon_mode}",
-                "heatSetpoint": {
-                    "value": None,
-                    "status": "Scheduled",
-                    "nextTime": None,
-                },
-            },
-        ),
-        TASK,
-        "zon",
-        id="zon_changeable_values",
-    ),
-    pytest.param(
-        Call(M.PUT, ZON_MODE, {"status": "Hold"}),
-        _bad("ParameterIsMissing"),
-        None,
-        id="zon_hold_no_value",
-    ),
-    pytest.param(
-        Call(M.PUT, ZON_MODE, {"STATUS": "hold"}),
-        _bad("ParameterIsMissing"),
-        None,
-        id="zon_hold_upper_lower_case",
-    ),
-    pytest.param(
-        Call(M.PUT, ZON_MODE, {"status": "NoSuchStatus"}),
-        _bad("InvalidInput"),
-        None,
-        id="zon_invalid_status",
-    ),
-    pytest.param(
-        Call(M.PUT, ZON_VALUES, {"mode": "Cool"}),
-        _bad("ThermostatModeNotAllowed"),
-        None,
-        id="zon_mode_not_allowed",
-    ),
-    # a DHW's mode
-    pytest.param(
-        Call(M.PUT, DHW_VALUES, {"mode": "{dhw_mode}"}),
-        TASK,
-        "dhw",
-        id="dhw_mode",
-    ),
-    pytest.param(
-        Call(M.PUT, DHW_VALUES, {"Mode": "{dhw_mode}"}),
-        TASK,
-        "dhw",
-        id="dhw_mode_pascal_case",
-    ),
-    pytest.param(  # the older client's body, without its Status
-        Call(
-            M.PUT,
-            DHW_VALUES,
-            {
-                "Mode": "{dhw_mode}",
-                "NextTime": None,
-                "SpecialModes": None,
-                "HeatSetpoint": None,
-                "CoolSetpoint": None,
-            },
-        ),
-        TASK,
-        "dhw",
-        id="dhw_older_client_sans_status",
-    ),
-    pytest.param(
-        Call(M.PUT, DHW_VALUES, {}),
-        _bad("ParameterIsMissing"),
-        None,
-        id="dhw_empty",
-    ),
-    pytest.param(
-        Call(M.PUT, DHW_VALUES, {"mode": None}),
-        _bad("ParameterIsMissing"),
-        None,
-        id="dhw_mode_null",
-    ),
-    pytest.param(  # on the test system
-        Call(M.PUT, DHW_VALUES, {"mode": "{dhw_mode}", "status": "Hold"}),
-        _bad("ForbiddenParameter"),
-        None,
-        id="dhw_status_forbidden",
-    ),
-    pytest.param(  # on the test system
-        Call(M.PUT, DHW_VALUES, {"mode": "{dhw_mode}", "nextTime": "{until_local}"}),
-        _bad("ForbiddenParameter"),
-        None,
-        id="dhw_next_time_forbidden",
-    ),
-    pytest.param(  # on the test system: the library's set_dhw_auto() (see O1)
-        Call(M.PUT, DHW_VALUES, {"status": "Scheduled", "mode": None}),
-        Expect(S.BAD_REQUEST),
-        None,
-        id="dhw_set_dhw_auto",
-    ),
-    pytest.param(
-        Call(M.PUT, DHW_VALUES, {"mode": "Off"}),
-        _bad("ThermostatModeNotAllowed"),
-        None,
-        id="dhw_mode_not_allowed",
-    ),
-    pytest.param(
-        Call(M.PUT, DHW_VALUES, {"mode": "Auto"}),
-        _bad("InvalidInput"),
-        None,
-        id="dhw_invalid_mode",
-    ),
-]
+PUTS_V1: Final = [pytest.param(c.call, c.expect, c.device, id=c.id) for c in PUTS]
 
 
 @pytest.fixture
@@ -430,7 +153,7 @@ async def _replay_and_check(
         assert state == expect.task, (call, answer)
 
 
-@pytest.mark.parametrize(("call", "expect"), GETS)
+@pytest.mark.parametrize(("call", "expect"), GETS_V1)
 async def test_replay_get(
     auth: Auth,
     ids: dict[str, object],
@@ -442,7 +165,7 @@ async def test_replay_get(
     await _replay_and_check(auth, ids, call, expect)
 
 
-@pytest.mark.parametrize(("call", "expect", "device"), PUTS)
+@pytest.mark.parametrize(("call", "expect", "device"), PUTS_V1)
 async def test_replay_put(
     auth: Auth,
     ids: dict[str, object],
