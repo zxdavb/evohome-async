@@ -6,27 +6,25 @@ import inspect
 import json
 from datetime import datetime as dt
 from functools import cached_property
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-import pytest
 import yaml
 from freezegun.api import FakeDatetime  # to check schedules, setpoints
 
 from _evohome import exceptions as exc
 
 if TYPE_CHECKING:
-    from _evohome.helpers import Validator
+    from pathlib import Path
 
 
-def assert_schema(folder: Path, schema: Validator[object], file_name: str) -> None:
-    if not Path(folder).joinpath(file_name).is_file():
-        pytest.skip(f"No {file_name} in: {folder.name}")
+def has_status(folder: Path) -> bool:
+    """Return False if a v2 fixture has locations, but no status (it is config-only).
 
-    with Path(folder).joinpath(file_name).open() as f:
-        data: dict[str, object] = json.load(f)  # is camelCase, as per vendor's schema
+    Such a fixture can't instantiate a client, so is of no use to most tests.
+    """
 
-    _ = schema(data)
+    locations = json.loads((folder / "user_locations.json").read_text())
+    return not locations or any(folder.glob("status_*.json"))
 
 
 def datetime_representer(dumper: yaml.Dumper, data: dt) -> yaml.nodes.ScalarNode:
@@ -47,12 +45,14 @@ def get_property_methods(obj: object) -> list[str]:
     ]
 
 
-def serializable_attrs(obj: object) -> dict[str, str]:
+def serializable_attrs(
+    obj: object, *, exclude: frozenset[str] = frozenset()
+) -> dict[str, str]:
     """Return a dictionary of serializable attributes of an object."""
 
     result = {}
     for k in get_property_methods(obj) + list(vars(obj).keys()):
-        if not k.startswith("_"):
+        if not k.startswith("_") and k not in exclude:
             try:
                 result[k] = yaml.dump(getattr(obj, k))
             except TypeError:  # non-serializable, e.g. client, gateways, zone_by_name

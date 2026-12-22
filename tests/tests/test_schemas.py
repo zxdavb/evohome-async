@@ -6,7 +6,8 @@ by the factory_* functions) that actually run. A divergence between the two is a
 
 So, check they agree:
 - structurally: the same keys, equally required, nested the same way
-- empirically: the vendor's JSON (the fixtures) is valid per the Tcc*T TypedDicts
+- empirically: the vendor's JSON (the fixtures) is valid per the Tcc*T TypedDicts,
+  and per the (vendor) schemas
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from datetime import datetime as dt
 from typing import (
     TYPE_CHECKING,
     Any,
+    Final,
     NotRequired,
     Required,
     Union,
@@ -39,6 +41,8 @@ from .conftest import FIXTURES_V2
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from _evohome.helpers import Validator
 
 
 # the keys of a mapping, each with its required-ness and the shape of its value
@@ -318,20 +322,41 @@ def test_v2_vendor_typeddicts(
     assert not diffs, "\n".join(diffs)
 
 
-# the vendor's JSON (fixtures), and the schema built from the TypedDict it should match
-FIXTURE_TYPEDDICTS: dict[str, vol.Schema | vol.Any] = {
-    "user_account.json": vol.TypedDictSchema(account.TccUsrAccountResponseT),
-    "user_locations.json": vol.Schema(
-        [vol.TypedDictSchema(config.TccLocConfigResponseT)]
+# the vendor's JSON (fixtures), the schema built from the TypedDict it should match, and
+# the vendor schema (as used by the library) it should be valid against
+FIXTURE_TYPEDDICTS: dict[str, tuple[vol.Schema | vol.Any, Validator[object]]] = {
+    "user_account.json": (
+        vol.TypedDictSchema(account.TccUsrAccountResponseT),
+        account.TCC_GET_USR_ACCOUNT,
     ),
-    "status_*.json": vol.TypedDictSchema(status.TccLocStatusResponseT),
-    "schedule_dhw.json": vol.TypedDictSchema(schedule.TccDhwDailySchedulesT),
-    "schedule_zone.json": vol.TypedDictSchema(schedule.TccZonDailySchedulesT),
-    "schedule_[0-9]*.json": vol.Any(  # a zone's or a DHW's (by its id)
-        vol.TypedDictSchema(schedule.TccZonDailySchedulesT),
+    "user_locations.json": (
+        vol.Schema([vol.TypedDictSchema(config.TccLocConfigResponseT)]),
+        config.TCC_GET_USR_LOCATIONS,
+    ),
+    "status_*.json": (
+        vol.TypedDictSchema(status.TccLocStatusResponseT),
+        status.TCC_GET_LOC_STATUS,
+    ),
+    "schedule_dhw.json": (
         vol.TypedDictSchema(schedule.TccDhwDailySchedulesT),
+        schedule.TCC_GET_DHW_SCHEDULE,
+    ),
+    "schedule_zone.json": (
+        vol.TypedDictSchema(schedule.TccZonDailySchedulesT),
+        schedule.TCC_GET_ZON_SCHEDULE,
+    ),
+    "schedule_[0-9]*.json": (  # a zone's or a DHW's (by its id)
+        vol.Any(
+            vol.TypedDictSchema(schedule.TccZonDailySchedulesT),
+            vol.TypedDictSchema(schedule.TccDhwDailySchedulesT),
+        ),
+        vol.Any(schedule.TCC_GET_ZON_SCHEDULE, schedule.TCC_GET_DHW_SCHEDULE),
     ),
 }
+
+
+# a fixture valid per its Tcc*T, but not per the vendor schema (its setpoint is too low)
+_INVALID_PER_VENDOR_SCHEMA: Final = frozenset({"system_006/schedule_zone.json"})
 
 
 @pytest.mark.parametrize(
@@ -346,6 +371,18 @@ def test_v2_fixtures_typeddicts(
     pattern: str,
     path: Path,
 ) -> None:
-    """Test the vendor's JSON (as per the fixtures) is valid per the Tcc*T."""
+    """Test the vendor's JSON (as per the fixtures) is valid per the Tcc*T.
 
-    FIXTURE_TYPEDDICTS[pattern](json.loads(path.read_text()))
+    And per the vendor schema, as that is what the library uses.
+    """
+
+    typeddict_schema, vendor_schema = FIXTURE_TYPEDDICTS[pattern]
+
+    typeddict_schema(json.loads(path.read_text()))
+
+    if f"{path.parent.name}/{path.name}" not in _INVALID_PER_VENDOR_SCHEMA:
+        vendor_schema(json.loads(path.read_text()))
+        return
+
+    with pytest.raises(vol.Invalid):  # a deliberately invalid fixture (see its README)
+        vendor_schema(json.loads(path.read_text()))

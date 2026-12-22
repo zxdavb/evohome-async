@@ -1,4 +1,7 @@
-"""Test the v2 schemas against fixtures of the vendor's JSON."""
+"""Test that the v2 fixtures are plausible (beyond being valid per the schemas).
+
+That every fixture is valid per the schemas is tested by test_schemas.py.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from evohomeasync2.schemas.account import TCC_GET_USR_ACCOUNT
 from evohomeasync2.schemas.config import TCC_GET_USR_LOCATIONS
 from evohomeasync2.schemas.const import (
     S2_ALLOWED_SYSTEM_MODES,
@@ -16,9 +18,7 @@ from evohomeasync2.schemas.const import (
     S2_TEMPERATURE_CONTROL_SYSTEMS,
     TccSystemMode,
 )
-from evohomeasync2.schemas.status import factory_loc_status
 
-from .common import assert_schema
 from .conftest import FIXTURES_V2 as FIXTURES
 
 # every TCS seen in the wild has one of each (see: TccSystemMode)
@@ -37,22 +37,6 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     metafunc.parametrize(
         "fixture_folder", sorted(folders), ids=(p.name for p in sorted(folders))
     )
-
-
-def test_user_account(
-    fixture_folder: Path,
-) -> None:
-    """Test the user account schema against the corresponding JSON."""
-
-    assert_schema(fixture_folder, TCC_GET_USR_ACCOUNT, "user_account.json")
-
-
-def test_user_locations(
-    fixture_folder: Path,
-) -> None:
-    """Test the user locations (config) schema against the corresponding JSON."""
-
-    assert_schema(fixture_folder, TCC_GET_USR_LOCATIONS, "user_locations.json")
 
 
 def test_user_locations_system_modes(
@@ -78,14 +62,3 @@ def test_user_locations_system_modes(
 
             assert modes.intersection(_ON_MODES), f"No on mode in: {sorted(modes)}"
             assert modes.intersection(_OFF_MODES), f"No off mode in: {sorted(modes)}"
-
-
-def test_location_status(
-    fixture_folder: Path,
-) -> None:
-    """Test the location (status) schema against the corresponding JSON."""
-
-    SCH_STATUS = factory_loc_status()
-
-    for p in Path(fixture_folder).glob("status_*.json"):
-        assert_schema(fixture_folder, SCH_STATUS, p.name)

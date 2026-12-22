@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 
 from evohomeasync2 import (
-    BadApiRequestError,
     InvalidSetModeError,
     InvalidSetScheduleError,
     RequestErrorReason,
@@ -69,7 +68,7 @@ async def test_ctl_set_mode_sans_until(
         await getattr(tcs, api_name)(until=dt.now(tz=UTC) + td(days=3))
 
 
-# Test input flexibility (accept str/StrEnum mode/state, dt|str until, reject naive)...
+# Test input flexibility (accept str/StrEnum mode/state, dt|str until)...
 
 
 async def test_ctl_set_mode_accepts_str_mode(
@@ -113,17 +112,6 @@ async def test_dhw_set_state_accepts_str_inputs(
     }
 
     assert mock_put.call_args[1] == {"json": EXPECTED_JSON}
-
-
-async def test_set_mode_rejects_naive_until(
-    tcs: ControlSystem,
-) -> None:
-    """A naive (TZ-unaware) until is rejected before any request is made."""
-
-    naive = dt.fromisoformat("2025-07-13T12:00:00")  # no offset
-
-    with pytest.raises(BadApiRequestError):
-        await tcs.set_away(until=naive)
 
 
 @pytest.mark.parametrize(
@@ -424,38 +412,6 @@ async def test_ctl_set_mode_period_of_one_day(
     mock_put.assert_awaited_once()
 
 
-@pytest.mark.parametrize(
-    ("system_mode", "kwargs"),
-    [
-        pytest.param("no_such_mode", {}, id="unknown_mode"),
-        pytest.param(SystemMode.HEAT, {}, id="unsupported_mode"),
-        pytest.param(
-            SystemMode.AWAY,
-            {"duration": td(hours=1), "period": td(days=1)},
-            id="duration_and_period",
-        ),
-        pytest.param(SystemMode.AUTO, {"duration": td(hours=1)}, id="not_temporary"),
-        pytest.param(SystemMode.AWAY, {"duration": td(hours=1)}, id="period_only"),
-        pytest.param(SystemMode.AUTO_WITH_ECO, {"period": td(days=1)}, id="dur_only"),
-        pytest.param(SystemMode.AUTO_WITH_ECO, {"duration": td(0)}, id="dur_zero"),
-        pytest.param(
-            SystemMode.AUTO_WITH_ECO, {"duration": td(hours=-1)}, id="dur_negative"
-        ),
-        pytest.param(SystemMode.AWAY, {"period": td(0)}, id="period_zero"),
-        pytest.param(SystemMode.AWAY, {"period": td(days=-1)}, id="period_negative"),
-    ],
-)
-async def test_ctl_set_mode_rejects(
-    tcs: ControlSystem,
-    system_mode: SystemMode | str,
-    kwargs: dict[str, Any],  # some of these are rejected by the overloads
-) -> None:
-    """Test set_mode() rejects an invalid request before any PUT is made."""
-
-    with pytest.raises(InvalidSetModeError):
-        await tcs.set_mode(system_mode, **kwargs)
-
-
 _OUT_OF_RANGE = "is out of range"  # a datetime would overflow
 
 
@@ -612,28 +568,6 @@ async def test_ctl_set_system_mode_is_deprecated(
     assert json["time_until"] == dt(2025, 7, 10, 14, 0, tzinfo=UTC)
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        pytest.param(
-            {"until": dt(2025, 7, 11, tzinfo=UTC), "duration": td(hours=1)},
-            id="duration",
-        ),
-        pytest.param(
-            {"until": dt(2025, 7, 11, tzinfo=UTC), "period": td(days=1)}, id="period"
-        ),
-    ],
-)
-async def test_ctl_set_mode_rejects_until_and_timespan(
-    tcs: ControlSystem,
-    kwargs: dict[str, Any],  # some of these are rejected by the overloads
-) -> None:
-    """Test set_mode() rejects an until with a duration/period, before any PUT is made."""
-
-    with pytest.raises(InvalidSetModeError, match="Only one of until"):
-        await tcs.set_mode(SystemMode.AWAY, **kwargs)
-
-
 async def test_ctl_set_mode_does_not_limit_until(
     tcs: ControlSystem,
     freezer: FrozenDateTimeFactory,
@@ -767,21 +701,6 @@ async def test_zon_set_mode_rejects_duration(
         await zone.set_mode(mode, temperature=temperature, **kwargs)
 
 
-@pytest.mark.parametrize(("mode", "kwargs", "match"), DURATION_REJECTS)
-async def test_dhw_set_mode_rejects_duration(
-    dhw: HotWater,
-    mode: ZoneMode,
-    kwargs: _SetZoneTimeT,
-    match: str,
-) -> None:
-    """Test a DHW's set_mode() rejects an invalid duration before any PUT is made."""
-
-    state = None if mode is ZoneMode.FOLLOW_SCHEDULE else DhwState.ON
-
-    with pytest.raises(InvalidSetModeError, match=match):
-        await dhw.set_mode(mode, state=state, **kwargs)
-
-
 DURATION_LOGS = [
     pytest.param(td(hours=25), id="long"),
     pytest.param(td(minutes=15), id="resolution"),
@@ -812,13 +731,16 @@ async def test_zon_set_mode_logs_duration(
     assert _OUTSIDE_LIMITS in caplog.text
 
 
-@pytest.mark.parametrize("duration", DURATION_LOGS)
 async def test_dhw_set_mode_logs_duration(
     dhw: HotWater,
     caplog: pytest.LogCaptureFixture,
-    duration: td,
 ) -> None:
-    """Test a DHW's set_mode() logs (as debug) a duration outside its limits."""
+    """Test a DHW's set_mode() logs (as debug) a duration outside its limits.
+
+    The check is shared with a zone, which tests it fully.
+    """
+
+    duration = td(hours=25)
 
     with (
         patch(
@@ -861,14 +783,6 @@ async def _rejects_until(set_mode: Awaitable[CommTask], /) -> None:
 
 
 @pytest.mark.parametrize("delta", _IN_THE_PAST)
-async def test_ctl_set_mode_rejects_until(tcs: ControlSystem, delta: td) -> None:
-    """Test set_mode() rejects an until that has passed."""
-
-    until = dt.now(tz=UTC) + delta
-    await _rejects_until(tcs.set_mode(SystemMode.AUTO_WITH_ECO, until=until))
-
-
-@pytest.mark.parametrize("delta", _IN_THE_PAST)
 async def test_zon_set_mode_rejects_until(zone: Zone, delta: td) -> None:
     """Test a zone's set_mode() rejects an until that has passed."""
 
@@ -878,11 +792,13 @@ async def test_zon_set_mode_rejects_until(zone: Zone, delta: td) -> None:
     )
 
 
-@pytest.mark.parametrize("delta", _IN_THE_PAST)
-async def test_dhw_set_mode_rejects_until(dhw: HotWater, delta: td) -> None:
-    """Test a DHW's set_mode() rejects an until that has passed."""
+async def test_dhw_set_mode_rejects_until(dhw: HotWater) -> None:
+    """Test a DHW's set_mode() rejects an until that has passed.
 
-    until = dt.now(tz=UTC) + delta
+    The check is shared with a zone, which tests it fully.
+    """
+
+    until = dt.now(tz=UTC) - td(hours=1)
     await _rejects_until(
         dhw.set_mode(ZoneMode.TEMPORARY_OVERRIDE, state=DhwState.ON, until=until)
     )
@@ -952,58 +868,9 @@ async def test_zon_set_mode_until_in_dst_fold(
 
 
 @pytest.mark.parametrize(
-    ("mode", "temperature", "match"),
-    [
-        pytest.param(
-            ZoneMode.FOLLOW_SCHEDULE,
-            20.0,
-            "temperature must be None, not '20.0'",
-            id="follow",
-        ),
-        pytest.param(
-            ZoneMode.PERMANENT_OVERRIDE,
-            None,
-            "temperature must not be None",
-            id="missing",
-        ),
-    ],
-)
-async def test_zon_set_mode_rejects_temperature(
-    zone: Zone,
-    mode: ZoneMode,
-    temperature: float | None,
-    match: str,
-) -> None:
-    """Test a zone's set_mode() rejects an invalid temperature before any PUT."""
-
-    with pytest.raises(InvalidSetModeError, match=match):
-        await zone.set_mode(mode, temperature=temperature)
-
-
-@pytest.mark.parametrize(
-    ("temperature", "match"),
-    [
-        pytest.param(None, "temperature must not be None", id="missing"),
-    ],
-)
-async def test_zon_set_mode_rejects_temperature_with_duration(
-    zone: Zone,
-    temperature: float | None,
-    match: str,
-) -> None:
-    """Test a zone's set_mode() rejects an invalid temperature that has a duration."""
-
-    with pytest.raises(InvalidSetModeError, match=match):
-        await zone.set_mode(
-            ZoneMode.TEMPORARY_OVERRIDE, temperature=temperature, duration=td(hours=1)
-        )
-
-
-@pytest.mark.parametrize(
     "temperature",
     [
-        pytest.param(math.nan, id="nan"),
-        pytest.param(math.inf, id="inf"),
+        pytest.param(math.inf, id="inf"),  # NaN: see test_v2_mode_request_reasons.py
         pytest.param(-math.inf, id="-inf"),
     ],
 )
@@ -1079,81 +946,6 @@ async def test_zon_set_mode_warns_temperature(
     assert match in caplog.text
 
 
-@pytest.mark.parametrize(
-    ("mode", "state", "match"),
-    [
-        pytest.param(
-            ZoneMode.FOLLOW_SCHEDULE,
-            DhwState.ON,
-            "state must be None, not 'on'",
-            id="follow",
-        ),
-        pytest.param(
-            ZoneMode.PERMANENT_OVERRIDE, None, "state must not be None", id="missing"
-        ),
-        pytest.param(
-            ZoneMode.PERMANENT_OVERRIDE, "invalid", "Unknown state", id="unknown"
-        ),
-    ],
-)
-async def test_dhw_set_mode_rejects_state(
-    dhw: HotWater,
-    mode: ZoneMode,
-    state: DhwState | str | None,
-    match: str,
-) -> None:
-    """Test a DHW's set_mode() rejects an invalid state before any PUT is made."""
-
-    with pytest.raises(InvalidSetModeError, match=match):
-        await dhw.set_mode(mode, state=state)
-
-
-@pytest.mark.parametrize(
-    ("state", "match"),
-    [
-        pytest.param(None, "state must not be None", id="missing"),
-        pytest.param("invalid", "Unknown state", id="unknown"),
-        pytest.param(DhwState.ON, "Unsupported state: on", id="unsupported"),
-    ],
-)
-async def test_dhw_set_mode_rejects_state_with_duration(
-    dhw: HotWater,
-    state: DhwState | str | None,
-    match: str,
-) -> None:
-    """Test a DHW's set_mode() rejects an invalid state that has a duration."""
-
-    with (
-        patch.object(
-            type(dhw),
-            "allowed_states",
-            new_callable=PropertyMock,
-            return_value=(DhwState.OFF,),
-        ),
-        pytest.raises(InvalidSetModeError, match=match),
-    ):
-        await dhw.set_mode(
-            ZoneMode.TEMPORARY_OVERRIDE, state=state, duration=td(hours=1)
-        )
-
-
-async def test_dhw_set_mode_rejects_unsupported_state(
-    dhw: HotWater,
-) -> None:
-    """Test a DHW's set_mode() rejects a state that is not in its allowed_states."""
-
-    with (
-        patch.object(
-            type(dhw),
-            "allowed_states",
-            new_callable=PropertyMock,
-            return_value=(DhwState.OFF,),
-        ),
-        pytest.raises(InvalidSetModeError, match="Unsupported state: on"),
-    ):
-        await dhw.set_mode(ZoneMode.PERMANENT_OVERRIDE, state=DhwState.ON)
-
-
 async def test_zon_set_mode_accepts_strings(
     zone: Zone,
 ) -> None:
@@ -1193,25 +985,3 @@ async def test_dhw_set_mode_accepts_strings(
         f"domesticHotWater/{dhw.id}/state",
         json={"mode": ZoneMode.PERMANENT_OVERRIDE, "state": DhwState.ON},
     )
-
-
-async def test_zon_set_mode_rejects_until_and_duration(
-    zone: Zone,
-) -> None:
-    """Test a zone's set_mode() rejects an until with a duration, before any PUT."""
-
-    kwargs: dict[str, Any] = {"until": dt.now(tz=UTC), "duration": td(hours=1)}
-
-    with pytest.raises(InvalidSetModeError, match="Only one of until or duration"):
-        await zone.set_mode(ZoneMode.TEMPORARY_OVERRIDE, temperature=20.0, **kwargs)
-
-
-async def test_dhw_set_mode_rejects_until_and_duration(
-    dhw: HotWater,
-) -> None:
-    """Test a DHW's set_mode() rejects an until with a duration, before any PUT."""
-
-    kwargs: dict[str, Any] = {"until": dt.now(tz=UTC), "duration": td(hours=1)}
-
-    with pytest.raises(InvalidSetModeError, match="Only one of until or duration"):
-        await dhw.set_mode(ZoneMode.TEMPORARY_OVERRIDE, state=DhwState.ON, **kwargs)

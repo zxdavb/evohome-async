@@ -290,10 +290,6 @@
     ),
   ])
 # ---
-# name: test_system_warnings[system_005]
-  list([
-  ])
-# ---
 # name: test_system_warnings[system_006]
   list([
     tuple(

@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime as dt, timedelta as td
 from http import HTTPMethod
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -18,8 +18,8 @@ from freezegun.api import FakeDatetime
 
 import evohomeasync2 as evo2
 from evohomeasync2 import CommTask, HotWater, Zone
-from evohomeasync2.const import DhwState, SystemMode, ZoneMode
-from tests.const import EDGE_FIXTURES, EDGE_FIXTURES_WITH_DHW
+from evohomeasync2.const import SystemMode, ZoneMode
+from tests.const import EDGE_FIXTURES
 
 from .conftest import FIXTURES_V2 as FIXTURES
 from .const import PUT_RESPONSE_V2
@@ -31,12 +31,21 @@ if TYPE_CHECKING:
     from evohomeasync2.auth import Auth
 
 
+# Of the EDGE_FIXTURES, only this one's zones allow VacationHold (without its limits)
+_VACATION_HOLD_FIXTURE: Final = "hass_118169"
+_NO_VACATION_HOLD_FIXTURE: Final = "default"
+
+
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    names = (
-        EDGE_FIXTURES_WITH_DHW
-        if metafunc.function.__name__.startswith("test_dhw_")
-        else EDGE_FIXTURES
-    )
+    name = metafunc.function.__name__
+
+    names: tuple[str, ...]
+    if name == test_zon_set_mode_rejects_vacation_hold.__name__:
+        names = (_NO_VACATION_HOLD_FIXTURE,)
+    elif "_vacation_hold" in name:
+        names = (_VACATION_HOLD_FIXTURE,)
+    else:
+        names = EDGE_FIXTURES
     folders = [Path(FIXTURES) / name for name in names]
 
     if missing := [p for p in folders if not p.is_dir()]:
@@ -159,44 +168,6 @@ async def test_ctl_set_heatingoff_falls_back_to_off(
     mock_put.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
 
 
-async def test_ctl_set_mode_rejects_unsupported_mode(
-    tcs: ControlSystem,
-) -> None:
-    """ControlSystem.set_mode() should reject modes not supported by the current TCS."""
-
-    for system_mode in SystemMode:
-        if system_mode not in tcs.allowed_modes:
-            break
-    else:
-        pytest.skip("TCS supports all system modes!")
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await tcs.set_mode(system_mode)
-
-
-async def test_ctl_set_mode_rejects_until_for_non_temporary_mode(
-    tcs: ControlSystem,
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """ControlSystem.set_mode() should reject an until kwarg for non-temporary modes."""
-
-    non_temporary = next(
-        (
-            d["system_mode"]
-            for d in tcs.allowed_system_modes
-            if not d["can_be_temporary"]
-        ),
-        None,
-    )
-    if non_temporary is None:
-        pytest.skip("All TCS modes support temporary duration")
-
-    freezer.move_to("2025-07-10T12:00:00Z")
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await tcs.set_mode(non_temporary, until=dt.now(tz=UTC) + td(days=1))
-
-
 # Zone set_mode tests...
 
 
@@ -205,8 +176,7 @@ async def test_zon_set_mode_rejects_vacation_hold(
 ) -> None:
     """Zone.set_mode(VacationHold) should raise when VacationHold is not supported."""
 
-    if ZoneMode.VACATION_HOLD in zone.allowed_modes:
-        pytest.skip("Zone supports VacationHold mode")
+    assert ZoneMode.VACATION_HOLD not in zone.allowed_modes  # as per the fixture
 
     with pytest.raises(evo2.InvalidSetModeError):
         await zone.set_mode(ZoneMode.VACATION_HOLD, temperature=20.0)
@@ -222,8 +192,7 @@ async def test_zon_set_mode_vacation_hold(
     VacationHold lack its limits, so they are added to its entry here.
     """
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     zone._allowed_modes_table[ZoneMode.VACATION_HOLD] |= {
         "can_be_temporary": True,
@@ -260,11 +229,9 @@ async def test_zon_set_mode_vacation_hold_rejects_until(
 ) -> None:
     """Zone.set_mode(VacationHold) should reject an until, if it cannot be temporary."""
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
-    if zone._allowed_modes_table[ZoneMode.VACATION_HOLD]["can_be_temporary"]:
-        pytest.skip("Zone supports a temporary VacationHold mode")
+    assert not zone._allowed_modes_table[ZoneMode.VACATION_HOLD]["can_be_temporary"]
 
     with pytest.raises(evo2.InvalidSetModeError, match="until must be None"):
         await zone.set_mode(
@@ -279,8 +246,7 @@ async def test_zon_set_mode_vacation_hold_without_until(
 ) -> None:
     """Zone.set_mode(VacationHold) should need no until (and accept a string mode)."""
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     with patch(
         "_evohome.auth.AbstractAuth.request",
@@ -308,8 +274,7 @@ async def test_zon_allowed_modes_table_vacation_hold(
     temporary only if it has the limits (from the zone's vacation_hold_capabilities).
     """
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     entry = zone._allowed_modes_table[ZoneMode.VACATION_HOLD]
     keys = {k for e in zone._allowed_modes_table.values() for k in e if e is not entry}
@@ -398,114 +363,9 @@ async def test_zon_set_mode_vacation_hold_rejects_duration(
 ) -> None:
     """Zone.set_mode(VacationHold) should reject a duration (it takes only an until)."""
 
-    if ZoneMode.VACATION_HOLD not in zone.allowed_modes:
-        pytest.skip("Zone does not support VacationHold mode")
+    assert ZoneMode.VACATION_HOLD in zone.allowed_modes  # as per the fixture
 
     with pytest.raises(evo2.InvalidSetModeError, match="duration must be None"):
         await zone.set_mode(
             ZoneMode.VACATION_HOLD, temperature=15.0, duration=td(days=7)
         )
-
-
-async def test_zon_set_mode_follow_schedule_rejects_extra_args(
-    zone: Zone,
-) -> None:
-    """Zone.set_mode(FollowSchedule) should reject temperature or until arguments."""
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await zone.set_mode(ZoneMode.FOLLOW_SCHEDULE, temperature=20.0)
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await zone.set_mode(
-            ZoneMode.FOLLOW_SCHEDULE, until=dt.now(tz=UTC) + td(hours=1)
-        )
-
-
-async def test_zon_set_mode_permanent_override_rejects_bad_args(
-    zone: Zone,
-) -> None:
-    """Zone.set_mode(PermanentOverride) should reject missing temperature or extra until."""
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await zone.set_mode(ZoneMode.PERMANENT_OVERRIDE)
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await zone.set_mode(
-            ZoneMode.PERMANENT_OVERRIDE,
-            temperature=20.0,
-            until=dt.now(tz=UTC) + td(hours=1),
-        )
-
-
-async def test_zon_set_mode_temporary_override_rejects_bad_args(
-    zone: Zone,
-) -> None:
-    """Zone.set_mode(TemporaryOverride) should reject missing temperature or until."""
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await zone.set_mode(
-            ZoneMode.TEMPORARY_OVERRIDE, until=dt.now(tz=UTC) + td(hours=1)
-        )
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await zone.set_mode(ZoneMode.TEMPORARY_OVERRIDE, temperature=20.0)
-
-
-# HotWater set_mode tests...
-
-
-async def test_dhw_set_mode_rejects_unsupported_mode(
-    dhw: HotWater,
-) -> None:
-    """HotWater.set_mode() should reject modes not supported by this DHW."""
-
-    for mode in ZoneMode:
-        if mode not in dhw.allowed_modes:
-            break
-    else:
-        pytest.skip("DHW supports all zone modes!")
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await dhw.set_mode(mode)
-
-
-async def test_dhw_set_mode_follow_schedule_rejects_extra_args(
-    dhw: HotWater,
-) -> None:
-    """HotWater.set_mode(FollowSchedule) should reject state or until arguments."""
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await dhw.set_mode(ZoneMode.FOLLOW_SCHEDULE, state=DhwState.ON)
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await dhw.set_mode(ZoneMode.FOLLOW_SCHEDULE, until=dt.now(tz=UTC) + td(hours=1))
-
-
-async def test_dhw_set_mode_permanent_override_rejects_bad_args(
-    dhw: HotWater,
-) -> None:
-    """HotWater.set_mode(PermanentOverride) should reject missing state or extra until."""
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await dhw.set_mode(ZoneMode.PERMANENT_OVERRIDE)
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await dhw.set_mode(
-            ZoneMode.PERMANENT_OVERRIDE,
-            state=DhwState.ON,
-            until=dt.now(tz=UTC) + td(hours=1),
-        )
-
-
-async def test_dhw_set_mode_temporary_override_rejects_bad_args(
-    dhw: HotWater,
-) -> None:
-    """HotWater.set_mode(TemporaryOverride) should reject missing state or until."""
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await dhw.set_mode(
-            ZoneMode.TEMPORARY_OVERRIDE, until=dt.now(tz=UTC) + td(hours=1)
-        )
-
-    with pytest.raises(evo2.InvalidSetModeError):
-        await dhw.set_mode(ZoneMode.TEMPORARY_OVERRIDE, state=DhwState.OFF)

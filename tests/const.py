@@ -40,8 +40,6 @@ TEST_LOC_IDX: Final = 0  # the test account has only one location
 # the fixtures (folders of tests/tests/fixtures_v2) used by test_v2_apis_edges.py, as
 # they have old/new system modes, to test fallback and error handling logic
 EDGE_FIXTURES: Final = ("default", "hass_118169")
-# ...of which, those with a DHW (for its test_dhw_* tests, as hass_118169 has no DHW)
-EDGE_FIXTURES_WITH_DHW: Final = ("default",)
 
 #
 # vendors API URLs - the older API
