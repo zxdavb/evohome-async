@@ -16,7 +16,7 @@ from aiohttp import hdrs
 from _evohome.auth import AbstractAuth
 from _evohome.const import HEADERS_BASE, HEADERS_CRED
 from _evohome.credentials import CredentialsManagerBase
-from _evohome.helpers import convert_keys_to_snake_case, redact
+from _evohome.helpers import convert_keys_to_snake_case, redact, redact_secrets
 
 from . import exceptions as exc
 from .const import URL_BASE, URL_CRED, URL_USR_ACCOUNT
@@ -232,6 +232,7 @@ class AbstractTokenManager(CredentialsManagerBase, ABC):
 
         except vol.Invalid as err:
             self._logger.warning(f"POST {url}: payload may be invalid: {err}")
+            self._logger.debug(f"POST {url}: {redact_secrets(response)}")
 
         tokens = convert_keys_to_snake_case(response)
 
@@ -239,13 +240,13 @@ class AbstractTokenManager(CredentialsManagerBase, ABC):
         expires_in = tokens.get(OAUTH_EXPIRES_IN)
         refresh_token = tokens.get(OAUTH_REFRESH_TOKEN)
 
-        if not (  # the warning above (if any) will have said what is invalid
+        if not (  # what is invalid will have been logged, above (but not any secrets)
             isinstance(access_token, str)
             and isinstance(expires_in, int)
             and isinstance(refresh_token, str)
         ):
             raise exc.AuthenticationFailedError(
-                "Authenticator response is invalid: it lacks a valid "  # don't show it
+                "Authenticator response is invalid: it lacks a valid "
                 f"{OAUTH_ACCESS_TOKEN}, {OAUTH_EXPIRES_IN} and/or {OAUTH_REFRESH_TOKEN}",
                 reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
             )

@@ -14,7 +14,7 @@ import probatio as vol
 from _evohome.auth import AbstractAuth
 from _evohome.const import HEADERS_BASE, HEADERS_CRED
 from _evohome.credentials import CredentialsManagerBase
-from _evohome.helpers import convert_keys_to_snake_case, redact
+from _evohome.helpers import convert_keys_to_snake_case, redact, redact_secrets
 
 from . import exceptions as exc
 from .const import SZ_LATEST_EULA_ACCEPTED, URL_ACCOUNT_INFO, URL_BASE, URL_CRED
@@ -180,17 +180,18 @@ class AbstractSessionManager(CredentialsManagerBase, ABC):
 
         except vol.Invalid as err:
             self._logger.warning(f"POST {url}: payload may be invalid: {err}")
+            self._logger.debug(f"POST {url}: {redact_secrets(response)}")
 
         session = convert_keys_to_snake_case(response)
 
         session_id = session.get(SZ_SESSION_ID)
         user_info = session.get(SZ_USER_INFO)
 
-        if not (  # the warning above (if any) will have said what is invalid
+        if not (  # what is invalid will have been logged, above (but not any secrets)
             isinstance(session_id, str) and isinstance(user_info, Mapping)
         ):
             raise exc.AuthenticationFailedError(
-                "Authenticator response is invalid: it lacks a valid "  # don't show it
+                "Authenticator response is invalid: it lacks a valid "
                 f"{SZ_SESSION_ID} and/or {SZ_USER_INFO}",
                 reason=ApiCallErrorReason.AUTH_RESPONSE_INVALID,
             )

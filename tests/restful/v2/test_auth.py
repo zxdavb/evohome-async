@@ -43,6 +43,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from _evohome.const import HINT_BAD_CREDS
+from _evohome.helpers import redact_secrets
 from evohomeasync2 import (
     ApiCallErrorReason,
     ApiConnectionFailedError,
@@ -515,7 +516,7 @@ async def test_password_grant_token_invalid(
     mock.post(URL_CRED_V2, payload=payload)
 
     with (
-        caplog.at_level(logging.WARNING),
+        caplog.at_level(logging.DEBUG),
         pytest.raises(AuthenticationFailedError) as err,
     ):
         await token_manager.fetch_access_token()
@@ -525,6 +526,7 @@ async def test_password_grant_token_invalid(
     assert token_manager.is_token_valid() is False
 
     assert "payload may be invalid" in caplog.text
+    assert str(redact_secrets(payload)) in caplog.text  # so it can be debugged
 
     for secret in (TOKEN["access_token"], TOKEN["refresh_token"]):
         assert str(secret) not in err.value.message

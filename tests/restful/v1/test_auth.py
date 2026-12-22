@@ -324,10 +324,12 @@ async def test_session_rate_limited(
 async def test_session_response_invalid(
     session_manager: SessionManager,
     mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A 200 without all of a (valid) session is an AuthenticationFailedError.
 
-    Its message does not have the response, as that may include a session id.
+    Its message does not have the response, as that may include a session id (it is
+    logged at debug level, but redacted).
     """
 
     session_manager.clear_session_id()
@@ -335,13 +337,18 @@ async def test_session_response_invalid(
     # there is a session id, but no (valid) user info
     mock.post(URL_CRED_V1, payload={"sessionId": "SECRET-ID", "userInfo": None})
 
-    with pytest.raises(AuthenticationFailedError) as err:
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(AuthenticationFailedError) as err,
+    ):
         await session_manager.fetch_session_id()
 
     assert type(err.value) is AuthenticationFailedError
     assert err.value.status is None  # the request did not fail
     assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
     assert "SECRET-ID" not in err.value.message
+    assert "SECRET-ID" not in caplog.text
+    assert "{'sessionId': '*********', 'userInfo': None}" in caplog.text
     assert session_manager.session_id == ""
 
 
