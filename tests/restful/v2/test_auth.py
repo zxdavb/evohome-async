@@ -304,22 +304,11 @@ async def test_password_grant_invalid_concurrently(
 
     _clear_tokens(token_manager)
 
-    real_fetch = token_manager._fetch_access_token
-
-    async def _fetch_access_token(
-        credentials: dict[str, str],
-    ) -> None:
-        for _ in range(3):  # yield, so that the other callers queue behind this one
-            await asyncio.sleep(0)
-        await real_fetch(credentials)  # the real POST, so it raises
-
     mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
 
+    # the POST yields (see mock), so the other callers queue behind the first
     with (
         caplog.at_level(logging.DEBUG),  # the hint is logged at DEBUG
-        patch.object(
-            token_manager, "_fetch_access_token", side_effect=_fetch_access_token
-        ) as fetch,
         patch.object(
             token_manager, "save_access_token", new_callable=AsyncMock
         ) as save,
@@ -331,18 +320,14 @@ async def test_password_grant_invalid_concurrently(
 
         assert all(isinstance(r, BadUserCredentialsError) for r in results)
         assert len(mock.requests[(HTTPMethod.POST, URL_CRED_V2)]) == 1
-        assert fetch.call_count == 1
         save.assert_not_awaited()
         assert [r.message for r in caplog.records].count(HINT_BAD_CREDS) == 1
 
         # a failure is shared only with the callers queued behind it, not later ones
-        fetch.reset_mock()
         mock.post(URL_CRED_V2, status=HTTPStatus.BAD_REQUEST, payload=_INVALID_GRANT)
 
         with pytest.raises(BadUserCredentialsError):
             await token_manager.get_access_token()
-
-        fetch.assert_called_once()
 
     posts = mock.requests[(HTTPMethod.POST, URL_CRED_V2)]
     assert [p["data"] for p in posts] == [_PASSWORD_GRANT, _PASSWORD_GRANT]  # 2 POSTs
