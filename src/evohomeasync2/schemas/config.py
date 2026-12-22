@@ -115,12 +115,13 @@ if TYPE_CHECKING:
 _MAX_HEAT_SETPOINT_LOWER: Final = 21.0
 _MAX_HEAT_SETPOINT_UPPER: Final = 35.0
 
-_MIN_HEAT_SETPOINT_LOWER: Final = 4.5
-_MIN_HEAT_SETPOINT_UPPER: Final = 21.0
-
 # a ghost zone may have a minHeatSetpoint of 0.0 (see #391): it has to be valid, as it is
 # only after validation that such a zone is identified, and ignored
 _MIN_HEAT_SETPOINT_GHOST: Final = 0.0
+
+_MIN_HEAT_SETPOINT_LOWER: Final = 4.5  # evohome is 5.0
+_MIN_HEAT_SETPOINT_UPPER: Final = 21.0
+
 
 _VALUE_RESOLUTIONS: Final = (0.1, 0.5, 1.0)  # of a zone's setpoint (and its schedule's)
 
