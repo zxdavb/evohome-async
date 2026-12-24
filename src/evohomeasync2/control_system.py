@@ -181,19 +181,19 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
         Some systems support a subset of these modes:
         "allowed_system_modes": [
-            {"system_mode": "HeatingOff",    "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "Auto",          "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "AutoWithReset", "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "AutoWithEco",   "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Duration", "maxDuration":  "1.00:00:00", "timingResolution":   "01:00:00"},
-            {"system_mode": "Away",          "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Period",   "maxDuration": "99.00:00:00", "timingResolution": "1.00:00:00"},
-            {"system_mode": "DayOff",        "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Period",   "maxDuration": "99.00:00:00", "timingResolution": "1.00:00:00"},
-            {"system_mode": "Custom",        "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Period",   "maxDuration": "99.00:00:00", "timingResolution": "1.00:00:00"}
+            {"system_mode": "heating_off",      "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "auto",             "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "auto_with_reset",  "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "auto_with_eco",    "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "duration", "max_duration":  "1.00:00:00", "timing_resolution":   "01:00:00"},
+            {"system_mode": "away",             "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "period",   "max_duration": "99.00:00:00", "timing_resolution": "1.00:00:00"},
+            {"system_mode": "day_off",          "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "period",   "max_duration": "99.00:00:00", "timing_resolution": "1.00:00:00"},
+            {"system_mode": "custom",           "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "period",   "max_duration": "99.00:00:00", "timing_resolution": "1.00:00:00"}
         ]
 
         Other systems support only these:
         "allowed_system_modes": [
-            {"system_mode": "Off",           "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "Heat",          "can_be_permanent": true, "can_be_temporary": false}
+            {"system_mode": "off",              "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "heat",             "can_be_permanent": true, "can_be_temporary": false}
         ]
         """
 

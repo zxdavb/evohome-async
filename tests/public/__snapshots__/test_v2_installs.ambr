@@ -3605,7 +3605,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
@@ -6777,7 +6777,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
@@ -7757,7 +7757,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
@@ -8820,7 +8820,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
@@ -10018,7 +10018,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
@@ -18898,7 +18898,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
@@ -22016,7 +22016,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
@@ -23834,7 +23834,7 @@
   
     ''',
     'type': '''
-      DomesticHotWater
+      domestic_hot_water
       ...
   
     ''',
