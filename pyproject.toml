@@ -55,7 +55,7 @@ dev = [
   "pytest-freezer>=0.4.9",
   "pytest-sugar>=1.1.1",
   "pytest-xdist>=3.9.0",
-  "syrupy>=7.0.4",
+  "syrupy>=8.0.1",
   # build/deploy
   "hatch>=1.18.2",
 ]
