@@ -23883,7 +23883,8 @@
       - fault_type: !!python/object/apply:evohomeasync2.const.FaultType
         - ch_valve_communication_lost
         since: '2026-10-08T21:03:47+01:00'
-      - fault_type: temp_control_system_communication_lost
+      - fault_type: !!python/object/apply:evohomeasync2.const.FaultType
+        - temp_control_system_communication_lost
         since: '2026-10-10T16:15:28+01:00'
   
     ''',
@@ -23979,7 +23980,8 @@
       - fault_type: !!python/object/apply:evohomeasync2.const.FaultType
         - ch_valve_communication_lost
         since: '2026-10-08T21:03:47+01:00'
-      - fault_type: temp_control_system_communication_lost
+      - fault_type: !!python/object/apply:evohomeasync2.const.FaultType
+        - temp_control_system_communication_lost
         since: '2026-10-10T16:15:28+01:00'
       system_id: '3744416'
       system_mode_status:
