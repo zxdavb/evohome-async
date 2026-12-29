@@ -243,7 +243,7 @@ class FaultType(StrEnum):  # NOTE: This list is incomplete
     SYS_B_SR = camel_to_snake(TccFaultType.SYS_B_SR)
     SYS_C_CL = camel_to_snake(TccFaultType.SYS_C_CL)
     TCS_X_CL = camel_to_snake(TccFaultType.TCS_X_CL)
-    # TCS_X_LB = camel_to_snake(TccFaultType.TCS_X_LB)  # extrapolated
+    # S_X_LB = camel_to_snake(TccFaultType.S_X_LB)  # extrapolated
     ZON_A_CL = camel_to_snake(TccFaultType.ZON_A_CL)
     ZON_A_LB = camel_to_snake(TccFaultType.ZON_A_LB)
     ZON_S_CL = camel_to_snake(TccFaultType.ZON_S_CL)
