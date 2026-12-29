@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime as dt
 from functools import cached_property
 from typing import TYPE_CHECKING, Final
 
@@ -97,3 +98,4 @@ class Gateway(ActiveFaultsBase[EvoGwyStatusT]):
             SZ_GATEWAY_ID: status[SZ_GATEWAY_ID],
             SZ_ACTIVE_FAULTS: status[SZ_ACTIVE_FAULTS],
         }
+        self._status_last_updated = dt.now(tz=UTC)

@@ -147,6 +147,7 @@ class Location(EntityBase[EvoLocStatusT]):
 
         self._config: EvoLocConfigT = config[SZ_LOCATION_INFO]  # ?exclude TZ/DST
         self._stale_config: str | None = None  # the last warning, so is logged once
+        self._status_last_fetched: dt | None = None  # None: not fetched (successfully)
 
         self._tzinfo = tzinfo or EvoZoneInfo(
             time_zone_info=config[SZ_LOCATION_INFO][SZ_TIME_ZONE],
@@ -259,6 +260,19 @@ class Location(EntityBase[EvoLocStatusT]):
 
     # Status (state) attrs & methods...
 
+    @property
+    def status_last_fetched(self) -> dt | None:
+        """Return when the status was last fetched (in UTC), or None if it never was.
+
+        It is the time of the last successful get_status(), which also updates the
+        location's gateways, their TCSs, and their DHW/zones. The status is kept until
+        the next one, however old it becomes.
+
+        NOTE: a gateway, TCS, DHW or zone that is missing from the vendor's response
+        keeps its old status, even though this time advances (see get_status()).
+        """
+        return self._status_last_fetched
+
     async def get_status(
         self,
         *,
@@ -344,12 +358,14 @@ class Location(EntityBase[EvoLocStatusT]):
         try:
             self._update_status(status)
         except exc.StaleConfigError as err:  # the other entities have been updated
+            self._status_last_fetched = dt.now(tz=UTC)
             if raise_on_stale_config:
                 raise
             if err.message != self._stale_config:  # only log it once
                 self._logger.warning(err.message)
             self._stale_config = err.message
         else:
+            self._status_last_fetched = dt.now(tz=UTC)
             self._stale_config = None
 
         return status
@@ -415,6 +431,7 @@ class Location(EntityBase[EvoLocStatusT]):
         self._status = {
             SZ_LOCATION_ID: status[SZ_LOCATION_ID],
         }
+        self._status_last_updated = dt.now(tz=UTC)
 
         if missing := self._missing_from_status(status):
             raise exc.StaleConfigError(
