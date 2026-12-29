@@ -43,13 +43,13 @@ from evohomeasync2 import (
     SystemMode,
 )
 from evohomeasync2.schemas.account import TCC_FAILURE_RESPONSE
-from evohomeasync2.schemas.const import TccFailureCode, TccSystemMode
-from evohomeasync2.schemas.state import TccSetTcsModeT
+from evohomeasync2.schemas.const import TccFailureCode, TccSystemMode, TccZoneMode
+from evohomeasync2.schemas.state import TccSetDhwModeT, TccSetTcsModeT
 from tests.const import URL_BASE_V2
 from tests.managers import HEADERS_AUTH_V2
 from tests.restful.helpers import key
 
-from .vendor import NOT_THE_USERS_ID, TCS_ID, USR_ACCOUNT
+from .vendor import DHW_ID, NOT_THE_USERS_ID, TCS_ID, USR_ACCOUNT
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -68,6 +68,7 @@ _NOW: Final = "2026-11-01T12:00:00+00:00"  # a time in GMT (the location's TZ)
 TASK: Final[TccTaskResponseT] = {"id": "1668279943"}
 
 URL_TCS_MODE: Final = f"{URL_BASE_V2}/temperatureControlSystem/{TCS_ID}/mode"
+URL_DHW_STATE: Final = f"{URL_BASE_V2}/domesticHotWater/{DHW_ID}/state"
 
 # provenance: the old tests_rf/test_v2_urls_auth.py (a PUT of {})
 _PARAMETERS_ARE_MISSING: Final[list[TccFailureResponseT]] = [
@@ -141,11 +142,6 @@ async def test_put_mode_temporary(
             lambda tcs: tcs.set_heatingoff(),
             TccSetTcsModeT(systemMode=TccSystemMode.HEATING_OFF, permanent=True),
             id="set_heatingoff",
-        ),
-        pytest.param(  # the TCS has AutoWithReset, so it is not emulated
-            lambda tcs: tcs.reset(),
-            TccSetTcsModeT(systemMode=TccSystemMode.AUTO_WITH_RESET, permanent=True),
-            id="reset",
         ),
         pytest.param(  # a duration ends that long from now
             lambda tcs: tcs.set_mode(SystemMode.AUTO_WITH_ECO, duration=td(hours=1)),
@@ -222,6 +218,41 @@ async def test_set_mode(
     mock.assert_called_once_with(
         URL_TCS_MODE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=body
     )
+
+
+async def test_reset(
+    tcs: ControlSystem,
+    mock: AioResponses,
+) -> None:
+    """A reset is a PUT of the TCS's mode, then one of the DHW's (so two comm tasks).
+
+    The TCS has AutoWithReset, so it is not emulated (there are no PUTs of the zones).
+    """
+
+    dhw_task: TccTaskResponseT = {"id": "1668279944"}
+
+    mock.put(URL_TCS_MODE, status=HTTPStatus.CREATED, payload=TASK)
+    mock.put(URL_DHW_STATE, status=HTTPStatus.CREATED, payload=dhw_task)
+
+    tasks = await tcs.reset()
+
+    assert list(mock.requests) == [  # in this order
+        key(HTTPMethod.PUT, URL_TCS_MODE),
+        key(HTTPMethod.PUT, URL_DHW_STATE),
+    ]
+    mock.assert_called_with(
+        URL_TCS_MODE,
+        HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
+        json=TccSetTcsModeT(systemMode=TccSystemMode.AUTO_WITH_RESET, permanent=True),
+    )
+    mock.assert_called_with(
+        URL_DHW_STATE,
+        HTTPMethod.PUT,
+        headers=HEADERS_AUTH_V2,
+        json=TccSetDhwModeT(mode=TccZoneMode.FOLLOW_SCHEDULE),
+    )
+    assert [t.id for t in tasks] == [TASK["id"], dhw_task["id"]]
 
 
 @pytest.mark.parametrize(

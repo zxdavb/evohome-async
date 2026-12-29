@@ -421,13 +421,20 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
     async def reset(self) -> list[CommTask]:
         """Set the TCS to auto mode (and set DHW/all zones to FollowSchedule mode).
 
-        Some systems do not support 'AutoWithReset' mode, so it is emulated (with one
-        PUT for the TCS, and one for each zone/DHW). Return the vendor's comm tasks.
+        If the TCS supports 'AutoWithReset' mode, there is one PUT for the TCS, and one
+        for the DHW (if any). Otherwise, that mode is emulated (with one PUT for the TCS,
+        and one for each zone/DHW). Return the vendor's comm tasks, in that order.
         """
 
         # some systems have "AutoWithReset" mode...
         if SystemMode.AUTO_WITH_RESET in self.allowed_modes:
-            return [await self.set_mode(SystemMode.AUTO_WITH_RESET)]
+            tasks = [await self.set_mode(SystemMode.AUTO_WITH_RESET)]
+
+            # this mode is reported to leave any DHW override in place
+            if self.hotwater is not None:
+                tasks.append(await self.hotwater.reset())
+
+            return tasks
 
         self._logger.debug(
             f"{self}: Emulating {SZ_SYSTEM_MODE}: {SystemMode.AUTO_WITH_RESET}..."
