@@ -430,7 +430,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         if SystemMode.AUTO_WITH_RESET in self.allowed_modes:
             tasks = [await self.set_mode(SystemMode.AUTO_WITH_RESET)]
 
-            # this mode is reported to leave any DHW override in place
+            # this mode leaves a temporary DHW override in place (seen 2026-12-30)
             if self.hotwater is not None:
                 tasks.append(await self.hotwater.reset())
 

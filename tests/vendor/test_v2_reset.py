@@ -7,9 +7,13 @@ tests/const.py), and see conftest.py for the credentials:
 
     pytest tests/vendor/test_v2_reset.py -v -rs
 
-The TCS must have AutoWithReset as one of its allowed modes. For one that doesn't, the
-vendor accepts that mode anyway, and its comm task succeeds, but nothing is reset (seen
-2026-12-29). So the first zone is also given an override, to show the mode had an effect.
+A TCS can honour AutoWithReset even if it isn't one of its allowed modes, as listed by the
+vendor (seen 2026-12-30), so it is used regardless. The first zone is also given an
+override, to show that the mode had an effect: this can be some time after its comm task
+has succeeded. Other modes (e.g. AutoWithEco) also clear a zone's temporary override.
+
+The overrides are temporary: AutoWithReset was seen to clear a permanent one of the DHW
+(once, 2026-12-30), but AutoWithEco was not.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ if TYPE_CHECKING:
 
     from evohome_cli.auth import TokenCacheManager
     from evohomeasync2 import CommTask, HotWater, Zone
+    from evohomeasync2.typedefs import EvoAllowedSystemModesT
 
 
 pytestmark = pytest.mark.skipif(
@@ -49,18 +54,26 @@ _OFFLINE_FAULTS: Final = (
     "temp_control_system_communication_lost",
 )
 
-_TIMEOUT_STATUS: Final = 20  # secs, for a status to show the effect of a comm task
-_SETTLE_TIME: Final = 15  # secs, before concluding that an override was left in place
+# as it is in the config of a TCS that lists it
+_AUTO_WITH_RESET: Final[EvoAllowedSystemModesT] = {
+    "system_mode": SystemMode.AUTO_WITH_RESET,
+    "can_be_permanent": True,
+    "can_be_temporary": False,
+}
+
+_TIMEOUT_STATUS: Final = 90  # secs, for a status to show the effect of a comm task
+_SETTLE_TIME: Final = 60  # secs, before concluding that an override was left in place
 
 
 @pytest.fixture
 async def tcs(
     credentials_manager: TokenCacheManager,
     client_session: aiohttp.ClientSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> ControlSystem:
     """Return the TCS under test, in auto mode, with its first zone & DHW overridden.
 
-    Skip the test if the TCS has no DHW, no AutoWithReset mode, or is offline.
+    Skip the test if the TCS has no DHW, or is offline.
     """
 
     ec2 = evo2.EvohomeClient(credentials_manager, websession=client_session)
@@ -72,8 +85,15 @@ async def tcs(
     if tcs.hotwater is None:
         pytest.skip(f"{tcs} has no DHW")
 
-    if SystemMode.AUTO_WITH_RESET not in tcs.allowed_modes:
-        pytest.skip(f"{tcs} does not have {SystemMode.AUTO_WITH_RESET}")
+    # so that reset() uses AutoWithReset, rather than emulates it (the other attrs are
+    # derived from this one, when first used)
+    if all(
+        m["system_mode"] != SystemMode.AUTO_WITH_RESET for m in tcs.allowed_system_modes
+    ):
+        monkeypatch.setattr(
+            tcs, "allowed_system_modes", (*tcs.allowed_system_modes, _AUTO_WITH_RESET)
+        )
+    assert SystemMode.AUTO_WITH_RESET in tcs.allowed_modes
 
     await tcs.location.get_status()
 
@@ -144,7 +164,7 @@ def _is_overridden(
 async def test_auto_with_reset_leaves_dhw_override(
     tcs: ControlSystem,
 ) -> None:
-    """The vendor's AutoWithReset resets the zones, but not the DHW.
+    """The vendor's AutoWithReset leaves a temporary override of the DHW in place.
 
     If this fails as the DHW was reset, then reset() needn't also reset the DHW.
     """
