@@ -12,7 +12,8 @@ They are grouped by what the caller can do about them:
   │   ├── AuthenticationFailedError
   │   │   └── BadUserCredentialsError     # correct credentials before trying again
   │   ├── ApiCallRejectedError
-  │   └── CommTaskFailedError             # a PUT was accepted, but its task failed
+  │   ├── CommTaskFailedError             # a PUT was accepted, but its task failed
+  │   └── SchedulesNotRestoredError       # some of a TCS's schedules (says which)
   │
   ├── BadApiRequestError                  # the arguments are unusable (no API call)
   │   ├── InvalidSetModeError
@@ -41,7 +42,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, NotRequired, TypedDict
 from aiohttp import hdrs
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     import aiohttp
 
@@ -129,6 +130,7 @@ class ApiCallErrorReason(StrEnum):
     RATE_LIMITED = "api_rate_limited"  # a 429
     REQUEST_REJECTED = "api_request_rejected"  # a 4xx (other than a 401 or a 429)
     RESPONSE_NOT_JSON = "api_response_not_json"  # incl. invalid JSON, or null
+    SCHEDULES_NOT_RESTORED = "api_schedules_not_restored"  # some, or all of them
     SERVER_ERROR = "api_server_error"  # a 5xx (e.g. 502 Bad Gateway)
     UNAUTHORIZED = "api_unauthorized"  # a 401 (e.g. an id not the user's)
 
@@ -350,6 +352,38 @@ class CommTaskFailedError(ApiCallFailedError):
     _default_reason: ClassVar[ApiCallErrorReason] = ApiCallErrorReason.COMM_TASK_FAILED
 
 
+class SchedulesNotRestoredError(ApiCallFailedError):
+    """Some (or all) of a TCS's schedules were not restored, or may not have been.
+
+    The zones/DHW are listed by their ids, so that callers need not parse the message:
+      failed:        those that were not restored, each with its error
+      unconfirmed:   those that may have been restored, or not (e.g. their comm task
+                     took too long, or the controller has lost communications)
+      not_attempted: those that were not tried, as the restore was stopped by an error
+                     that would recur (e.g. no connection, or a TimeoutError as the
+                     gateway did not respond): that is the __cause__
+
+    Any others were restored. It is safe to restore the same backup again.
+    """
+
+    _default_reason: ClassVar[ApiCallErrorReason] = (
+        ApiCallErrorReason.SCHEDULES_NOT_RESTORED
+    )
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        failed: Mapping[str, EvohomeError] | None = None,
+        unconfirmed: Sequence[str] = (),
+        not_attempted: Sequence[str] = (),
+    ) -> None:
+        super().__init__(message)
+        self.failed: dict[str, EvohomeError] = dict(failed or {})
+        self.unconfirmed: tuple[str, ...] = tuple(unconfirmed)
+        self.not_attempted: tuple[str, ...] = tuple(not_attempted)
+
+
 # 2. Response failures: there was a reply, but it is not as expected; trying again will
 #    not help, as either the vendor's JSON or this library's schemas must change. Can be:
 #    a) failing schema validation (immediately after a HTTP GET), or (later on)
@@ -481,6 +515,7 @@ class RequestErrorReason(StrEnum):
     # other requests
     DATETIME_INVALID = "set_datetime_invalid"  # e.g. a string that is not a datetime
     SCHEDULE_INVALID = "set_schedule_invalid"  # e.g. not JSON (or not serializable)
+    SCHEDULE_UNMATCHED = "set_schedule_unmatched"  # e.g. of a zone not in the config
     TIMEZONE_REQUIRED = "set_timezone_required"  # a datetime is naive (has no tzinfo)
 
 

@@ -59,6 +59,7 @@ from .exceptions import (
     NotFetchedError,
     RequestErrorReason,
     ResponseErrorReason,
+    SchedulesNotRestoredError,
     StaleConfigError,
 )
 from .gateway import Gateway
@@ -126,6 +127,7 @@ __all__ = [  # noqa: RUF022
     "NotFetchedError",
     "RequestErrorReason",
     "ResponseErrorReason",
+    "SchedulesNotRestoredError",
     "StaleConfigError",
 ]
 

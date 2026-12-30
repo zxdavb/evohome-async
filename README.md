@@ -110,12 +110,20 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 
 `ControlSystem.set_schedules()` restores them:
 
-- by default, a schedule is matched to a zone/DHW by its id, and names are ignored
+- by default, a schedule is matched to a zone/DHW by its id (if a zone's name differs, its schedule is still restored, with a warning)
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-The format is checked first, including that each schedule has every day of the week (or is empty): if any of it is invalid, `InvalidSetScheduleError` is raised, and nothing is restored.
+The backup is checked first. If any of it is invalid (e.g. a schedule must have every day of the week, or be empty), or is beyond the limits of its zone/DHW (the number of switchpoints per day), or doesn't match a zone/DHW of the TCS, `InvalidSetScheduleError` is raised, and nothing is restored. Times must be whole minutes: if any isn't a multiple of its zone's timing resolution (usually 10 minutes), it is still restored, with a warning. A zone/DHW that isn't in the backup is left as it is, with a warning.
 
-A schedule that doesn't match is skipped, and a zone/DHW without a schedule is left as it is, each with a warning. `set_schedules()` returns `True` only if every schedule was restored.
+The schedules are then restored one at a time, waiting for each to finish. This usually takes 5-30 seconds per zone, so it can take minutes. If one fails, the others are still restored, but an error that would recur (e.g. no connection, or a zone with no result after 2 minutes) stops the restore. If any weren't restored, `SchedulesNotRestoredError` is raised at the end, and lists them by id:
+
+- `failed`: a dict of those that weren't restored, each with its error
+- `unconfirmed`: those that may have been restored, or not
+- `not_attempted`: those that weren't tried, as the restore was stopped (the reason is the error's `__cause__`)
+
+It is safe to restore the same backup again.
+
+> **NOTE:** success is not proof that the controller has the schedules. If it is off (but its gateway is on), the vendor accepts them, but they are lost, and it may take 15 minutes for the vendor to notice. If the vendor has noticed (an active fault), there is a warning, and all the schedules are `unconfirmed`. To be sure, check a schedule on the controller's screen.
 
 > **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 

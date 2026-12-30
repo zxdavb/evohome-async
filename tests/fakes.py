@@ -20,7 +20,7 @@ import pytest
 from _evohome import exceptions as exc
 from _evohome.helpers import convert_keys_to_snake_case
 from evohomeasync import EvohomeClient as EvohomeClientV1
-from evohomeasync2 import EvohomeClient as EvohomeClientV2
+from evohomeasync2 import ControlSystem, EvohomeClient as EvohomeClientV2, Gateway
 from tests.common import get_loc
 from tests.managers import (
     SessionManager,
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from aiohttp.typedefs import StrOrURL
 
     from _evohome.helpers import Validator
-    from evohomeasync2 import ControlSystem, HotWater, Location, Zone
+    from evohomeasync2 import HotWater, Location, Zone
     from evohomeasync2.auth import Auth
 
 
@@ -80,6 +80,20 @@ def put_requests() -> Generator[AsyncMock]:
         return_value=PUT_RESPONSE_V2,
     ) as mock:
         yield mock
+
+
+@pytest.fixture
+def no_faults() -> Generator[None]:
+    """Have no active faults of any v2 gateway or TCS, whatever their status says.
+
+    Some of the systems have lost communications, so no restore can be confirmed.
+    """
+
+    with (
+        patch.object(Gateway, "active_faults", ()),
+        patch.object(ControlSystem, "active_faults", ()),
+    ):
+        yield
 
 
 @pytest.fixture  # @pytest_asyncio.fixture(scope="session", loop_scope="session")
@@ -223,6 +237,14 @@ def auth_get(
     return recording_get
 
 
+def _get_comm_task[T](url: str, schema: Validator[T]) -> T:
+    """Return the comm task of any PUT (see PUT_RESPONSE_V2), as having succeeded."""
+
+    # f"commTasks?commTaskId={task_id}"
+    task_id = url.rsplit("=", maxsplit=1)[-1]
+    return schema({"commtask_id": task_id, "state": "Succeeded"})
+
+
 def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
     """Return a mock of Auth.get() for both v1 and v2 API."""
 
@@ -275,7 +297,9 @@ def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
         schema: Validator[T],
     ) -> T:
         try:
-            return _get(url, schema)
+            return (
+                _get_comm_task(url, schema) if "commTasks" in url else _get(url, schema)
+            )
         except vol.Invalid as err:  # as does Auth.get()
             raise exc.BadApiResponseError(
                 f"GET {url}: response is invalid: {err}"

@@ -212,29 +212,8 @@ async def test_set_schedules_without_ids(
 
     put_requests.assert_not_awaited()
 
-    assert await tcs.set_schedules(backup, match_by_name=True) is True
+    await tcs.set_schedules(backup, match_by_name=True)
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
-
-
-async def test_set_schedules_unmatched(
-    put_requests: AsyncMock,
-    tcs: ControlSystem,
-    zone: Zone,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """A schedule without a match is skipped, and makes the result False."""
-
-    backup = await tcs.get_schedules()
-    del backup["dhw"]
-    backup["zones"] = [
-        sch | {"zone_id": id_}
-        for sch, id_ in zip(backup["zones"][:2], (zone.id, "1234567"), strict=True)
-    ]
-
-    assert await tcs.set_schedules(backup) is False
-
-    put_requests.assert_awaited_once()  # the PUT of the zone
-    assert "Ignoring schedule of 1234567" in caplog.text
 
 
 async def test_set_schedules_partial(
@@ -250,11 +229,11 @@ async def test_set_schedules_partial(
     del backup["dhw"]
     backup["zones"] = [s for s in backup["zones"] if s["zone_id"] == zone.id]
 
-    assert await tcs.set_schedules(backup) is True
+    await tcs.set_schedules(backup)
 
     put_requests.assert_awaited_once()
-    assert f"No schedule restored to {dhw.id}" in caplog.text
-    assert f"No schedule restored to {zone.id}" not in caplog.text
+    assert f"No schedule to restore to {dhw.id}" in caplog.text
+    assert f"No schedule to restore to {zone.id}" not in caplog.text
 
 
 async def test_get_schedules_omits_missing(
@@ -298,7 +277,7 @@ async def test_schedules_keep_empty(
     assert backup["zones"][0]["zone_id"] == zone.id
     assert backup["zones"][0]["daily_schedules"] == []
 
-    assert await tcs.set_schedules(backup) is True
+    await tcs.set_schedules(backup)
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
 
 

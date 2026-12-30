@@ -35,6 +35,9 @@ a multiple of the timingResolution (06:33:00), two switchpoints at the same time
 heatSetpoint above the maximum (99.0) are a 201. Switchpoints that are out of order are
 also a 201, and a GET then returns them sorted.
 
+The controller has such times too, exactly as they were sent (its screen showed 06:33,
+08:05 and 22:01, for a zone with a timingResolution of 00:10:00).
+
 A GET returns the new schedule as soon as it is PUT, while its comm task is still
 Created. So it shows what the vendor's server was sent, not what the controller has.
 

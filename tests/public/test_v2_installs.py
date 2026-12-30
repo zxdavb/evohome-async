@@ -138,7 +138,7 @@ async def test_system_snapshot(
                 assert yaml.dump(zones, indent=4) == snapshot(name=f"loc_{loc.id}_zon")
 
 
-@pytest.mark.usefixtures("put_requests")
+@pytest.mark.usefixtures("no_faults", "put_requests")
 async def test_system_schedules(
     ec2: EvohomeClientV2,
     freezer: FrozenDateTimeFactory,
@@ -158,11 +158,14 @@ async def test_system_schedules(
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
 
-    result = await tcs.set_schedules(schedules)
-    assert result is True
+    await tcs.set_schedules(schedules)
 
-    result = await tcs.set_schedules(schedules, match_by_name=True)
-    assert result is True
+    # names must be unique to be matched by, e.g. those of system_004 are not
+    if len({z.name for z in tcs.zones}) == len(tcs.zones):
+        await tcs.set_schedules(schedules, match_by_name=True)
+    else:
+        with pytest.raises(exc.InvalidSetScheduleError):
+            await tcs.set_schedules(schedules, match_by_name=True)
 
     data = []
     for z in tcs.zones:
@@ -204,7 +207,7 @@ async def test_entity_config(
     assert all(z.config[SZ_ZONE_ID] == z.id for z in tcs.zones)
 
 
-@pytest.mark.usefixtures("put_requests")
+@pytest.mark.usefixtures("no_faults", "put_requests")
 @pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
 async def test_restore_schedules(
     ec2: EvohomeClientV2,
@@ -234,7 +237,6 @@ async def test_restore_schedules(
         backup[SZ_DHW][SZ_DHW_ID] = f"9{backup[SZ_DHW][SZ_DHW_ID]}"
 
     with patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock:
-        result = await tcs.set_schedules(backup, match_by_name=match_by_name)
+        await tcs.set_schedules(backup, match_by_name=match_by_name)
 
-    assert result is True
     mock.assert_awaited_once()

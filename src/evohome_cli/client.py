@@ -14,7 +14,14 @@ import aiohttp
 import asyncclick as click
 
 from _evohome.helpers import redact_secrets
-from evohomeasync2 import ControlSystem, EvohomeClient, HotWater, Zone
+from evohomeasync2 import (
+    ControlSystem,
+    EvohomeClient,
+    HotWater,
+    InvalidSetScheduleError,
+    SchedulesNotRestoredError,
+    Zone,
+)
 from evohomeasync2.const import (
     SZ_LOCATION_ID,
     SZ_LOCATION_INFO,
@@ -429,8 +436,10 @@ async def set_schedules(
 
     click.echo("Uploading TCS schedules...", err=True)
 
-    if not await tcs.set_schedules(json.loads(content)):
-        raise click.ClickException("Schedule restore completed with errors.")
+    try:
+        await tcs.set_schedules(json.loads(content))
+    except (InvalidSetScheduleError, SchedulesNotRestoredError) as err:
+        raise click.ClickException(str(err)) from err
 
 
 @cli.command()

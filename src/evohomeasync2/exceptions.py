@@ -35,6 +35,7 @@ from _evohome.exceptions import (
     NotFetchedError,
     RequestErrorReason,
     ResponseErrorReason,
+    SchedulesNotRestoredError,
     StaleConfigError,
     VendorErrorT,
     deprecated_getattr,
@@ -76,6 +77,7 @@ __all__ = [
     "NotFetchedError",
     "RequestErrorReason",
     "ResponseErrorReason",
+    "SchedulesNotRestoredError",
     "StaleConfigError",
     "VendorErrorT",
 ]

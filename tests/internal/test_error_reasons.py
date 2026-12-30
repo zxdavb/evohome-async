@@ -115,6 +115,7 @@ def test_errors_omit_their_default() -> None:
 
 # the keyword arguments of an error that are not its details
 _NOT_DETAILS = {"errors", "message", "reason", "response", "retry_after", "status"}
+_NOT_DETAILS |= {"failed", "not_attempted", "unconfirmed"}  # SchedulesNotRestoredError
 
 
 def test_reasons_have_fixed_details() -> None:
@@ -240,6 +241,7 @@ _DEFAULT_REASONS: dict[type[exc.EvohomeError], StrEnum] = {
     exc.AuthenticationFailedError: ApiCallErrorReason.AUTHENTICATION_FAILED,
     exc.BadUserCredentialsError: ApiCallErrorReason.CREDENTIALS_INVALID,
     exc.CommTaskFailedError: ApiCallErrorReason.COMM_TASK_FAILED,
+    exc.SchedulesNotRestoredError: ApiCallErrorReason.SCHEDULES_NOT_RESTORED,
     exc.BadApiRequestError: RequestErrorReason.REQUEST_INVALID,
     exc.InvalidSetModeError: RequestErrorReason.MODE_INVALID,
     exc.InvalidSetScheduleError: RequestErrorReason.SCHEDULE_INVALID,
