@@ -12,7 +12,7 @@ Python client to asynchronously access the [Total Connect Comfort](https://inter
 
 It provides support for Resideo TCC-based systems, such as **Evohome**, **Round Thermostat**, **VisionPro** and others:
 
-- it supports _only_ EU/EMEA-based systems, please use (e.g.) [somecomfort](https://github.com/mkmer/AIOSomecomfort) for US-based systems
+- it supports _only_ EU/APAC-based systems, please use (e.g.) [somecomfort](https://github.com/mkmer/AIOSomecomfort) for North America-based systems
 - it provides Evohome support for [Home Assistant](https://www.home-assistant.io/integrations/evohome) and other automation platforms
 
 > **NOTE:** the vendor API available to this library does not currently support cooling.
