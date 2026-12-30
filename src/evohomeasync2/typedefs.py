@@ -431,7 +431,7 @@ class EvoZonScheduleResponseT(TypedDict):
 
 
 class EvoScheduleZoneT(EvoZonScheduleResponseT):
-    """Schedule of a zone, in a backup."""
+    """Schedule of a zone, in a backup (it must have an id or a name, or both)."""
 
     zone_id: NotRequired[str]  # required if restoring by id
     name: NotRequired[str]  # required if restoring by name

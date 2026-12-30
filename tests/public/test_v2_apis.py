@@ -122,6 +122,11 @@ def _drop_day(backup: Any) -> None:
     del backup["zones"][-1]["daily_schedules"][-1]
 
 
+def _drop_id_and_name(backup: Any) -> None:
+    del backup["zones"][-1]["zone_id"]
+    del backup["zones"][-1]["name"]
+
+
 def _repeat_day(backup: Any) -> None:
     days = backup["zones"][-1]["daily_schedules"]
     days[-1] = days[0]
@@ -140,6 +145,7 @@ def _too_hot(backup: Any) -> None:
         (lambda b: b["zones"].append("not a dict"), "zones"),
         (lambda b: b.pop("zones"), "zones"),
         (lambda b: b["dhw"].update(name="Hot Water"), "name"),
+        (_drop_id_and_name, "at least one of: zone_id, name"),
         (_drop_day, "each day"),
         (_repeat_day, "each day"),
         (_too_hot, "heat_setpoint"),
@@ -149,6 +155,7 @@ def _too_hot(backup: Any) -> None:
         "not_a_dict",
         "no_zones",
         "dhw_name",
+        "no_id_or_name",
         "missing_day",
         "repeated_day",
         "too_hot",

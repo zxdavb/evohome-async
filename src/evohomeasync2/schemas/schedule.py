@@ -218,11 +218,22 @@ def _no_days_or_all(days: list[dict[str, object]]) -> list[dict[str, object]]:
     return days
 
 
+def _id_or_name(zone: dict[str, object]) -> dict[str, object]:
+    """Check a zone has an id or a name (or both), else it could never be matched."""
+
+    keys = (camel_to_snake(S2_ZONE_ID), camel_to_snake(S2_NAME))
+    if not any(k in zone for k in keys):
+        raise vol.Invalid(f"expected at least one of: {', '.join(keys)}")
+    return zone
+
+
 def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
     """Factory for the schema of a backup of a TCS's schedules.
 
-    Has only the pythonic casing, as it is not a schema of the vendor's. Whether an id or
-    a name is needed depends upon how the backup is to be matched, so is not checked.
+    Has only the pythonic casing, as it is not a schema of the vendor's. A zone must have
+    an id or a name, but which of them is needed depends upon how the backup is to be
+    matched, so that is not checked here. Nor is the lack of a DHW's id, as it is needed
+    only if matching by id (a TCS has 0-1 DHW).
     """
 
     case, fnc = Case.PYTHONIC, camel_to_snake
@@ -246,7 +257,7 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
 
     return vol.Schema(
         {
-            vol.Required(fnc(S2_ZONES)): [SCH_ZONE],
+            vol.Required(fnc(S2_ZONES)): [vol.All(SCH_ZONE, _id_or_name)],
             vol.Optional(fnc(S2_DHW)): SCH_DHW,
         },
         extra=vol.PREVENT_EXTRA,
