@@ -230,9 +230,12 @@ class TccFailureCode(StrEnum):  # the code of a failed GET/PUT; NOTE: is incompl
     DHW_NOT_FOUND = "DHWNotFound"  # e.g. a zone's id, as a DHW's
     DHW_STATE_NOT_SET = "DHWStateNotSet"
     DHW_UNTIL_TIME_NOT_SET = "DHWUntilTimeNotSet"
+    DUPLICATED_DAY_OF_WEEK = "DuplicatedDayOfWeek"
     HEAT_SETPOINT_CHANGE_TARGET_TEMPERATURE_NOT_SET = "HeatSetpointChangeTargetTemperatureNotSet"
     HEAT_SETPOINT_CHANGE_TIME_UNTIL_NOT_SET = "HeatSetpointChangeTimeUntilNotSet"
+    INVALID_DHW_SWITCHPOINT_COUNT = "InvalidDHWSwitchpointCount"  # of a day
     INVALID_INPUT = "InvalidInput"
+    INVALID_TEMPERATURE_ZONE_SWITCHPOINT_COUNT = "InvalidTemperatureZoneSwitchpointCount"  # of a day
     PARAMETER_IS_MISSING = "ParameterIsMissing"
     SCHEDULE_NOT_FOUND = "ScheduleNotFound"  # e.g. a TCS's id, as a zone's
     SYSTEM_MODE_CHANGE_TIME_UNTIL_NOT_SET = "SystemModeChangeTimeUntilNotSet"

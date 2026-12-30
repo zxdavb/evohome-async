@@ -9,6 +9,7 @@ _DBG_WAIT_FOR_COMM_TASKS (see conftest.py).
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from datetime import UTC, datetime as dt, timedelta as td
 from http import HTTPMethod as M, HTTPStatus as S
 from typing import TYPE_CHECKING, Final
@@ -575,6 +576,28 @@ PUTS: Final = [
         _bad("DayOfWeekMissing"),
         id="put_zon_schedule_empty",
     ),
+    pytest.param(  # so an evohome schedule can't be cleared
+        Call(M.PUT, "temperatureZone/{zon}/schedule", {"dailySchedules": []}),
+        _bad("DayOfWeekMissing"),
+        id="put_zon_schedule_no_days",
+    ),
+    pytest.param(
+        Call(M.PUT, "temperatureZone/{zon}/schedule", "{zon_schedule_six_days}"),
+        _bad("DayOfWeekMissing"),
+        id="put_zon_schedule_six_days",
+    ),
+    pytest.param(
+        Call(M.PUT, "temperatureZone/{zon}/schedule", "{zon_schedule_repeated_day}"),
+        _bad("DuplicatedDayOfWeek"),
+        id="put_zon_schedule_repeated_day",
+    ),
+    # NOTE: don't PUT a DHW schedule with too many switchpoints: it is accepted, but its
+    # comm task may not end for minutes, and those of any later PUTs wait behind it
+    pytest.param(  # its minSwitchpointsPerDay is 1
+        Call(M.PUT, "temperatureZone/{zon}/schedule", "{zon_schedule_no_switchpoints}"),
+        _bad("InvalidTemperatureZoneSwitchpointCount"),
+        id="put_zon_schedule_no_switchpoints",
+    ),
     pytest.param(  # without a body (i.e. null)
         Call(M.PUT, "temperatureZone/{zon}/schedule"),
         _bad("ParameterIsMissing"),
@@ -630,9 +653,18 @@ async def ids(
         "zon": tcs["zones"][0]["zoneId"],
         "until": (dt.now(tz=UTC) + td(hours=1)).strftime(TCC_DTM_STRFTIME),
     }
-    result["zon_schedule"] = await auth._make_request(
-        M.GET, f"temperatureZone/{result['zon']}/schedule"
+    zon_schedule = TCC_GET_ZON_SCHEDULE(
+        await auth._make_request(M.GET, f"temperatureZone/{result['zon']}/schedule")
     )
+    monday, *other_days = zon_schedule["dailySchedules"]
+    result["zon_schedule"] = zon_schedule
+    result["zon_schedule_six_days"] = {"dailySchedules": other_days}
+    result["zon_schedule_repeated_day"] = {
+        "dailySchedules": [monday, monday, *other_days]
+    }
+    result["zon_schedule_no_switchpoints"] = {
+        "dailySchedules": [monday | {"switchpoints": []}, *other_days]
+    }
     if "dhw" in tcs:
         result["dhw"] = tcs["dhw"]["dhwId"]
         result["dhw_schedule"] = await auth._make_request(
@@ -680,6 +712,38 @@ async def test_replay(
     if answer.status == S.CREATED and _DBG_WAIT_FOR_COMM_TASKS:
         state = await _wait_for_task(auth, answer.body["id"])
         assert state == expect.task, (call, answer)
+
+
+async def test_put_schedule_is_shown_at_once(
+    auth: Auth,
+    ids: dict[str, object],
+) -> None:
+    """A GET returns a new schedule before its comm task has ended.
+
+    So it returns what the vendor's server was sent, not what the controller has. Nor are
+    the values checked: here, a time that is not a multiple of the timing resolution.
+    """
+
+    call = Call(M.GET, "temperatureZone/{zon}/schedule")
+    original = TCC_GET_ZON_SCHEDULE((await replay(auth, call, ids)).body)
+
+    changed = deepcopy(original)
+    changed["dailySchedules"][0]["switchpoints"][0]["timeOfDay"] = "00:03:00"
+
+    put = Call(M.PUT, "temperatureZone/{zon}/schedule", "{schedule}")
+    try:
+        answer = await replay(auth, put, ids | {"schedule": changed})
+        check(answer, TASK)
+
+        shown = (await replay(auth, call, ids)).body
+        task = TCC_GET_COMM_TASK(
+            await auth._make_request(M.GET, f"commTasks?commTaskId={answer.body['id']}")
+        )
+    finally:
+        check(await replay(auth, put, ids | {"schedule": original}), TASK)
+
+    assert shown == changed
+    assert task["state"] in ("Created", "Running")
 
 
 async def test_comm_task_id_normalised(
