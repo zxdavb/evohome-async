@@ -32,8 +32,8 @@ These are not part of the vendor's schema, but useful to the library:
 - Evo{Ent}ConfigT / Evo{Ent}StatusT: what an entity's .config / .status return,
   i.e. its own config/status, without its children's (grouped at end of module)
 
-- EvoSchedule{Dhw,Zone}T: not a vendor schema at all, but this library's own
-  format for exporting/importing schedules to/from file
+- EvoTcsSchedulesT, EvoSchedule{Dhw,Zone}T: not a vendor schema at all, but this
+  library's own format for exporting/importing schedules to/from file
 """
 
 from __future__ import annotations
@@ -400,14 +400,10 @@ class EvoDhwScheduleResponseT(TypedDict):
     daily_schedules: list[EvoDhwScheduleDayOfWeekT]
 
 
-# For export/import to/from file. @final so that mypy can, and closed (PEP 728) so
-# that ty can, narrow a union of these by key (via in)
-@final
-class EvoScheduleDhwT(EvoDhwScheduleResponseT, closed=True):
-    """Schedule for a DHW, for export/import to/from file."""
+class EvoScheduleDhwT(EvoDhwScheduleResponseT):
+    """Schedule of a DHW, in a backup (it has no name, as a TCS has 0-1 DHW)."""
 
-    dhw_id: str
-    name: NotRequired[str]
+    dhw_id: NotRequired[str]  # required if restoring by id
 
 
 class EvoDhwScheduleDayOfWeekT(TypedDict):
@@ -434,14 +430,18 @@ class EvoZonScheduleResponseT(TypedDict):
     daily_schedules: list[EvoZonScheduleDayOfWeekT]
 
 
-# For export/import to/from file. @final so that mypy can, and closed (PEP 728) so
-# that ty can, narrow a union of these by key (via in)
-@final
-class EvoScheduleZoneT(EvoZonScheduleResponseT, closed=True):
-    """Schedule for a zone, for export/import to/from file."""
+class EvoScheduleZoneT(EvoZonScheduleResponseT):
+    """Schedule of a zone, in a backup."""
 
-    zone_id: str
-    name: NotRequired[str]
+    zone_id: NotRequired[str]  # required if restoring by id
+    name: NotRequired[str]  # required if restoring by name
+
+
+class EvoTcsSchedulesT(TypedDict):
+    """Schedules of a TCS, for export/import to/from file (i.e. a backup)."""
+
+    zones: list[EvoScheduleZoneT]
+    dhw: NotRequired[EvoScheduleDhwT]
 
 
 class EvoZonScheduleDayOfWeekT(TypedDict):

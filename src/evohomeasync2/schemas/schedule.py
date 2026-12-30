@@ -22,11 +22,16 @@ from .const import (
     S2_COOL_SETPOINT,
     S2_DAILY_SCHEDULES,
     S2_DAY_OF_WEEK,
+    S2_DHW,
+    S2_DHW_ID,
     S2_DHW_STATE,
     S2_FAN_MODE,
     S2_HEAT_SETPOINT,
+    S2_NAME,
     S2_SWITCHPOINTS,
     S2_TIME_OF_DAY,
+    S2_ZONE_ID,
+    S2_ZONES,
     TccDayOfWeek,
     TccDhwState,
     TccFanMode,
@@ -35,7 +40,7 @@ from .helpers import factory_enum, factory_enum_or_str
 
 if TYPE_CHECKING:
     from _evohome.helpers import Validator
-    from evohomeasync2.typedefs import EvoDhwScheduleResponseT, EvoZonScheduleResponseT
+    from evohomeasync2.typedefs import EvoDhwScheduleResponseT, EvoTcsSchedulesT, EvoZonScheduleResponseT
 
 
 class TccDhwSwitchpointT(TypedDict):
@@ -81,6 +86,28 @@ class TccZonDailySchedulesT(TypedDict):
 
 
 # domesticHotWater (DHW) schedule schema factories
+def _factory_dhw_day_of_week(case: Case) -> vol.Schema:
+    """Factory for a day of the DHW schedule schema."""
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    SCH_GET_SWITCHPOINT_DHW: Final = vol.Schema(
+        {
+            vol.Required(fnc(S2_DHW_STATE)): factory_enum(case, TccDhwState),
+            vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
+        },
+        extra=vol.PREVENT_EXTRA,
+    )
+
+    return vol.Schema(
+        {
+            vol.Required(fnc(S2_DAY_OF_WEEK)): factory_enum(case, TccDayOfWeek),
+            vol.Required(fnc(S2_SWITCHPOINTS)): [SCH_GET_SWITCHPOINT_DHW],
+        },
+        extra=vol.PREVENT_EXTRA,
+    )
+
+
 @overload
 def factory_dhw_schedule(case: Literal[Case.VENDOR] = ...) -> Validator[TccDhwDailySchedulesT]: ...
 
@@ -100,31 +127,41 @@ def factory_dhw_schedule(
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
 
-    SCH_GET_SWITCHPOINT_DHW: Final = vol.Schema(
-        {
-            vol.Required(fnc(S2_DHW_STATE)): factory_enum(case, TccDhwState),
-            vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
-        },
-        extra=vol.PREVENT_EXTRA,
-    )
-
-    SCH_GET_DAY_OF_WEEK_DHW: Final = vol.Schema(
-        {
-            vol.Required(fnc(S2_DAY_OF_WEEK)): factory_enum(case, TccDayOfWeek),
-            vol.Required(fnc(S2_SWITCHPOINTS)): [SCH_GET_SWITCHPOINT_DHW],
-        },
-        extra=vol.PREVENT_EXTRA,
-    )
-
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): [SCH_GET_DAY_OF_WEEK_DHW],
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): [_factory_dhw_day_of_week(case)],
         },
         extra=vol.PREVENT_EXTRA,
     )
 
 
 # temperatureZone (Zon) schedule schema factories
+def _factory_zon_day_of_week(case: Case) -> vol.Schema:
+    """Factory for a day of the zone schedule schema."""
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    SCH_GET_SWITCHPOINT_ZONE: Final = vol.Schema(
+        {
+            vol.Optional(fnc(S2_COOL_SETPOINT)): float,  # an extrapolation
+            vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(
+                float, vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER)
+            ),
+            vol.Optional(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),  # non-evohome
+            vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
+        },
+        extra=vol.PREVENT_EXTRA,
+    )
+
+    return vol.Schema(
+        {
+            vol.Required(fnc(S2_DAY_OF_WEEK)): factory_enum(case, TccDayOfWeek),
+            vol.Required(fnc(S2_SWITCHPOINTS)): [SCH_GET_SWITCHPOINT_ZONE],
+        },
+        extra=vol.PREVENT_EXTRA,
+    )
+
+
 @overload
 def factory_zon_schedule(case: Literal[Case.VENDOR] = ...) -> Validator[TccZonDailySchedulesT]: ...
 
@@ -144,29 +181,9 @@ def factory_zon_schedule(
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
 
-    SCH_GET_SWITCHPOINT_ZONE: Final = vol.Schema(
-        {
-            vol.Optional(fnc(S2_COOL_SETPOINT)): float,  # an extrapolation
-            vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(
-                float, vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER)
-            ),
-            vol.Optional(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),  # non-evohome
-            vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
-        },
-        extra=vol.PREVENT_EXTRA,
-    )
-
-    SCH_GET_DAY_OF_WEEK_ZONE: Final = vol.Schema(
-        {
-            vol.Required(fnc(S2_DAY_OF_WEEK)): factory_enum(case, TccDayOfWeek),
-            vol.Required(fnc(S2_SWITCHPOINTS)): [SCH_GET_SWITCHPOINT_ZONE],
-        },
-        extra=vol.PREVENT_EXTRA,
-    )
-
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): [SCH_GET_DAY_OF_WEEK_ZONE],
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): [_factory_zon_day_of_week(case)],
         },
         extra=vol.PREVENT_EXTRA,
     )
@@ -182,3 +199,55 @@ TCC_PUT_DHW_SCHEDULE: Final = TCC_GET_DHW_SCHEDULE
 # GET /temperatureZone/{zone_id}/schedule
 TCC_GET_ZON_SCHEDULE: Final[Validator[TccZonDailySchedulesT]] = factory_zon_schedule()
 TCC_PUT_ZON_SCHEDULE: Final = TCC_GET_ZON_SCHEDULE
+
+
+#
+# This library's own format for a backup of a TCS's schedules (is not the vendor's)
+
+
+def _no_days_or_all(days: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Check a schedule is empty, or has each day of the week once.
+
+    Some (older) systems have empty schedules, so whether one can be restored is left to
+    the vendor (evohome rejects them). It rejects a schedule with only some of its days.
+    """
+
+    names = sorted(str(d[camel_to_snake(S2_DAY_OF_WEEK)]) for d in days)
+    if names and names != sorted(camel_to_snake(d) for d in TccDayOfWeek):
+        raise vol.Invalid("expected no days, or each day of the week once")
+    return days
+
+
+def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
+    """Factory for the schema of a backup of a TCS's schedules.
+
+    Has only the pythonic casing, as it is not a schema of the vendor's. Whether an id or
+    a name is needed depends upon how the backup is to be matched, so is not checked.
+    """
+
+    case, fnc = Case.PYTHONIC, camel_to_snake
+
+    SCH_ZONE: Final = vol.Schema(
+        {
+            vol.Optional(fnc(S2_ZONE_ID)): str,
+            vol.Optional(fnc(S2_NAME)): str,
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_zon_day_of_week(case)], _no_days_or_all),
+        },
+        extra=vol.PREVENT_EXTRA,
+    )
+
+    SCH_DHW: Final = vol.Schema(
+        {
+            vol.Optional(fnc(S2_DHW_ID)): str,
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_dhw_day_of_week(case)], _no_days_or_all),
+        },
+        extra=vol.PREVENT_EXTRA,
+    )
+
+    return vol.Schema(
+        {
+            vol.Required(fnc(S2_ZONES)): [SCH_ZONE],
+            vol.Optional(fnc(S2_DHW)): SCH_DHW,
+        },
+        extra=vol.PREVENT_EXTRA,
+    )
