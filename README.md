@@ -94,13 +94,30 @@ asyncio.run(main("username@gmail.com", "password"))
 
 ## Backing up and restoring schedules (currently WIP)
 
-`ControlSystem.get_schedules()` returns the schedules of a TCS's zones and its DHW (if any), each with its id and name. `ControlSystem.set_schedules()` restores them:
+`ControlSystem.get_schedules()` returns the schedules of a TCS's zones and its DHW (if any):
+
+```json
+{
+  "zones": [
+    {"zone_id": "3432521", "name": "Lounge", "daily_schedules": [...]},
+    {"zone_id": "3432576", "name": "Kitchen", "daily_schedules": [...]}
+  ],
+  "dhw": {"dhw_id": "3933910", "daily_schedules": [...]}
+}
+```
+
+A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as some older systems have these.
+
+`ControlSystem.set_schedules()` restores them:
 
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
-- with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored, so the zone names must match
-- the DHW is the exception: when matching by name, it is matched by type, as a TCS has at most one DHW (a DHW's name is that of its location, e.g. "My Home DHW")
+- with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-A schedule that doesn't match is skipped, with a warning. `set_schedules()` returns `True` only if every schedule was restored, and there was one for each zone and DHW.
+The format is checked first, including that each schedule has every day of the week (or is empty): if any of it is invalid, `InvalidSetScheduleError` is raised, and nothing is restored.
+
+A schedule that doesn't match is skipped, and a zone/DHW without a schedule is left as it is, each with a warning. `set_schedules()` returns `True` only if every schedule was restored.
+
+> **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 
 ## The vendor's rate limits
 

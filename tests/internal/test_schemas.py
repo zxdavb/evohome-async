@@ -321,6 +321,16 @@ def test_v2_vendor_typeddicts(
     assert not diffs, "\n".join(diffs)
 
 
+def test_v2_backup_typeddict() -> None:
+    """Test the schema of a backup of schedules (not the vendor's) agrees with its T."""
+
+    diffs = _differences(
+        _schema_shape(schedule.factory_tcs_schedules()),
+        _typeddict_shape(evo2.EvoTcsSchedulesT, _NS_V2_EVO),
+    )
+    assert not diffs, "\n".join(diffs)
+
+
 # the vendor's JSON (fixtures), the schema built from the TypedDict it should match, and
 # the vendor schema it should be valid against
 FIXTURE_TYPEDDICTS: dict[str, tuple[vol.Schema | vol.Any, Validator[object]]] = {

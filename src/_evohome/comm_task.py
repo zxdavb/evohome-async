@@ -33,7 +33,11 @@ class AbstractCommTask(ABC):
 
     A PUT (e.g. to set a zone's mode) is accepted by the vendor before the change has
     reached the system: its gateway carries out its tasks one at a time, each taking
-    about 3-7 seconds. Awaiting `wait()` returns only once the task has succeeded.
+    about 3-7 seconds (a schedule may take 20). Awaiting `wait()` returns only once the
+    task has succeeded.
+
+    A task that has succeeded is not proof that the controller has the change: if it is
+    off (but its gateway is on), its tasks can still succeed, but the change is lost.
 
     Nothing is polled unless `get_state()` or `wait()` is awaited.
 

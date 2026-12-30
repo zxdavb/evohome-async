@@ -151,7 +151,7 @@ class TccLocConfigEntryT(TypedDict):
 
     locationId: str
     name: str
-    streetAddress: str
+    streetAddress: str  # of the location: is separate from that of its owner (the user)
     city: str
     country: str
     postcode: str
@@ -172,6 +172,15 @@ class TccTimeZoneInfoT(TypedDict):
 
 
 class TccLocationOwnerInfoT(TypedDict):
+    """The user that owns the location (not necessarily the user making the request).
+
+    A location can be shared with other users, but each of them still gets its actual
+    owner, not themselves. So, a user owns a location only if this userId is the userId
+    of their GET /userAccount.
+
+    Nothing in the response shows what access a user has to a location shared with them.
+    """
+
     userId: str
     username: str
     firstname: str
