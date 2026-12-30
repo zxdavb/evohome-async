@@ -145,7 +145,7 @@ def _too_hot(backup: Any) -> None:
         (lambda b: b["zones"].append("not a dict"), "zones"),
         (lambda b: b.pop("zones"), "zones"),
         (lambda b: b["dhw"].update(name="Hot Water"), "name"),
-        (_drop_id_and_name, "at least one of: zone_id, name"),
+        (_drop_id_and_name, "at least one of ['zone_id', 'name']"),
         (_drop_day, "each day"),
         (_repeat_day, "each day"),
         (_too_hot, "heat_setpoint"),
