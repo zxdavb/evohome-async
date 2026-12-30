@@ -61,7 +61,7 @@ _AUTO_WITH_RESET: Final[EvoAllowedSystemModesT] = {
     "can_be_temporary": False,
 }
 
-_TIMEOUT_STATUS: Final = 90  # secs, for a status to show the effect of a comm task
+_TIMEOUT_STATUS: Final = 180  # secs, for a status to show the effect of a comm task
 _SETTLE_TIME: Final = 60  # secs, before concluding that an override was left in place
 
 
@@ -71,7 +71,7 @@ async def tcs(
     client_session: aiohttp.ClientSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> ControlSystem:
-    """Return the TCS under test, in auto mode, with its first zone & DHW overridden.
+    """Return the TCS under test, with (temporary) overrides of its first zone & DHW.
 
     Skip the test if the TCS has no DHW, or is offline.
     """
@@ -101,7 +101,9 @@ async def tcs(
     if offline := [f for f in faults if f in _OFFLINE_FAULTS]:
         pytest.skip(f"{tcs} is offline: {offline}")
 
-    await _wait_for(await tcs.set_mode(SystemMode.AUTO))
+    # from this mode, AutoWithReset took effect in 10-20s; from Auto, it took over 60s
+    await _wait_for(await tcs.set_mode(SystemMode.AUTO_WITH_ECO))
+    await asyncio.sleep(12)  # as this mode also clears a zone's temporary override
 
     # a new until each time, as the vendor may answer a PUT that is equivalent to an
     # earlier one with the earlier one's comm task, and not apply it
@@ -146,12 +148,15 @@ async def _status_shows(
 ) -> bool:
     """Poll the status until the predicate is true (False if it takes too long)."""
 
-    for _ in range(_TIMEOUT_STATUS):
-        await tcs.location.get_status()
-        if predicate():
-            return True
-        await asyncio.sleep(1)
-    return False
+    try:
+        async with asyncio.timeout(_TIMEOUT_STATUS):
+            while True:
+                await tcs.location.get_status()
+                if predicate():
+                    return True
+                await asyncio.sleep(1)
+    except TimeoutError:
+        return False
 
 
 def _is_overridden(
