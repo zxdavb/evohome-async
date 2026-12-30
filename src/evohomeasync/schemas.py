@@ -781,7 +781,7 @@ class TccUserAccountInfoResponseT(TypedDict):  # NOTE: is not TccUserAccountResp
     username: str  # email address
     firstname: str
     lastname: str
-    streetAddress: str
+    streetAddress: str  # of the user: is separate from that of any of their locations
     city: str
     state: NotRequired[str]  # documented, but absent from all responses seen
     zipcode: str
@@ -803,11 +803,19 @@ class TccUserAccountResponseT(TccUserAccountInfoResponseT):
 
 
 class TccLocationResponseT(TypedDict):
-    """GET api/locations?locationId={locationId}&allData=True"""
+    """GET api/locations?locationId={locationId}&allData=True
+
+    A location can be shared with other users, but each of them still gets its actual
+    owner, not themselves (the locationOwner* keys). Only isLocationOwner is relative to
+    the user making the request: it is True if locationOwnerID is their userID.
+
+    Nothing in the response shows what access a user has to a location shared with them
+    (the contractor's levelOfAccess is that of the contractor).
+    """
 
     locationID: _LocationIdT  # is ID, not Id
     name: str
-    streetAddress: str
+    streetAddress: str  # of the location: is separate from that of its owner (the user)
     city: str
     state: str
     country: str
@@ -820,7 +828,7 @@ class TccLocationResponseT(TypedDict):
     timeZone: TccTimeZoneResponseT
     oneTouchActionsSuspended: bool
     oneTouchButtons: list[str]  # is [] in all known responses
-    isLocationOwner: bool
+    isLocationOwner: bool  # True if the user making the request is the owner
     locationOwnerID: int  # TODO: check is ID, not Id
     locationOwnerName: str
     locationOwnerUserName: str
