@@ -18,11 +18,30 @@ snake_cased, and sends it back as the vendor's.
 
 The vendor's errors:
 - 400 ParameterIsMissing: a null body (with its parameterName, request)
-- 400 DayOfWeekMissing: a body without its days, e.g. {}
+- 400 DayOfWeekMissing: a body without its days, e.g. {}, or without all seven (so an
+  evohome schedule can't be cleared by a PUT of no days; other systems are untested)
+- 400 DuplicatedDayOfWeek: a body with a day of the week more than once
+- 400 InvalidTemperatureZoneSwitchpointCount: a zone's day with fewer switchpoints than
+  its minSwitchpointsPerDay (1), or more than its maxSwitchpointsPerDay (6)
+- 400 InvalidDHWSwitchpointCount: a DHW's day with no switchpoints; but more than its
+  maximum (6) are accepted: a 201 for 7, and for 10
 - 400 ScheduleNotFound: a GET of a zone's schedule with an id that is the user's but not
   of a zone with a schedule (e.g. a TCS's id, or that of a zone that has none)
 - 400 DHWNotFound: a GET of a DHW's schedule with an id of another type (e.g. a zone's)
 - 401 Unauthorized: an id that is not the user's (a GET or a PUT)
+
+Other limits are not checked by the vendor (observed 2026-12-30): a timeOfDay that is not
+a multiple of the timingResolution (06:33:00), two switchpoints at the same time, and a
+heatSetpoint above the maximum (99.0) are a 201. Switchpoints that are out of order are
+also a 201, and a GET then returns them sorted.
+
+A GET returns the new schedule as soon as it is PUT, while its comm task is still
+Created. So it shows what the vendor's server was sent, not what the controller has.
+
+Nor does a comm task that Succeeded show that the controller has it (observed 2026-12-30,
+by looking at its screen): with the controller off, but its gateway on, the task of a PUT
+Succeeded (in 14 secs), and there was no fault. The controller didn't have the schedule
+once it was back on, and wasn't sent it later. With the controller on, it did get the next.
 
 The client raises an InvalidGetScheduleError for a 400 of the GET (its reason is
 SCHEDULE_MISSING), and any other error as is.
@@ -43,7 +62,7 @@ from evohomeasync2 import (
     InvalidGetScheduleError,
     ResponseErrorReason,
 )
-from evohomeasync2.schemas.const import TccFailureCode
+from evohomeasync2.schemas.const import TccDayOfWeek, TccFailureCode
 from tests.const import URL_BASE_V2
 from tests.managers import HEADERS_AUTH_V2
 
@@ -59,6 +78,7 @@ from .vendor import (
 if TYPE_CHECKING:
     from evohomeasync2 import HotWater, Zone
     from evohomeasync2.schemas.account import TccFailureResponseT, TccTaskResponseT
+    from evohomeasync2.schemas.schedule import TccZonDayOfWeekT
     from tests.aioresponses import AioResponses
 
 
@@ -219,27 +239,76 @@ async def test_get_schedule_not_the_users(
     assert err.value.status == HTTPStatus.UNAUTHORIZED
 
 
-async def test_put_schedule_without_days(
+_NO_SWITCHPOINTS: Final[TccZonDayOfWeekT] = {
+    "dayOfWeek": TccDayOfWeek.MONDAY,
+    "switchpoints": [],
+}
+
+
+@pytest.mark.parametrize(
+    ("schedule", "code", "message"),
+    [
+        pytest.param(
+            {},
+            TccFailureCode.DAY_OF_WEEK_MISSING,
+            "One or more days missing.",
+            id="without_days",
+        ),
+        pytest.param(
+            {"dailySchedules": []},
+            TccFailureCode.DAY_OF_WEEK_MISSING,
+            "One or more days missing.",
+            id="no_days",
+        ),
+        pytest.param(
+            {"dailySchedules": ZON_SCHEDULE["dailySchedules"][:6]},
+            TccFailureCode.DAY_OF_WEEK_MISSING,
+            "One or more days missing.",
+            id="six_days",
+        ),
+        pytest.param(
+            {
+                "dailySchedules": [
+                    *ZON_SCHEDULE["dailySchedules"],
+                    ZON_SCHEDULE["dailySchedules"][0],
+                ]
+            },
+            TccFailureCode.DUPLICATED_DAY_OF_WEEK,
+            "One Day of week is used more than once.",
+            id="repeated_day",
+        ),
+        pytest.param(
+            {
+                "dailySchedules": [
+                    _NO_SWITCHPOINTS,
+                    *ZON_SCHEDULE["dailySchedules"][1:],
+                ]
+            },
+            TccFailureCode.INVALID_TEMPERATURE_ZONE_SWITCHPOINT_COUNT,
+            "Invalid Switchpoint count for Temperature Zone.",
+            id="no_switchpoints",
+        ),
+    ],
+)
+async def test_put_schedule_invalid(
     zone: Zone,
     mock: AioResponses,
+    schedule: dict[str, object],
+    code: TccFailureCode,
+    message: str,
 ) -> None:
-    """A schedule without its days is a 400 (DayOfWeekMissing)."""
+    """A schedule without each day once, or without a day's switchpoints, is a 400."""
 
-    body: list[TccFailureResponseT] = [
-        {
-            "code": TccFailureCode.DAY_OF_WEEK_MISSING,
-            "message": "One or more days missing.",
-        }
-    ]
+    body: list[TccFailureResponseT] = [{"code": code, "message": message}]
     mock.put(URL_ZON_SCHEDULE, status=HTTPStatus.BAD_REQUEST, payload=body)
 
     with pytest.raises(ApiCallRejectedError) as err:
-        await zone._auth.put(f"temperatureZone/{ZON_ID}/schedule", {})
+        await zone._auth.put(f"temperatureZone/{ZON_ID}/schedule", schedule)
 
     mock.assert_called_once_with(
-        URL_ZON_SCHEDULE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json={}
+        URL_ZON_SCHEDULE, HTTPMethod.PUT, headers=HEADERS_AUTH_V2, json=schedule
     )
-    assert err.value.details == {"code": TccFailureCode.DAY_OF_WEEK_MISSING}
+    assert err.value.details == {"code": code}
 
 
 async def test_put_schedule_null(
