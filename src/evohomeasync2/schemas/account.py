@@ -212,7 +212,7 @@ class TccUsrAccountResponseT(TypedDict):
     username: str  # user@mailbox.com
     firstname: str
     lastname: str
-    streetAddress: str
+    streetAddress: str  # of the user: is separate from that of any of their locations
     city: str
     postcode: str
     country: str  # UnitedKingdom
