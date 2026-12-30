@@ -253,7 +253,8 @@ class TccFaultType(StrEnum):  # NOTE: This list is incomplete
     DHW_S_FL = "DHWSensorFailure"
     DHW_S_LB = "DHWSensorLowBattery"  # extrapolated
     GWY_X_CL = "GatewayCommunicationLost"
-    # S_X_LB = "TemperatureControlSystemLowBattery"  # extrapolated
+    TCS_X_CL = "TempControlSystemCommunicationLost"  # provoked with RFG100 (~15 mins)
+    # S_X_LB = "TempControlSystemLowBattery"  # extrapolated
     ZON_A_CL = "TempZoneActuatorCommunicationLost"
     ZON_A_LB = "TempZoneActuatorLowBattery"
     ZON_S_CL = "TempZoneSensorCommunicationLost"
