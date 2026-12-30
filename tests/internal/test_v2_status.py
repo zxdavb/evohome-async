@@ -260,6 +260,50 @@ async def test_status_unknown_gateway_is_tolerated(
     assert len(loc.gateways) == 1
 
 
+# The time of the last status (see also tests/public/test_v2_last_fetched.py)...
+
+
+async def test_status_last_fetched_if_not_updated(
+    ec2: EvohomeClient,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A status that is fetched, but not applied, should not change the time."""
+
+    loc = get_loc(ec2)
+
+    await loc.get_status()
+    last_fetched = loc.status_last_fetched
+    assert last_fetched is not None
+
+    freezer.tick(td(minutes=5))
+    await loc._get_status(_update=False)
+
+    assert loc.status_last_fetched == last_fetched
+
+
+async def test_status_last_fetched_if_cascade_raises(
+    ec2: EvohomeClient,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A status that is only partly applied should not change the time."""
+
+    loc = get_loc(ec2)
+    zone = loc.gateways[0].systems[0].zones[1]  # so the first is updated
+
+    await loc.get_status()
+    last_fetched = loc.status_last_fetched
+    assert last_fetched is not None
+
+    freezer.tick(td(minutes=5))
+    with (
+        patch.object(zone, "_update_status", side_effect=KeyError("test")),
+        pytest.raises(KeyError, match="test"),
+    ):
+        await loc.get_status()
+
+    assert loc.status_last_fetched == last_fetched
+
+
 # A zone's faults: each is logged (as a warning) when it becomes active, again daily
 # while it stays active, and (as info) when it clears...
 

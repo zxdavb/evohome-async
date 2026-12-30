@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime as dt
 from functools import cached_property
 from typing import TYPE_CHECKING, Final, overload
 from warnings import deprecated
@@ -42,7 +43,7 @@ from .zone import ActiveFaultsBase, Zone, _TccModeMixin
 if TYPE_CHECKING:
     import logging
     from collections.abc import Iterable
-    from datetime import datetime as dt, timedelta as td
+    from datetime import timedelta as td
 
     from _evohome.helpers import Validator
 
@@ -181,19 +182,19 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
         Some systems support a subset of these modes:
         "allowed_system_modes": [
-            {"system_mode": "HeatingOff",    "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "Auto",          "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "AutoWithReset", "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "AutoWithEco",   "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Duration", "maxDuration":  "1.00:00:00", "timingResolution":   "01:00:00"},
-            {"system_mode": "Away",          "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Period",   "maxDuration": "99.00:00:00", "timingResolution": "1.00:00:00"},
-            {"system_mode": "DayOff",        "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Period",   "maxDuration": "99.00:00:00", "timingResolution": "1.00:00:00"},
-            {"system_mode": "Custom",        "can_be_permanent": true, "can_be_temporary": true, "timingMode": "Period",   "maxDuration": "99.00:00:00", "timingResolution": "1.00:00:00"}
+            {"system_mode": "heating_off",      "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "auto",             "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "auto_with_reset",  "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "auto_with_eco",    "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "duration", "max_duration":  "1.00:00:00", "timing_resolution":   "01:00:00"},
+            {"system_mode": "away",             "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "period",   "max_duration": "99.00:00:00", "timing_resolution": "1.00:00:00"},
+            {"system_mode": "day_off",          "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "period",   "max_duration": "99.00:00:00", "timing_resolution": "1.00:00:00"},
+            {"system_mode": "custom",           "can_be_permanent": true, "can_be_temporary": true, "timing_mode": "period",   "max_duration": "99.00:00:00", "timing_resolution": "1.00:00:00"}
         ]
 
         Other systems support only these:
         "allowed_system_modes": [
-            {"system_mode": "Off",           "can_be_permanent": true, "can_be_temporary": false},
-            {"system_mode": "Heat",          "can_be_permanent": true, "can_be_temporary": false}
+            {"system_mode": "off",              "can_be_permanent": true, "can_be_temporary": false},
+            {"system_mode": "heat",             "can_be_permanent": true, "can_be_temporary": false}
         ]
         """
 
@@ -242,6 +243,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
             SZ_ACTIVE_FAULTS: status[SZ_ACTIVE_FAULTS],
             SZ_SYSTEM_MODE_STATUS: status[SZ_SYSTEM_MODE_STATUS],
         }
+        self._status_last_updated = dt.now(tz=UTC)
 
     @property
     def system_mode_status(self) -> EvoSystemModeStatusT:
@@ -419,10 +421,13 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
     # most, but not all, TCC-compatible systems support these modes...
 
     async def reset(self) -> list[CommTask]:
-        """Set the TCS to auto mode (and set DHW/all zones to FollowSchedule mode).
+        """Set the TCS to auto mode, and have its zones/DHW follow their schedules.
 
-        Some systems do not support 'AutoWithReset' mode, so it is emulated (with one
-        PUT for the TCS, and one for each zone/DHW). Return the vendor's comm tasks.
+        If the TCS has 'AutoWithReset' mode, that is used (one PUT). It leaves a temporary
+        override of the DHW in place: to cancel that too, use HotWater.reset().
+
+        Otherwise, it is emulated (with one PUT for the TCS, and one for each zone/DHW),
+        and any override of the DHW is cancelled. Return the vendor's comm tasks.
         """
 
         # some systems have "AutoWithReset" mode...
