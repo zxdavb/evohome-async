@@ -81,7 +81,8 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     metafunc.parametrize("fixture_folder", folders, ids=(p.name for p in folders))
 
 
-_EXCLUDE: Final = frozenset({"config"})
+# The raw config, and the attrs that vary by run
+_EXCLUDE: Final = frozenset({"config", "schedule_last_fetched", "status_last_fetched"})
 
 
 def _first_system(
@@ -101,7 +102,8 @@ async def test_system_snapshot(
 ) -> None:
     """Snapshot the attrs of every entity (but not schedules, see test_system_schedules).
 
-    The raw config is excluded, as its useful parts are already in the other attrs.
+    The raw config is excluded, as its useful parts are already in the other attrs. So
+    are the last_fetched attrs, as they vary by run.
     """
 
     freezer.move_to("2025-01-01T00:00:00+00:00")
