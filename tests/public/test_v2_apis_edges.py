@@ -29,10 +29,6 @@ if TYPE_CHECKING:
     from evohomeasync2.auth import Auth
 
 
-# The EDGE_FIXTURES' TCSs have both AutoWithReset & DHW, or neither: this one's has only
-# the former
-_AUTO_WITH_RESET_NO_DHW_FIXTURE: Final = "hass_101355"
-
 # Of the EDGE_FIXTURES, only this one's zones allow VacationHold (without its limits)
 _VACATION_HOLD_FIXTURE: Final = "hass_118169"
 _NO_VACATION_HOLD_FIXTURE: Final = "default"
@@ -44,9 +40,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     name = metafunc.function.__name__
 
     names: tuple[str, ...]
-    if name == test_ctl_reset.__name__:
-        names = (*EDGE_FIXTURES, _AUTO_WITH_RESET_NO_DHW_FIXTURE)
-    elif name == test_zon_set_mode_rejects_vacation_hold.__name__:
+    if name == test_zon_set_mode_rejects_vacation_hold.__name__:
         names = (_NO_VACATION_HOLD_FIXTURE,)
     elif name == test_zon_set_mode_vacation_hold.__name__:
         names = (_VACATION_HOLD_LIMITS_FIXTURE,)
@@ -66,15 +60,12 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     )
 
 
-async def test_ctl_reset(
+async def test_ctl_reset_emulates_auto_with_reset(
     put_requests: AsyncMock,
     auth: Auth,
     tcs: ControlSystem,
 ) -> None:
-    """ControlSystem.reset() should emulate `AutoWithReset` if it is unavailable.
-
-    In either case, it should reset the DHW (if any).
-    """
+    """ControlSystem.reset() should emulate `AutoWithReset` if it is unavailable."""
 
     # each emulated PUT returns its own comm task, to check their order
     tcs_task = CommTask(auth, "1000000001")
@@ -106,11 +97,9 @@ async def test_ctl_reset(
         mock_zone_reset.assert_not_awaited()
 
         if tcs.hotwater is not None:
-            mock_dhw_reset.assert_awaited_once()
+            mock_dhw_reset.assert_not_awaited()
 
-        # the TCS's task, then the DHW's (if any)
-        expected_ids = [PUT_RESPONSE_V2["id"]] + ([dhw_task.id] if tcs.hotwater else [])
-        assert [t.id for t in tasks] == expected_ids
+        assert [t.id for t in tasks] == [PUT_RESPONSE_V2["id"]]
 
     else:
         mock_set_auto.assert_awaited_once()

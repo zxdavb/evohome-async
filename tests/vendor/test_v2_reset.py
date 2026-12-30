@@ -1,8 +1,8 @@
-"""Check what a reset of a TCS does to an override of its DHW, on a real system.
+"""Check what AutoWithReset does to an override of the DHW, on a real system.
 
-Unlike test_v2.py, these tests check the effect of the PUTs (not only the vendor's
-answers), so they need a system that is online and has DHW. They are skipped unless
-_DBG_WAIT_FOR_COMM_TASKS. To run them, set that flag and _DBG_USE_REAL_AIOHTTP (in
+Unlike test_v2.py, this checks the effect of the PUTs (not only the vendor's answers),
+so it needs a system that is online and has DHW. It is skipped unless
+_DBG_WAIT_FOR_COMM_TASKS. To run it, set that flag and _DBG_USE_REAL_AIOHTTP (in
 tests/const.py), and see conftest.py for the credentials:
 
     pytest tests/vendor/test_v2_reset.py -v -rs
@@ -85,8 +85,8 @@ async def tcs(
     if tcs.hotwater is None:
         pytest.skip(f"{tcs} has no DHW")
 
-    # so that reset() uses AutoWithReset, rather than emulates it (the other attrs are
-    # derived from this one, when first used)
+    # so that set_mode() accepts AutoWithReset (the other attrs are derived from this
+    # one, when first used)
     if all(
         m["system_mode"] != SystemMode.AUTO_WITH_RESET for m in tcs.allowed_system_modes
     ):
@@ -166,7 +166,7 @@ async def test_auto_with_reset_leaves_dhw_override(
 ) -> None:
     """The vendor's AutoWithReset leaves a temporary override of the DHW in place.
 
-    If this fails as the DHW was reset, then reset() needn't also reset the DHW.
+    The docstring of ControlSystem.reset() says so too.
     """
 
     zone, dhw = tcs.zones[0], tcs.hotwater
@@ -182,21 +182,3 @@ async def test_auto_with_reset_leaves_dhw_override(
     await tcs.location.get_status()
 
     assert _is_overridden(dhw), "AutoWithReset did reset the DHW"
-
-
-async def test_reset_includes_dhw(
-    tcs: ControlSystem,
-) -> None:
-    """ControlSystem.reset() resets the DHW too, if it uses AutoWithReset."""
-
-    zone, dhw = tcs.zones[0], tcs.hotwater
-    assert dhw is not None  # as per the fixture
-
-    await _wait_for(*await tcs.reset())
-
-    assert await _status_shows(tcs, lambda: not _is_overridden(zone)), (
-        "the zone was not reset"
-    )
-    assert await _status_shows(tcs, lambda: not _is_overridden(dhw)), (
-        "the DHW was not reset"
-    )
