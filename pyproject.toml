@@ -44,9 +44,9 @@ dev = [
   "ruff>=0.17.8",
   # typing
   "mypy>=2.5.0",
-  "ty>=1.0.0",  # runs alongside mypy: both must pass (see CONTRIBUTING.md)
+  "ty>=1.5.0",  # runs alongside mypy: both must pass (see CONTRIBUTING.md)
   "types-aiofiles>=25.1.0.20261220",
-  "types-PyYAML>=6.0.12.20261220",
+  "types-PyYAML>=6.0.12.20261226",
   # testing
   "PyYAML>=6.0.5",
   "pytest>=9.2.0",
@@ -55,7 +55,7 @@ dev = [
   "pytest-freezer>=0.4.9",
   "pytest-sugar>=1.1.1",
   "pytest-xdist>=3.9.0",
-  "syrupy>=7.0.4",
+  "syrupy>=8.0.1",
   # build/deploy
   "hatch>=1.18.2",
 ]
