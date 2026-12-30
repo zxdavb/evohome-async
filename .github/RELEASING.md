@@ -4,21 +4,22 @@
 
 ```text
 feature/my-change  →  dev  →  main  →  tag  →  PyPI
-ci/my-change            ↗
+renovate/*         ↗
 ```
 
-- Development PRs (features, fixes) target **`dev`**.
-- CI, infrastructure, and Renovate PRs may target **`main`** directly.
-- **`main`** only receives merges from `dev` (or direct non-development PRs) — never individual feature branches.
+- Development PRs (features, fixes) and Renovate PRs target **`dev`**.
+- CI and infrastructure PRs normally target `dev` too, but may target **`main`** directly when they cannot wait for a release.
+- **`main`** only receives merges from `dev` (or those occasional direct PRs) — never individual feature branches.
+- Renovate reads `renovate.json` from `main` only, so a change to it has no effect until it is merged there.
 - Tags are always created on `main`.
 
 ### Merge strategy
 
 | Merge | Method | Why |
 | --- | --- | --- |
-| feature → `dev` | **squash** | one commit per PR; keeps `dev` readable |
+| feature, Renovate → `dev` | **squash** | one commit per PR; keeps `dev` readable |
 | `dev` → `main` | **merge commit — never squash** | see below |
-| direct → `main` (Renovate, CI) | squash | single-purpose branches |
+| direct → `main` (urgent CI) | merge commit | the only method `main` allows |
 
 Squashing `dev` → `main` would put a commit on `main` that is not in `dev`, so the branches diverge
 and `dev` has to be force-reset after every release. A merge commit keeps `dev` an ancestor of
@@ -27,7 +28,7 @@ and `dev` has to be force-reset after every release. A merge commit keeps `dev` 
 ### Branch protection
 
 Both branches require a PR and green `lint-ok`, `test-ok` and `type-ok` checks; neither can be
-force-pushed or deleted. `main` additionally requires branches to be up to date before merging.
+force-pushed or deleted. Both also require branches to be up to date before merging.
 
 `hass-ok` is deliberately **not** a required check: `check-hass-tests.yml` is path-filtered, so it
 does not run on every PR, and requiring it would leave doc-only PRs waiting for a status that never
@@ -104,7 +105,7 @@ Publishing triggers **`publish-release.yml`**, which:
 ### 4. Sync `dev` with `main`
 
 `main` moves ahead of `dev` whenever anything lands on it directly — the release merge commit
-itself, and every Renovate or CI PR in between. Those commits do not reach `dev` on their own:
+itself, and any CI PR merged there in between. Those commits do not reach `dev` on their own:
 
 ```bash
 git checkout dev && git pull
@@ -116,13 +117,13 @@ If `dev` already has work in flight, the fast-forward is refused; use a plain `g
 instead, which makes a merge commit on `dev`. That is expected and allowed.
 
 Mid-cycle syncing is usually unnecessary — the only cost of lagging is that feature branches run CI
-against slightly older pins, and the next `dev` → `main` merge resolves it. Sync when a Renovate
-change actually matters to work in progress, and after each release.
+against slightly older pins, and the next `dev` → `main` merge resolves it. Sync when a change
+on `main` actually matters to work in progress, and after each release.
 
-> **Note:** this step only works because `dev` → `main` uses a **merge commit** (see
-> [Merge strategy](#merge-strategy)). If that merge is ever squashed, `dev` keeps commits `main`
-> never received, `--ff-only` is refused permanently, and the only way back is to delete and
-> recreate `dev` — which branch protection forbids.
+> **Note:** this step only works because `dev` → `main` uses a **merge commit**, as `main`'s ruleset
+> enforces (see [Merge strategy](#merge-strategy)). If that merge were ever squashed, `dev` would
+> keep commits `main` never received, `--ff-only` would be refused permanently, and the only way
+> back would be to delete and recreate `dev` — which branch protection forbids.
 
 ---
 
@@ -151,20 +152,19 @@ change actually matters to work in progress, and after each release.
 
   | Ruleset | Target | Rules |
   | --- | --- | --- |
-  | Protect main branch | `~DEFAULT_BRANCH` | deletion, non-fast-forward, pull request (0 approvals), required status checks (`lint-ok`, `test-ok`, `type-ok`, strict), code scanning results (CodeQL: no new alerts of medium severity or higher) |
-  | Protect dev branch | `refs/heads/dev` | as above, minus strict; plus a repository-admin bypass for emergencies |
+  | Protect main branch | `~DEFAULT_BRANCH` | deletion, non-fast-forward, pull request (0 approvals, merge commits only), required status checks (`lint-ok`, `test-ok`, `type-ok`, strict), code scanning results (CodeQL: no new alerts of medium severity or higher) |
+  | Protect dev branch | `refs/heads/dev` | as above, but squash only and minus code scanning; plus a repository-admin bypass for emergencies |
   | Version tag protection | `refs/tags/v*` | required status checks (`lint-ok`, `test-ok`, `type-ok`) before a version tag can be pushed — in addition to the CI ancestry check in `validate-tag.yml` |
 
   ⚠️ **Quote branch names carefully when creating a ruleset.** A condition of `refs/heads/"dev"`
   (with literal quotes) matches no branch at all and silently protects nothing.
 
-  **The merge strategy cannot be fully enforced.** A ruleset's `allowed_merge_methods` applies to
-  every PR into the branch and cannot be conditioned on the source branch — and `main` legitimately
-  needs both methods: a merge commit for `dev` → `main`, and squash for the Renovate/CI PRs that
-  target it directly (Renovate automerges with `automergeStrategy: "squash"`). Restricting `main`
-  to `["merge"]` would block every Renovate PR. So `main` allows `["merge", "squash"]` — `rebase`
-  is dropped as unused — and "never squash `dev` → `main`" remains a discipline rule.
+  **The merge strategy is enforced** by each ruleset's `allowed_merge_methods`, which applies to
+  every PR into the branch, whatever its source:
 
-  `dev` is different: everything entering it is a feature PR, so it is set to `["squash"]`, which
-  does enforce the rule. The one consequence is that a `main` → `dev` back-merge cannot be done as
-  a PR; do that sync by direct push, as [step 4](#4-sync-dev-with-main) describes.
+  - `main` is set to `["merge"]`, so a release cannot be squashed by accident. Renovate must
+    therefore not target `main`: it automerges with `automergeStrategy: "squash"`, which `main`
+    would refuse.
+  - `dev` is set to `["squash"]`, as everything entering it is a feature or Renovate PR. The one
+    consequence is that a `main` → `dev` back-merge cannot be done as a PR; do that sync by direct
+    push, as [step 4](#4-sync-dev-with-main) describes.

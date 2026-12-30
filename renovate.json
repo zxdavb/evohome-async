@@ -4,6 +4,8 @@
 
   "mode": "full",
 
+  "baseBranchPatterns": ["dev"],
+
   "rangeStrategy": "bump",
 
   "packageRules": [
