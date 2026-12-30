@@ -39,9 +39,13 @@ A GET returns the new schedule as soon as it is PUT, while its comm task is stil
 Created. So it shows what the vendor's server was sent, not what the controller has.
 
 Nor does a comm task that Succeeded show that the controller has it (observed 2026-12-30,
-by looking at its screen): with the controller off, but its gateway on, the task of a PUT
-Succeeded (in 14 secs), and there was no fault. The controller didn't have the schedule
-once it was back on, and wasn't sent it later. With the controller on, it did get the next.
+by looking at its screen). With the controller off, but its gateway on, a PUT is a 201 and
+its task Succeeded, but the schedule is lost: the controller didn't have it once it was
+back on, and wasn't sent it later. That was so both before the vendor knew (there was no
+fault for the first 15 mins), and after (the TCS's TempControlSystemCommunicationLost).
+With the controller on, it did get a schedule.
+
+That was an older EvoTouch, with a separate gateway (an RFG100): others may differ.
 
 The client raises an InvalidGetScheduleError for a 400 of the GET (its reason is
 SCHEDULE_MISSING), and any other error as is.
