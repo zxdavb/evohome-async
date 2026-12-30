@@ -231,6 +231,7 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
 
     SCH_ZONE: Final = vol.Schema(
         {
+            # at least one of these is required, see SCH_ZONE_ID_OR_NAME
             vol.Optional(fnc(S2_ZONE_ID)): str,
             vol.Optional(fnc(S2_NAME)): str,
             vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_zon_day_of_week(case)], _no_days_or_all),
