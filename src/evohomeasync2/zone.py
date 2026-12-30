@@ -378,6 +378,7 @@ class EntityBase[StatusT]:
     _TCC_TYPE: TccEntityType  # e.g. "temperatureControlSystem", "domesticHotWater"
 
     _status: StatusT | None = None
+    _status_last_updated: dt | None = None  # when this entity's _status was last set
 
     def __init__(self, entity_id: str) -> None:
         self._id: Final = entity_id
@@ -673,6 +674,7 @@ class _ScheduleBase[
 
     _schedule: list[DayT] | None = None  # None: not fetched, []: there is no schedule
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
+    _schedule_last_updated: dt | None = None  # when last set, by get_ or set_schedule()
 
     location: Location  # used to get tzinfo
 
@@ -692,6 +694,15 @@ class _ScheduleBase[
             )
 
         return self._schedule
+
+    @property
+    def schedule_last_fetched(self) -> dt | None:
+        """Return when the schedule was last fetched (in UTC), or None if it never was.
+
+        It is the time of this DHW/zone's last successful get_schedule(). It is not
+        changed by set_schedule(), although that does change the schedule attr.
+        """
+        return self._schedule_last_fetched
 
     @property
     def this_switchpoint(self) -> _SwitchPoint | None:
@@ -762,7 +773,7 @@ class _ScheduleBase[
             self._find_switchpoints(schedule, dt.now(tz=UTC))
 
         self._schedule = schedule
-        self._schedule_last_fetched = dt.now(tz=UTC)
+        self._schedule_last_fetched = self._schedule_last_updated = dt.now(tz=UTC)
 
         return self._schedule
 
@@ -834,6 +845,7 @@ class _ScheduleBase[
         )
 
         self._schedule = schedule  # NOTE: the comm task may yet fail
+        self._schedule_last_updated = dt.now(tz=UTC)
         return comm_task
 
 
@@ -982,6 +994,7 @@ class _ZoneBase[
 
         self._update_faults(status[SZ_ACTIVE_FAULTS])
         self._status = status
+        self._status_last_updated = dt.now(tz=UTC)
 
     @property
     def temperature_status(self) -> EvoTemperatureStatusT:

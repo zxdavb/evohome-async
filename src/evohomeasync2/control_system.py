@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime as dt
 from functools import cached_property
 from typing import TYPE_CHECKING, Final, overload
 from warnings import deprecated
@@ -42,7 +43,7 @@ from .zone import ActiveFaultsBase, Zone, _TccModeMixin
 if TYPE_CHECKING:
     import logging
     from collections.abc import Iterable
-    from datetime import datetime as dt, timedelta as td
+    from datetime import timedelta as td
 
     from _evohome.helpers import Validator
 
@@ -242,6 +243,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
             SZ_ACTIVE_FAULTS: status[SZ_ACTIVE_FAULTS],
             SZ_SYSTEM_MODE_STATUS: status[SZ_SYSTEM_MODE_STATUS],
         }
+        self._status_last_updated = dt.now(tz=UTC)
 
     @property
     def system_mode_status(self) -> EvoSystemModeStatusT:
