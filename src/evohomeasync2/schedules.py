@@ -131,6 +131,20 @@ async def _restore(
     return None, False
 
 
+def _comms_lost(tcs: _TcsSchedulesBase) -> list[str]:
+    """Return the active faults that mean the controller is out of reach.
+
+    They are as of the latest status, if any (this doesn't fetch it). If there are none,
+    the list is empty (falsey): comms are not known to be lost.
+    """
+
+    return [
+        f"{fault[SZ_FAULT_TYPE]} since {fault[SZ_SINCE].isoformat()}"
+        for fault in (*tcs.gateway.active_faults, *tcs.active_faults)
+        if fault[SZ_FAULT_TYPE] in _COMMS_LOST_FAULTS
+    ]
+
+
 def _not_restored_error(
     tcs: _TcsSchedulesBase,
     failed: Mapping[str, exc.EvohomeError],
@@ -295,8 +309,6 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
                 )
             return None
 
-        await self._warn_if_comms_lost("the vendor's schedules may be out of date")
-
         self._logger.info(f"{self}: Backing up the schedules of '{self.location.name}'")
 
         schedules: EvoTcsSchedulesT = {SZ_ZONES: []}
@@ -341,7 +353,8 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
 
         The default is to match a schedule to its zone/DHW by ID (if its name differs,
         there is a warning). With match_by_name, a zone is matched by name (IDs are
-        ignored), and the DHW needs no matching (a TCS has 0-1 DHW).
+        ignored), and the DHW needs no matching (a TCS has 0-1 DHW). The names are as of
+        the latest status (or the config, if there is none): it isn't fetched here.
 
         Raise InvalidSetScheduleError, before any are restored, if there are none, or if
         any is malformed, is beyond the limits of its zone/DHW, or has no match. A
@@ -354,15 +367,13 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         that may not have been.
 
         If the controller is off, its schedules are lost, although their comm tasks
-        succeed. The vendor may take 15 minutes to notice that it is off, so not even
-        returning without an error is proof that the controller has its schedules.
+        succeed. If the latest status has a fault that says so, then all are unconfirmed.
+        The vendor may take 15 minutes to notice that it is off, so not even returning
+        without an error is proof that the controller has its schedules.
         """
 
         # check it all first, so that a bad schedule can't cause a partial restore
         schedules = _validate(schedules, match_by_name=bool(match_by_name))
-
-        # this also gets the latest names of the zones, to be matched by
-        await self._warn_if_comms_lost("the restored schedules may be lost")
 
         matched = _match_schedules(self, schedules, match_by_name=bool(match_by_name))
         self._check_limits(matched)
@@ -405,13 +416,7 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
                 not_attempted = matched_ids[i:]
                 break
 
-        if stopped_by is None:
-            try:
-                await self.location.get_status()
-            except exc.EvohomeError as err:
-                self._logger.warning(f"{self}: Unable to check for faults: {err}")
-
-        if lost := self._comms_lost:  # so none of them can be confirmed
+        if lost := _comms_lost(self):  # so none of them can be confirmed
             unconfirmed = [
                 id_ for id_ in matched_ids if id_ not in (*failed, *not_attempted)
             ]
@@ -422,31 +427,6 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         raise _not_restored_error(
             self, failed, unconfirmed, not_attempted, lost=lost
         ) from stopped_by
-
-    @property
-    def _comms_lost(self) -> list[str]:
-        """Return the active faults that mean the controller is out of reach.
-
-        They are as of the latest status. If there are none, the list is empty (falsey):
-        comms are not known to be lost.
-        """
-
-        return [
-            f"{fault[SZ_FAULT_TYPE]} since {fault[SZ_SINCE].isoformat()}"
-            for fault in (*self.gateway.active_faults, *self.active_faults)
-            if fault[SZ_FAULT_TYPE] in _COMMS_LOST_FAULTS
-        ]
-
-    async def _warn_if_comms_lost(self, consequence: str) -> None:
-        """Get the latest status, and warn if the controller is out of reach."""
-
-        try:
-            await self.location.get_status()
-        except exc.BadApiResponseError as err:  # is no reason not to continue
-            self._logger.warning(f"{self}: Unable to check for faults: {err}")
-
-        if lost := self._comms_lost:
-            self._logger.warning(f"{self}: {', '.join(lost)}: {consequence}")
 
     def _warn_of_differences(
         self,

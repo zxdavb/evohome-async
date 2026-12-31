@@ -117,7 +117,7 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 `ControlSystem.set_schedules()` restores them:
 
 - by default, a schedule is matched to a zone/DHW by its ID (if a zone's name differs, its schedule is still restored, with a warning)
-- with `match_by_name=True`, a schedule is matched to a zone by its name, and IDs are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
+- with `match_by_name=True`, a schedule is matched to a zone by its name, and IDs are ignored (and needn't be present); the names are as of the latest status you fetched, if any, else the config; the DHW needs no matching, as a TCS has at most one
 
 The backup is checked first. If it is empty, or any of it is invalid (e.g. a schedule must have every day of the week, or be empty), or is beyond the limits of its zone/DHW (the number of switchpoints per day), or doesn't match a zone/DHW of the TCS, `InvalidSetScheduleError` is raised, and nothing is restored. Times must be whole minutes: if any isn't a multiple of its zone's timing resolution (usually 10 minutes), it is still restored, with a warning. A zone/DHW that isn't in the backup is left as it is, with a warning.
 
@@ -129,7 +129,7 @@ The schedules are then restored one at a time, waiting for each to finish. This 
 
 It is safe to restore the same backup again.
 
-> **NOTE:** success is not proof that the controller has the schedules. If it is off (but its gateway is on), the vendor accepts them, but they are lost, and it may take 15 minutes for the vendor to notice. If the vendor has noticed (an active fault), there is a warning, and all the schedules are `unconfirmed`. To be sure, check a schedule on the controller's screen.
+> **NOTE:** success is not proof that the controller has the schedules. If it is off (but its gateway is on), the vendor accepts them, but they are lost, and it may take 15 minutes for the vendor to notice. If the latest status you fetched has that fault, all the schedules are `unconfirmed` (a restore doesn't fetch the status itself). To be sure, check a schedule on the controller's screen.
 
 > **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 

@@ -21,7 +21,6 @@ from evohomeasync2 import (
     ControlSystem,
     EvohomeError,
     Gateway,
-    InvalidGetStatusError,
     InvalidSetScheduleError,
     RequestErrorReason,
     SchedulesNotRestoredError,
@@ -217,21 +216,6 @@ async def test_logs_how_matched(
         f"{dhw}: Restored the schedule to '{dhw.name}' (2 of 2, {dhw_how})"
         in caplog.messages
     )
-
-
-@pytest.mark.usefixtures("put_requests")
-async def test_match_by_latest_name(
-    tcs: ControlSystem,
-    zone: Zone,
-    backup: Any,
-) -> None:
-    """A zone is matched by its name as of now, not as of an earlier status."""
-
-    zone.status["name"] = "Old Name"
-
-    await tcs.set_schedules(backup, match_by_name=True)
-
-    assert zone.name == backup["zones"][0]["name"]
 
 
 @pytest.mark.parametrize("count", [0, 7])
@@ -486,7 +470,7 @@ async def test_stops_if_no_result(
 
 @pytest.fixture(params=[FaultType.GWY_X_CL, FaultType.TCS_X_CL])
 def fault_type(request: pytest.FixtureRequest) -> Generator[FaultType]:
-    """Have the vendor report that the gateway, or the controller, is lost."""
+    """Have the latest status report that the gateway, or the controller, is lost."""
 
     fault = {"fault_type": request.param, "since": dt(2026, 1, 1, tzinfo=UTC)}
     entity = Gateway if request.param is FaultType.GWY_X_CL else ControlSystem
@@ -499,7 +483,6 @@ async def test_comms_lost(
     put_requests: AsyncMock,
     tcs: ControlSystem,
     backup: Any,
-    caplog: pytest.LogCaptureFixture,
     fault_type: FaultType,
 ) -> None:
     """If the controller is out of reach, all are sent, but none are confirmed."""
@@ -511,50 +494,16 @@ async def test_comms_lost(
     assert put_requests.await_count == len(ids)
     assert exc_info.value.unconfirmed == tuple(ids)
     assert not exc_info.value.failed
-    assert "the restored schedules may be lost" in caplog.text
 
 
-async def test_comms_lost_backup(
-    tcs: ControlSystem,
-    caplog: pytest.LogCaptureFixture,
-    fault_type: FaultType,
-) -> None:
-    """A backup warns if the controller is out of reach."""
-
-    await tcs.get_schedules()
-
-    assert fault_type in caplog.text
-    assert "the vendor's schedules may be out of date" in caplog.text
-
-
-async def test_status_error(
-    put_requests: AsyncMock,
+@pytest.mark.usefixtures("put_requests")
+async def test_status_not_fetched(
     tcs: ControlSystem,
     loc: Location,
-    backup: Any,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An invalid status (so no check for faults) doesn't prevent a restore."""
+    """Neither a backup nor a restore fetches the status (it is for the caller to)."""
 
-    with patch.object(loc, "get_status", side_effect=InvalidGetStatusError("")):
-        await tcs.set_schedules(backup)
+    with patch.object(loc, "get_status") as mock:
+        await tcs.set_schedules(await tcs.get_schedules())
 
-    assert put_requests.await_count == len(_ids(tcs))
-    assert "Unable to check for faults" in caplog.text
-
-
-async def test_no_connection(
-    put_requests: AsyncMock,
-    tcs: ControlSystem,
-    loc: Location,
-    backup: Any,
-) -> None:
-    """If the status can't be fetched as there is no connection, nothing is sent."""
-
-    with (
-        patch.object(loc, "get_status", side_effect=ApiConnectionFailedError("")),
-        pytest.raises(ApiConnectionFailedError),
-    ):
-        await tcs.set_schedules(backup)
-
-    put_requests.assert_not_awaited()
+    mock.assert_not_called()
