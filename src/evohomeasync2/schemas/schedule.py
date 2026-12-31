@@ -40,7 +40,11 @@ from .helpers import factory_enum, factory_enum_or_str
 
 if TYPE_CHECKING:
     from _evohome.helpers import Validator
-    from evohomeasync2.typedefs import EvoDhwScheduleResponseT, EvoTcsSchedulesT, EvoZonScheduleResponseT
+    from evohomeasync2.typedefs import (
+        EvoDhwScheduleResponseT,
+        EvoTcsSchedulesT,
+        EvoZonScheduleResponseT,
+    )
 
 
 class TccDhwSwitchpointT(TypedDict):
@@ -66,7 +70,7 @@ class TccDhwDailySchedulesT(TypedDict):
 class TccZonSwitchpointT(TypedDict):
     coolSetpoint: NotRequired[float]  # not confirmed; included defensively
     heatSetpoint: float
-    fanMode: NotRequired[TccFanMode | str]  # non-evohome; enum may be incomplete, so allow str
+    fanMode: NotRequired[TccFanMode | str]  # non-evohome; enum may be incomplete
     timeOfDay: str  # "HH:MM:00"
 
 
@@ -109,15 +113,21 @@ def _factory_dhw_day_of_week(case: Case) -> vol.Schema:
 
 
 @overload
-def factory_dhw_schedule(case: Literal[Case.VENDOR] = ...) -> Validator[TccDhwDailySchedulesT]: ...
+def factory_dhw_schedule(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccDhwDailySchedulesT]: ...
 
 
 @overload
-def factory_dhw_schedule(case: Literal[Case.PYTHONIC]) -> Validator[EvoDhwScheduleResponseT]: ...
+def factory_dhw_schedule(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoDhwScheduleResponseT]: ...
 
 
 @overload
-def factory_dhw_schedule(case: Case) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]: ...
+def factory_dhw_schedule(
+    case: Case,
+) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]: ...
 
 
 def factory_dhw_schedule(
@@ -145,13 +155,14 @@ def _factory_zon_day_of_week(case: Case) -> vol.Schema:
         {
             vol.Optional(fnc(S2_COOL_SETPOINT)): float,  # an extrapolation
             vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(
-                float, vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER)
+                float,
+                vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER),
             ),
             vol.Optional(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),  # non-evohome
             vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
         },
         extra=vol.PREVENT_EXTRA,
-    )
+    )  # fmt: skip
 
     return vol.Schema(
         {
@@ -163,15 +174,21 @@ def _factory_zon_day_of_week(case: Case) -> vol.Schema:
 
 
 @overload
-def factory_zon_schedule(case: Literal[Case.VENDOR] = ...) -> Validator[TccZonDailySchedulesT]: ...
+def factory_zon_schedule(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccZonDailySchedulesT]: ...
 
 
 @overload
-def factory_zon_schedule(case: Literal[Case.PYTHONIC]) -> Validator[EvoZonScheduleResponseT]: ...
+def factory_zon_schedule(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoZonScheduleResponseT]: ...
 
 
 @overload
-def factory_zon_schedule(case: Case) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]: ...
+def factory_zon_schedule(
+    case: Case,
+) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]: ...
 
 
 def factory_zon_schedule(
@@ -221,10 +238,10 @@ def _no_days_or_all(days: list[dict[str, object]]) -> list[dict[str, object]]:
 def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
     """Factory for the schema of a backup of a TCS's schedules.
 
-    Has only the pythonic casing, as it is not a schema of the vendor's. A zone must have
-    an id or a name, but which of them is needed depends upon how the backup is to be
-    matched, so that is not checked here. Nor is the lack of a DHW's id, as it is needed
-    only if matching by id (a TCS has 0-1 DHW).
+    Has only the pythonic casing, as it is not a schema of the vendor's. A zone must
+    have an id or a name, but which of them is needed depends upon how the backup is to
+    be matched, so that is not checked here. Nor is the lack of a DHW's id, as it is
+    needed only if matching by id (a TCS has 0-1 DHW).
     """
 
     case, fnc = Case.PYTHONIC, camel_to_snake
@@ -237,9 +254,11 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
             vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_zon_day_of_week(case)], _no_days_or_all),
         },
         extra=vol.PREVENT_EXTRA,
-    )
+    )  # fmt: skip
 
-    SCH_ZONE_ID_OR_NAME: Final = vol.All(SCH_ZONE, vol.AtLeastOne(fnc(S2_ZONE_ID), fnc(S2_NAME)))
+    SCH_ZONE_ID_OR_NAME: Final = vol.All(
+        SCH_ZONE, vol.AtLeastOne(fnc(S2_ZONE_ID), fnc(S2_NAME))
+    )
 
     SCH_DHW: Final = vol.Schema(
         {
@@ -247,7 +266,7 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
             vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_dhw_day_of_week(case)], _no_days_or_all),
         },
         extra=vol.PREVENT_EXTRA,
-    )
+    )  # fmt: skip
 
     return vol.Schema(
         {
