@@ -18,6 +18,7 @@ from datetime import datetime as dt
 from typing import (
     TYPE_CHECKING,
     Any,
+    Final,
     NotRequired,
     Required,
     Union,
@@ -363,6 +364,10 @@ FIXTURE_TYPEDDICTS: dict[str, tuple[vol.Schema | vol.Any, Validator[object]]] = 
 }
 
 
+# a fixture valid per its Tcc*T, but not per the vendor schema (its setpoint is too low)
+_INVALID_PER_VENDOR_SCHEMA: Final = frozenset({"system_006/schedule_zone.json"})
+
+
 @pytest.mark.parametrize(
     ("pattern", "path"),
     [
@@ -384,4 +389,10 @@ def test_v2_fixtures_typeddicts(
     typeddict_schema, vendor_schema = FIXTURE_TYPEDDICTS[pattern]
 
     typeddict_schema(json.loads(path.read_text()))
-    vendor_schema(json.loads(path.read_text()))
+
+    if f"{path.parent.name}/{path.name}" not in _INVALID_PER_VENDOR_SCHEMA:
+        vendor_schema(json.loads(path.read_text()))
+        return
+
+    with pytest.raises(vol.Invalid):  # a deliberately invalid fixture (see its README)
+        vendor_schema(json.loads(path.read_text()))

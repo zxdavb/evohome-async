@@ -41,7 +41,7 @@ _SCHEDULE_FIXTURES: Final = (
     "hass_140194",  # ArgentinaStandardTime
     "hass_179414",  # AUSEasternStandardTime
     "system_004",  # CentralEuropeStandardTime
-    "system_006",  # RomanceStandardTime, with an unexpected setpoint
+    "system_006",  # RomanceStandardTime, with an invalid zone schedule
     "system_009",
 )
 
@@ -139,7 +139,6 @@ async def test_system_snapshot(
 
 @pytest.mark.usefixtures("no_faults", "put_requests")
 async def test_system_schedules(
-    caplog: pytest.LogCaptureFixture,
     ec2: EvohomeClientV2,
     fixture_folder: Path,
     freezer: FrozenDateTimeFactory,
@@ -155,11 +154,12 @@ async def test_system_schedules(
 
     _, _, tcs = hierarchy
 
-    schedules = await tcs.get_schedules()
+    if fixture_folder.name == "system_006":  # its only schedule is invalid
+        with pytest.raises(exc.InvalidGetScheduleError):
+            await tcs.get_schedules()
+        return
 
-    # that of system_006 has a setpoint of 4.0, which is allowed, but with a warning
-    has_warning = "unexpected temperatures: 4.0" in caplog.text
-    assert has_warning is (fixture_folder.name == "system_006")
+    schedules = await tcs.get_schedules()
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
 

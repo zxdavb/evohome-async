@@ -11,13 +11,13 @@ The vendor's convention for well-known strings:
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Final, Literal, NotRequired, TypedDict, overload
 
 import probatio as vol
 
 from _evohome.helpers import Case, camel_to_snake, noop
 
+from .config import _MAX_HEAT_SETPOINT_UPPER, _MIN_HEAT_SETPOINT_LOWER
 from .const import (
     S2_COOL_SETPOINT,
     S2_DAILY_SCHEDULES,
@@ -136,14 +136,6 @@ def factory_dhw_schedule(
 
 
 # temperatureZone (Zon) schedule schema factories
-def _finite(value: float) -> float:
-    """Check a number is not NaN, nor infinity (which are not valid JSON)."""
-
-    if not math.isfinite(value):
-        raise vol.Invalid(f"expected a finite number, got {value}")
-    return value
-
-
 def _factory_zon_day_of_week(case: Case) -> vol.Schema:
     """Factory for a day of the zone schedule schema."""
 
@@ -152,7 +144,9 @@ def _factory_zon_day_of_week(case: Case) -> vol.Schema:
     SCH_GET_SWITCHPOINT_ZONE: Final = vol.Schema(
         {
             vol.Optional(fnc(S2_COOL_SETPOINT)): float,  # an extrapolation
-            vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(float, _finite),  # any temperature
+            vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(
+                float, vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER)
+            ),
             vol.Optional(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),  # non-evohome
             vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
         },

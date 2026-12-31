@@ -54,7 +54,7 @@ from .const import (
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .schemas.schedule import factory_tcs_schedules
 from .typedefs import EvoTcsStatusT
-from .zone import ActiveFaultsBase, _odd_setpoints
+from .zone import ActiveFaultsBase
 
 if TYPE_CHECKING:
     import logging
@@ -477,19 +477,12 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
 
         If a time is not a multiple of the timing resolution (usually 10 minutes), there
         is only a warning (one for them all), as the vendor and the controller keep it.
-        The same goes for any unexpected temperatures, as the vendor accepts them.
         """
 
         invalid: list[str] = []
         off_resolution: list[str] = []
-        unexpected: list[str] = []
 
         for child, days, _ in matched:
-            if odd := _odd_setpoints(days):
-                unexpected.append(
-                    f"{child.id} ({child.name}): {', '.join(map(str, odd))}"
-                )
-
             if (limits := child.schedule_capabilities) is None:  # non-evohome
                 continue
 
@@ -520,12 +513,6 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         if invalid:
             raise exc.InvalidSetScheduleError(
                 f"{self}: Invalid schedules: {'; '.join(invalid)}"
-            )
-
-        if unexpected:
-            self._logger.warning(
-                f"{self}: Some temperatures are unexpected (will restore them anyway):"
-                f" {'; '.join(unexpected)}"
             )
 
         if off_resolution:

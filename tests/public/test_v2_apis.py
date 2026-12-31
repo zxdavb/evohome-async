@@ -135,9 +135,9 @@ def _repeat_day(backup: Any) -> None:
     days[-1] = days[0]
 
 
-def _not_a_number(backup: Any) -> None:
+def _too_hot(backup: Any) -> None:
     day = backup["zones"][-1]["daily_schedules"][0]
-    day["switchpoints"][0]["heat_setpoint"] = float("nan")
+    day["switchpoints"][0]["heat_setpoint"] = 99.0
 
 
 @pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
@@ -151,7 +151,7 @@ def _not_a_number(backup: Any) -> None:
         (_drop_id_and_name, "at least one of ['zone_id', 'name']"),
         (_drop_day, "each day"),
         (_repeat_day, "each day"),
-        (_not_a_number, "heat_setpoint"),
+        (_too_hot, "heat_setpoint"),
     ],
     ids=[
         "no_days",
@@ -161,7 +161,7 @@ def _not_a_number(backup: Any) -> None:
         "no_id_or_name",
         "missing_day",
         "repeated_day",
-        "not_a_number",
+        "too_hot",
     ],
 )
 async def test_set_schedules_rejects_malformed(
