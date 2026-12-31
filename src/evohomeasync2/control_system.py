@@ -32,7 +32,7 @@ from .const import (
 )
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .hotwater import HotWater
-from .schedules import _SchedulesBase
+from .schedules import _TcsSchedulesBase
 from .schemas.const import TccEntityType
 from .schemas.status import factory_tcs_status
 from .zone import Zone, _TccModeMixin
@@ -62,7 +62,7 @@ _GHOST_ZONE_REASONS: Final = (
 )
 
 
-class ControlSystem(_TccModeMixin, _SchedulesBase):
+class ControlSystem(_TccModeMixin, _TcsSchedulesBase):
     """Instance of a gateway's TCS (temperatureControlSystem)."""
 
     _TCC_TYPE = TccEntityType.TCS

@@ -664,7 +664,7 @@ def _find_switchpoint_dtms[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfW
     return (this_dtm, this_val), (next_dtm, next_val)
 
 
-class _ScheduleBase[
+class _ZonSchedulesBase[
     StatusT,
     DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT),
 ](ActiveFaultsBase[StatusT]):
@@ -852,7 +852,7 @@ class _ScheduleBase[
 class _ZoneBase[
     StatusT: (EvoDhwStatusResponseT, EvoZonStatusResponseT),
     DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT),
-](_TccModeMixin, _ScheduleBase[StatusT, DayT]):
+](_TccModeMixin, _ZonSchedulesBase[StatusT, DayT]):
     """Provide the base for temperatureZone / domesticHotWater Zones."""
 
     SCH_STATUS: Validator[StatusT]

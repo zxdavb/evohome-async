@@ -112,7 +112,7 @@ async def _restore(
 
 
 def _not_restored(
-    tcs: _SchedulesBase,
+    tcs: _TcsSchedulesBase,
     failed: Mapping[str, exc.EvohomeError],
     unconfirmed: Sequence[str],
     not_attempted: Sequence[str],
@@ -167,7 +167,7 @@ def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     return result
 
 
-class _SchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
+class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
     """Provide the backup/restore of its zones'/DHW's schedules to a TCS."""
 
     gateway: Gateway
