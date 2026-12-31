@@ -13,10 +13,13 @@ from unittest.mock import AsyncMock, PropertyMock, patch
 import pytest
 
 from evohomeasync2 import (
+    HotWater,
     InvalidGetScheduleError,
     InvalidSetModeError,
     InvalidSetScheduleError,
     RequestErrorReason,
+    ResponseErrorReason,
+    Zone,
 )
 from evohomeasync2.const import DhwState, SystemMode, TimingMode, ZoneMode
 from tests.fakes import FIXTURES_V2 as FIXTURES
@@ -28,7 +31,7 @@ if TYPE_CHECKING:
 
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohomeasync2 import ControlSystem, HotWater, Location, Zone
+    from evohomeasync2 import ControlSystem, Location
     from evohomeasync2.typedefs import EvoAllowedSystemModesT
 
 
@@ -257,6 +260,34 @@ async def test_get_schedules_omits_missing(
     ]
     assert f"{zone}: Ignoring the schedule" in caplog.text
     assert f"{dhw}: Ignoring the schedule" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [ResponseErrorReason.SCHEDULE_MISSING, ResponseErrorReason.SCHEDULE_INVALID],
+    ids=["none_exist", "one_invalid"],
+)
+async def test_get_schedules_none(
+    tcs: ControlSystem,
+    reason: ResponseErrorReason,
+) -> None:
+    """A backup without any schedules is an error, and its reason says why."""
+
+    missing = InvalidGetScheduleError("", reason=ResponseErrorReason.SCHEDULE_MISSING)
+
+    with (
+        patch.object(Zone, "get_schedule", side_effect=missing),
+        patch.object(HotWater, "get_schedule", side_effect=missing),
+        patch.object(
+            tcs.zones[0],
+            "get_schedule",
+            side_effect=InvalidGetScheduleError("", reason=reason),
+        ),
+        pytest.raises(InvalidGetScheduleError) as exc_info,
+    ):
+        await tcs.get_schedules()
+
+    assert exc_info.value.reason is reason
 
 
 async def test_schedules_keep_empty(

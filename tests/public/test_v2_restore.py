@@ -101,6 +101,34 @@ async def test_unmatched(
     assert exc_info.value.reason is RequestErrorReason.SCHEDULE_UNMATCHED
 
 
+@pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
+async def test_empty_backup(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    *,
+    match_by_name: bool,
+) -> None:
+    """A backup without any schedules is an error, rather than nothing to do."""
+
+    with pytest.raises(InvalidSetScheduleError, match="none to restore") as exc_info:
+        await tcs.set_schedules({"zones": []}, match_by_name=match_by_name)
+
+    put_requests.assert_not_awaited()
+    assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
+
+
+async def test_dhw_only(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    backup: Any,
+) -> None:
+    """A backup of only the DHW isn't empty."""
+
+    await tcs.set_schedules({"zones": [], "dhw": backup["dhw"]})
+
+    put_requests.assert_awaited_once()
+
+
 async def test_unmatched_ambiguous(
     put_requests: AsyncMock,
     tcs: ControlSystem,

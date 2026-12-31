@@ -30,7 +30,7 @@ from .const import (
     SZ_ZONES,
     FaultType,
 )
-from .exceptions import RequestErrorReason
+from .exceptions import RequestErrorReason, ResponseErrorReason
 from .schemas.schedule import factory_tcs_schedules
 from .typedefs import EvoTcsStatusT
 from .zone import ActiveFaultsBase
@@ -141,14 +141,19 @@ def _not_restored_error(
 def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     """Return a backup of a TCS's schedules, coerced (e.g. its enums, if from JSON).
 
-    Raise an InvalidSetScheduleError if it is malformed, or if any schedule lacks what
-    it is to be matched by: its id, or (for a zone) its name.
+    Raise an InvalidSetScheduleError if it is malformed, has no schedules, or if any of
+    them lacks what it is to be matched by: its id, or (for a zone) its name.
     """
 
     try:
         result = _SCH_TCS_SCHEDULES(schedules)
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
+
+    if not result[SZ_ZONES] and SZ_DHW not in result:
+        raise exc.InvalidSetScheduleError(
+            "Invalid schedules: there are none to restore"
+        )
 
     key = SZ_NAME if match_by_name else SZ_ZONE_ID
     missing = [f"zones[{i}]" for i, z in enumerate(result[SZ_ZONES]) if key not in z]
@@ -240,7 +245,13 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
 
         A zone/DHW whose schedule can't be retrieved is left out (with a warning), but an
         empty schedule (i.e. no days) is kept: some (older) systems have these.
+
+        Raise InvalidGetScheduleError if that leaves none. For some systems this is normal:
+        the reason is SCHEDULE_MISSING if they have no schedules, or SCHEDULE_INVALID if
+        any of them was invalid.
         """
+
+        reasons: set[ResponseErrorReason] = set()  # why any schedules were left out
 
         @overload
         async def get_schedule(
@@ -256,7 +267,8 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         ) -> list[EvoDhwScheduleDayOfWeekT] | list[EvoZonScheduleDayOfWeekT] | None:
             try:
                 return await child.get_schedule()
-            except exc.InvalidGetScheduleError:
+            except exc.InvalidGetScheduleError as err:
+                reasons.add(err.reason)
                 self._logger.warning(
                     f"{child}: Ignoring the schedule of '{child.name}': is missing/invalid"
                 )
@@ -281,6 +293,16 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         if (dhw := self.hotwater) and (dhw_days := await get_schedule(dhw)) is not None:
             schedules[SZ_DHW] = {SZ_DHW_ID: dhw.id, SZ_DAILY_SCHEDULES: dhw_days}
 
+        if not schedules[SZ_ZONES] and SZ_DHW not in schedules:
+            is_missing = reasons <= {ResponseErrorReason.SCHEDULE_MISSING}
+            raise exc.InvalidGetScheduleError(
+                f"{self}: There are no schedules to back up"
+                f" ({'none exist' if is_missing else 'some are invalid'})",
+                reason=ResponseErrorReason.SCHEDULE_MISSING
+                if is_missing
+                else ResponseErrorReason.SCHEDULE_INVALID,
+            )
+
         return schedules
 
     async def set_schedules(
@@ -295,9 +317,9 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         there is a warning). With match_by_name, a zone is matched by name (ids are
         ignored), and the DHW needs no matching (a TCS has 0-1 DHW).
 
-        Raise InvalidSetScheduleError, before any are restored, if any schedule is
-        malformed, is beyond the limits of its zone/DHW, or has no match. A zone/DHW
-        that has no schedule in the backup is left as it is (with a warning).
+        Raise InvalidSetScheduleError, before any are restored, if there are none, or if
+        any is malformed, is beyond the limits of its zone/DHW, or has no match. A
+        zone/DHW that isn't in the backup is left as it is (with a warning).
 
         The schedules are restored one at a time, each awaiting its comm task, so this
         may take minutes. If any fail, the others are still restored, unless the error

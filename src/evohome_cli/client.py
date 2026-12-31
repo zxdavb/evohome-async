@@ -18,6 +18,7 @@ from evohomeasync2 import (
     ControlSystem,
     EvohomeClient,
     HotWater,
+    InvalidGetScheduleError,
     InvalidSetScheduleError,
     SchedulesNotRestoredError,
     Zone,
@@ -413,7 +414,10 @@ async def get_schedules(
 
     click.echo("Retrieving TCS schedules...\n", err=True)
 
-    schedules = await tcs.get_schedules()
+    try:
+        schedules = await tcs.get_schedules()
+    except InvalidGetScheduleError as err:  # there are none
+        raise click.ClickException(str(err)) from err
 
     _write_json(output_file, schedules)
 

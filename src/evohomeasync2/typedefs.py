@@ -395,13 +395,16 @@ class EvoSetZoneHeatSetpointT(TypedDict):
 
 # GET /domesticHotWater/{dhw_id}/schedule
 class EvoDhwScheduleResponseT(TypedDict):
-    """Response to `GET /domesticHotWater/{dhw_id}/schedule`."""
+    """Response to `GET /domesticHotWater/{dhw_id}/schedule` (is a bare schedule)."""
 
     daily_schedules: list[EvoDhwScheduleDayOfWeekT]
 
 
 class EvoScheduleDhwT(EvoDhwScheduleResponseT):
-    """Schedule of a DHW, in a backup (it has no name, as a TCS has 0-1 DHW)."""
+    """An identified schedule of a DHW: a bare schedule, with the id of its DHW.
+
+    It has no name, as a TCS has 0-1 DHW.
+    """
 
     dhw_id: NotRequired[str]  # required if restoring by id
 
@@ -425,20 +428,26 @@ class EvoDhwScheduleSwitchpointT(TypedDict, closed=True):
 
 # GET /temperatureZone/{zon_id}/schedule
 class EvoZonScheduleResponseT(TypedDict):
-    """Response to `GET /temperatureZone/{zon_id}/schedule`."""
+    """Response to `GET /temperatureZone/{zon_id}/schedule` (is a bare schedule)."""
 
     daily_schedules: list[EvoZonScheduleDayOfWeekT]
 
 
 class EvoScheduleZoneT(EvoZonScheduleResponseT):
-    """Schedule of a zone, in a backup (it must have an id or a name, or both)."""
+    """An identified schedule of a zone: a bare schedule, with its zone's id and/or name.
+
+    With only a name, it is a named schedule.
+    """
 
     zone_id: NotRequired[str]  # required if restoring by id
     name: NotRequired[str]  # required if restoring by name
 
 
 class EvoTcsSchedulesT(TypedDict):
-    """Schedules of a TCS, for export/import to/from file (i.e. a backup)."""
+    """A backup of the schedules of a TCS: the identified schedules of its zones/DHW.
+
+    It may be only some of them, for a partial restore.
+    """
 
     zones: list[EvoScheduleZoneT]
     dhw: NotRequired[EvoScheduleDhwT]

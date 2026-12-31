@@ -106,14 +106,20 @@ asyncio.run(main("username@gmail.com", "password"))
 }
 ```
 
-A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as some older systems have these.
+These are the terms used for schedules:
+
+- a **bare schedule** doesn't say what it is for: `{"daily_schedules": [...]}`
+- an **identified schedule** also has the `zone_id` and/or `name` of its zone, or the `dhw_id` of its DHW (with only a name, it is a **named schedule**)
+- a **backup** is one or more identified schedules of a TCS, as above; `get_schedules()` tries to include them all, but a restore can be partial (i.e. of only some of the zones/DHW)
+
+A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as some older systems have these. If there are none to back up, `InvalidGetScheduleError` is raised: this is normal for some systems, and then its `reason` is `SCHEDULE_MISSING` (or `SCHEDULE_INVALID`, if any were invalid).
 
 `ControlSystem.set_schedules()` restores them:
 
 - by default, a schedule is matched to a zone/DHW by its id (if a zone's name differs, its schedule is still restored, with a warning)
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-The backup is checked first. If any of it is invalid (e.g. a schedule must have every day of the week, or be empty), or is beyond the limits of its zone/DHW (the number of switchpoints per day), or doesn't match a zone/DHW of the TCS, `InvalidSetScheduleError` is raised, and nothing is restored. Times must be whole minutes: if any isn't a multiple of its zone's timing resolution (usually 10 minutes), it is still restored, with a warning. A zone/DHW that isn't in the backup is left as it is, with a warning.
+The backup is checked first. If it is empty, or any of it is invalid (e.g. a schedule must have every day of the week, or be empty), or is beyond the limits of its zone/DHW (the number of switchpoints per day), or doesn't match a zone/DHW of the TCS, `InvalidSetScheduleError` is raised, and nothing is restored. Times must be whole minutes: if any isn't a multiple of its zone's timing resolution (usually 10 minutes), it is still restored, with a warning. A zone/DHW that isn't in the backup is left as it is, with a warning.
 
 The schedules are then restored one at a time, waiting for each to finish. This usually takes 5-30 seconds per zone, so it can take minutes. If one fails, the others are still restored, but an error that would recur (e.g. no connection, or a zone with no result after 2 minutes) stops the restore. If any weren't restored, `SchedulesNotRestoredError` is raised at the end, and lists them by id:
 

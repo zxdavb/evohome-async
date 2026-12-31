@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -141,6 +140,7 @@ async def test_system_snapshot(
 @pytest.mark.usefixtures("no_faults", "put_requests")
 async def test_system_schedules(
     ec2: EvohomeClientV2,
+    fixture_folder: Path,
     freezer: FrozenDateTimeFactory,
     snapshot: SnapshotAssertion,
 ) -> None:
@@ -153,6 +153,11 @@ async def test_system_schedules(
         pytest.skip("Fixture has no location->gateway->TCS hierarchy")
 
     _, _, tcs = hierarchy
+
+    if fixture_folder.name == "system_006":  # its only schedule is invalid
+        with pytest.raises(exc.InvalidGetScheduleError):
+            await tcs.get_schedules()
+        return
 
     schedules = await tcs.get_schedules()
 
@@ -167,10 +172,7 @@ async def test_system_schedules(
         with pytest.raises(exc.InvalidSetScheduleError):
             await tcs.set_schedules(schedules, match_by_name=True)
 
-    data = []
-    for z in tcs.zones:
-        with contextlib.suppress(exc.NotFetchedError):  # not valid, e.g. system_006
-            data.append((z.this_switchpoint, z.next_switchpoint))
+    data = [(z.this_switchpoint, z.next_switchpoint) for z in tcs.zones]
     if dhw := tcs.hotwater:
         data.append((dhw.this_switchpoint, dhw.next_switchpoint))
 
