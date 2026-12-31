@@ -74,13 +74,14 @@ from .const import (
     ZoneType,
 )
 from .exceptions import ClientStateErrorReason, RequestErrorReason, ResponseErrorReason
+from .schemas.config import _MAX_HEAT_SETPOINT_UPPER, _MIN_HEAT_SETPOINT_LOWER
 from .schemas.const import TccEntityType
 from .schemas.schedule import factory_zon_schedule
 from .schemas.status import factory_zon_status
 from .typedefs import EvoZonScheduleDayOfWeekT, EvoZonStatusResponseT, EvoZonStatusT
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
     from datetime import tzinfo
     from typing import NotRequired, TypedDict
 
@@ -527,6 +528,27 @@ def _switchpoints_by_day[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWee
     return by_day
 
 
+def _odd_setpoints(
+    schedule: Sequence[EvoDhwScheduleDayOfWeekT | EvoZonScheduleDayOfWeekT],
+) -> list[float]:
+    """Return any setpoints that are outside the expected range (a DHW has none).
+
+    They are allowed, as the vendor's limits for a schedule are not documented.
+    """
+
+    setpoints = {
+        sp[SZ_HEAT_SETPOINT]
+        for day in schedule
+        for sp in day[SZ_SWITCHPOINTS]
+        if SZ_HEAT_SETPOINT in sp
+    }
+    return sorted(
+        t
+        for t in setpoints
+        if not _MIN_HEAT_SETPOINT_LOWER <= t <= _MAX_HEAT_SETPOINT_UPPER
+    )
+
+
 def _wall_to_aware(wall: dt, tzinfo: tzinfo) -> tuple[dt, dt]:
     """Return the first and last instants at which a naive local time occurs in a TZ.
 
@@ -771,6 +793,11 @@ class _ZonScheduleBase[
 
         if schedule:  # check the switchpoints can be found, before storing it
             self._find_switchpoints(schedule, dt.now(tz=UTC))
+
+        if odd := _odd_setpoints(schedule):
+            self._logger.warning(
+                f"{self}: Schedule has unexpected temperatures: {', '.join(map(str, odd))}"
+            )
 
         self._schedule = schedule
         self._schedule_last_fetched = self._schedule_last_updated = dt.now(tz=UTC)

@@ -299,6 +299,28 @@ async def test_resolution_is_of_the_zone(
     assert "timing resolution" not in caplog.text
 
 
+@pytest.mark.usefixtures("put_requests")
+async def test_unexpected_temperatures(
+    tcs: ControlSystem,
+    backup: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Temperatures outside the expected range are restored, with one warning."""
+
+    for sch, setpoint in zip(backup["zones"][:2], (4.0, 36.0), strict=True):
+        sch["daily_schedules"][0]["switchpoints"][0]["heat_setpoint"] = setpoint
+
+    await tcs.set_schedules(backup)
+
+    for zone, setpoint in zip(tcs.zones[:2], (4.0, 36.0), strict=True):
+        assert zone.schedule[0]["switchpoints"][0]["heat_setpoint"] == setpoint
+
+    warnings = [r.message for r in caplog.records if "temperatures" in r.message]
+    assert len(warnings) == 1
+    assert ": 4.0;" in warnings[0]
+    assert ": 36.0" in warnings[0]
+
+
 async def test_not_whole_minutes(
     put_requests: AsyncMock,
     tcs: ControlSystem,

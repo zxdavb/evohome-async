@@ -1,4 +1,25 @@
-"""Backup/restore of the schedules of a TCS (for the TCC v2 API)."""
+"""Backup/restore of the schedules of a TCS (for the TCC v2 API).
+
+The terms used for schedules:
+- bare schedule: it doesn't say which zone/DHW it is for
+    {"daily_schedules": [...]}
+
+- identified schedule: a bare schedule, with the id and/or name of its zone, or the id of
+  its DHW (which has no name, as a TCS has 0-1 DHW)
+    {"zone_id": "3432521", "name": "Lounge", "daily_schedules": [...]}
+    {"dhw_id": "3933910", "daily_schedules": [...]}
+
+- named schedule: an identified schedule of a zone, with only a name
+
+- backup: one or more identified schedules of a TCS
+    {"zones": [...], "dhw": {...}}
+
+A backup is of all the zones/DHW (except any whose schedule can't be retrieved), but a
+restore can be partial (i.e. of only some of them).
+
+The get_schedule() and set_schedule() methods of a zone/DHW use only the list of days,
+which is the value of daily_schedules.
+"""
 
 from __future__ import annotations
 
@@ -33,7 +54,7 @@ from .const import (
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .schemas.schedule import factory_tcs_schedules
 from .typedefs import EvoTcsStatusT
-from .zone import ActiveFaultsBase
+from .zone import ActiveFaultsBase, _odd_setpoints
 
 if TYPE_CHECKING:
     import logging
@@ -456,12 +477,19 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
 
         If a time is not a multiple of the timing resolution (usually 10 minutes), there
         is only a warning (one for them all), as the vendor and the controller keep it.
+        The same goes for any unexpected temperatures, as the vendor accepts them.
         """
 
         invalid: list[str] = []
         off_resolution: list[str] = []
+        unexpected: list[str] = []
 
         for child, days, _ in matched:
+            if odd := _odd_setpoints(days):
+                unexpected.append(
+                    f"{child.id} ({child.name}): {', '.join(map(str, odd))}"
+                )
+
             if (limits := child.schedule_capabilities) is None:  # non-evohome
                 continue
 
@@ -492,6 +520,12 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         if invalid:
             raise exc.InvalidSetScheduleError(
                 f"{self}: Invalid schedules: {'; '.join(invalid)}"
+            )
+
+        if unexpected:
+            self._logger.warning(
+                f"{self}: Some temperatures are unexpected (will restore them anyway):"
+                f" {'; '.join(unexpected)}"
             )
 
         if off_resolution:

@@ -416,7 +416,7 @@ async def get_schedules(
 
     try:
         schedules = await tcs.get_schedules()
-    except InvalidGetScheduleError as err:  # there are none
+    except InvalidGetScheduleError as err:  # none could be retrieved
         raise click.ClickException(str(err)) from err
 
     _write_json(output_file, schedules)
