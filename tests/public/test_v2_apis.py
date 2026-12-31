@@ -123,7 +123,7 @@ def _drop_day(backup: Any) -> None:
 
 
 def _drop_id_and_name(backup: Any) -> None:
-    del backup["zones"][-1]["zone_id"]
+    del backup["zones"][-1]["id"]
     del backup["zones"][-1]["name"]
 
 
@@ -145,7 +145,7 @@ def _too_hot(backup: Any) -> None:
         (lambda b: b["zones"].append("not a dict"), "zones"),
         (lambda b: b.pop("zones"), "zones"),
         (lambda b: b["dhw"].update(name="Hot Water"), "name"),
-        (_drop_id_and_name, "at least one of ['zone_id', 'name']"),
+        (_drop_id_and_name, "at least one of ['id', 'name']"),
         (_drop_day, "each day"),
         (_repeat_day, "each day"),
         (_too_hot, "heat_setpoint"),
@@ -204,8 +204,8 @@ async def test_set_schedules_without_ids(
 
     backup = await tcs.get_schedules()
     for sch in backup["zones"]:
-        del sch["zone_id"]
-    del backup["dhw"]["dhw_id"]
+        del sch["id"]
+    del backup["dhw"]["id"]
 
     with pytest.raises(InvalidSetScheduleError, match=r"zones\[0\], .*dhw must each"):
         await tcs.set_schedules(backup)
@@ -227,7 +227,7 @@ async def test_set_schedules_partial(
 
     backup = await tcs.get_schedules()
     del backup["dhw"]
-    backup["zones"] = [s for s in backup["zones"] if s["zone_id"] == zone.id]
+    backup["zones"] = [s for s in backup["zones"] if s["id"] == zone.id]
 
     await tcs.set_schedules(backup)
 
@@ -252,7 +252,7 @@ async def test_get_schedules_omits_missing(
         backup = await tcs.get_schedules()
 
     assert "dhw" not in backup
-    assert [s["zone_id"] for s in backup["zones"]] == [
+    assert [s["id"] for s in backup["zones"]] == [
         z.id for z in tcs.zones if z is not zone
     ]
     assert f"{zone}: Ignoring the schedule" in caplog.text
@@ -274,7 +274,7 @@ async def test_schedules_keep_empty(
         backup = await tcs.get_schedules()
 
     assert backup["dhw"]["daily_schedules"] == []
-    assert backup["zones"][0]["zone_id"] == zone.id
+    assert backup["zones"][0]["id"] == zone.id
     assert backup["zones"][0]["daily_schedules"] == []
 
     await tcs.set_schedules(backup)
