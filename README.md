@@ -99,10 +99,10 @@ asyncio.run(main("username@gmail.com", "password"))
 ```json
 {
   "zones": [
-    {"id": "3432521", "name": "Lounge", "daily_schedules": [...]},
-    {"id": "3432576", "name": "Kitchen", "daily_schedules": [...]}
+    {"zone_id": "3432521", "name": "Lounge", "daily_schedules": [...]},
+    {"zone_id": "3432576", "name": "Kitchen", "daily_schedules": [...]}
   ],
-  "dhw": {"id": "3933910", "daily_schedules": [...]}
+  "dhw": {"dhw_id": "3933910", "daily_schedules": [...]}
 }
 ```
 

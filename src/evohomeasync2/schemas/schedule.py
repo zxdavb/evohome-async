@@ -23,13 +23,14 @@ from .const import (
     S2_DAILY_SCHEDULES,
     S2_DAY_OF_WEEK,
     S2_DHW,
+    S2_DHW_ID,
     S2_DHW_STATE,
     S2_FAN_MODE,
     S2_HEAT_SETPOINT,
-    S2_ID,
     S2_NAME,
     S2_SWITCHPOINTS,
     S2_TIME_OF_DAY,
+    S2_ZONE_ID,
     S2_ZONES,
     TccDayOfWeek,
     TccDhwState,
@@ -231,18 +232,18 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
     SCH_ZONE: Final = vol.Schema(
         {
             # at least one of these is required, see SCH_ZONE_ID_OR_NAME
-            vol.Optional(fnc(S2_ID)): str,
+            vol.Optional(fnc(S2_ZONE_ID)): str,
             vol.Optional(fnc(S2_NAME)): str,
             vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_zon_day_of_week(case)], _no_days_or_all),
         },
         extra=vol.PREVENT_EXTRA,
     )
 
-    SCH_ZONE_ID_OR_NAME: Final = vol.All(SCH_ZONE, vol.AtLeastOne(fnc(S2_ID), fnc(S2_NAME)))
+    SCH_ZONE_ID_OR_NAME: Final = vol.All(SCH_ZONE, vol.AtLeastOne(fnc(S2_ZONE_ID), fnc(S2_NAME)))
 
     SCH_DHW: Final = vol.Schema(
         {
-            vol.Optional(fnc(S2_ID)): str,
+            vol.Optional(fnc(S2_DHW_ID)): str,
             vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_dhw_day_of_week(case)], _no_days_or_all),
         },
         extra=vol.PREVENT_EXTRA,

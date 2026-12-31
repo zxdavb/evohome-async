@@ -59,7 +59,7 @@ def _ids(tcs: ControlSystem) -> list[str]:
 
 
 def _unknown_zone(backup: Any) -> None:
-    backup["zones"][-1].update(id="1234567", name="Nowhere")
+    backup["zones"][-1].update(zone_id="1234567", name="Nowhere")
 
 
 def _repeat_zone(backup: Any) -> None:
@@ -67,17 +67,17 @@ def _repeat_zone(backup: Any) -> None:
 
 
 def _unknown_dhw(backup: Any) -> None:
-    backup["dhw"]["id"] = "1234567"
+    backup["dhw"]["dhw_id"] = "1234567"
 
 
 @pytest.mark.parametrize(
     ("spoil", "match_by_name", "message"),
     [
-        (_unknown_zone, False, "zone id='1234567' is unknown"),
-        (_unknown_zone, True, "zone name='Nowhere' is unknown"),
+        (_unknown_zone, False, "zone_id='1234567' is unknown"),
+        (_unknown_zone, True, "name='Nowhere' is unknown"),
         (_repeat_zone, False, "is in the backup 2 times"),
         (_repeat_zone, True, "is in the backup 2 times"),
-        (_unknown_dhw, False, "DHW id='1234567' is unknown"),
+        (_unknown_dhw, False, "dhw_id='1234567' is unknown"),
     ],
     ids=["zone_id", "zone_name", "repeated_id", "repeated_name", "dhw_id"],
 )

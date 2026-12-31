@@ -16,7 +16,6 @@ from evohomeasync2.const import (
     SZ_DHW,
     SZ_DHW_ID,
     SZ_GATEWAY_ID,
-    SZ_ID,
     SZ_NAME,
     SZ_SYSTEM_ID,
     SZ_ZONE_ID,
@@ -231,11 +230,11 @@ async def test_restore_schedules(
 
     for sch in backup[SZ_ZONES]:
         if match_by_name:
-            sch[SZ_ID] = f"9{sch[SZ_ID]}"
+            sch[SZ_ZONE_ID] = f"9{sch[SZ_ZONE_ID]}"
         else:
             sch[SZ_NAME] = "Renamed Zone"
     if match_by_name:
-        backup[SZ_DHW][SZ_ID] = f"9{backup[SZ_DHW][SZ_ID]}"
+        backup[SZ_DHW][SZ_DHW_ID] = f"9{backup[SZ_DHW][SZ_DHW_ID]}"
 
     with patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock:
         await tcs.set_schedules(backup, match_by_name=match_by_name)

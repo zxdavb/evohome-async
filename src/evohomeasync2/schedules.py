@@ -17,8 +17,8 @@ from .const import (
     SZ_DAILY_SCHEDULES,
     SZ_DAY_OF_WEEK,
     SZ_DHW,
+    SZ_DHW_ID,
     SZ_FAULT_TYPE,
-    SZ_ID,
     SZ_MAX_SWITCHPOINTS_PER_DAY,
     SZ_MIN_SWITCHPOINTS_PER_DAY,
     SZ_NAME,
@@ -26,6 +26,7 @@ from .const import (
     SZ_SWITCHPOINTS,
     SZ_TIME_OF_DAY,
     SZ_TIMING_RESOLUTION,
+    SZ_ZONE_ID,
     SZ_ZONES,
     FaultType,
 )
@@ -149,11 +150,11 @@ def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
 
-    key = SZ_NAME if match_by_name else SZ_ID
+    key = SZ_NAME if match_by_name else SZ_ZONE_ID
     missing = [f"zones[{i}]" for i, z in enumerate(result[SZ_ZONES]) if key not in z]
 
     dhw = result.get(SZ_DHW)
-    if not match_by_name and dhw is not None and SZ_ID not in dhw:
+    if not match_by_name and dhw is not None and SZ_DHW_ID not in dhw:
         missing.append(SZ_DHW)
 
     if missing:
@@ -173,14 +174,14 @@ def _match_schedules(
     Raise InvalidSetScheduleError if any has no match, or more than one.
     """
 
-    key: Literal["id", "name"] = SZ_NAME if match_by_name else SZ_ID
+    key: Literal["name", "zone_id"] = SZ_NAME if match_by_name else SZ_ZONE_ID
 
     matched: list[_Match] = []
     unmatched: list[str] = []
 
     count = Counter(sch[key] for sch in schedules[SZ_ZONES])
     unmatched.extend(
-        f"zone {key}='{value}' is in the backup {n} times"
+        f"{key}='{value}' is in the backup {n} times"
         for value, n in count.items()
         if n > 1
     )
@@ -191,9 +192,9 @@ def _match_schedules(
         ]
 
         if not zones:
-            unmatched.append(f"zone {key}='{sch[key]}' is unknown")
+            unmatched.append(f"{key}='{sch[key]}' is unknown")
         elif len(zones) > 1:
-            unmatched.append(f"zone {key}='{sch[key]}' is of {len(zones)} zones")
+            unmatched.append(f"{key}='{sch[key]}' is of {len(zones)} zones")
         else:
             days = sch[SZ_DAILY_SCHEDULES]
             set_schedule = partial(zones[0].set_schedule, days)
@@ -202,11 +203,11 @@ def _match_schedules(
     if (dhw_sch := schedules.get(SZ_DHW)) is not None:
         dhw = tcs.hotwater
 
-        if dhw is None or not (match_by_name or dhw_sch[SZ_ID] == dhw.id):
+        if dhw is None or not (match_by_name or dhw_sch[SZ_DHW_ID] == dhw.id):
             unmatched.append(
                 "this TCS has no DHW"
                 if dhw is None
-                else f"DHW {SZ_ID}='{dhw_sch[SZ_ID]}' is unknown"
+                else f"{SZ_DHW_ID}='{dhw_sch[SZ_DHW_ID]}' is unknown"
             )
         else:
             dhw_days = dhw_sch[SZ_DAILY_SCHEDULES]
@@ -271,14 +272,14 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
             if (zon_days := await get_schedule(zone)) is not None:
                 schedules[SZ_ZONES].append(
                     {
-                        SZ_ID: zone.id,
+                        SZ_ZONE_ID: zone.id,
                         SZ_NAME: zone.name,
                         SZ_DAILY_SCHEDULES: zon_days,
                     }
                 )
 
         if (dhw := self.hotwater) and (dhw_days := await get_schedule(dhw)) is not None:
-            schedules[SZ_DHW] = {SZ_ID: dhw.id, SZ_DAILY_SCHEDULES: dhw_days}
+            schedules[SZ_DHW] = {SZ_DHW_ID: dhw.id, SZ_DAILY_SCHEDULES: dhw_days}
 
         return schedules
 
@@ -409,7 +410,7 @@ class _TcsSchedulesBase(ActiveFaultsBase[EvoTcsStatusT]):
         """Warn of any zone that was renamed, and any zone/DHW that has no schedule."""
 
         for sch in schedules[SZ_ZONES] if not match_by_name else ():
-            zone = self.zone_by_id[sch[SZ_ID]]
+            zone = self.zone_by_id[sch[SZ_ZONE_ID]]
             if (name := sch.get(SZ_NAME, zone.name)) != zone.name:
                 self._logger.warning(
                     f"{zone}: '{zone.name}' has another name in the backup: '{name}'"

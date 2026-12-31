@@ -207,7 +207,7 @@
           ]),
         }),
       ]),
-      'id': '3933910',
+      'dhw_id': '3933910',
     }),
     'zones': list([
       dict({
@@ -360,8 +360,8 @@
             ]),
           }),
         ]),
-        'id': '3432521',
         'name': 'Dead Zone',
+        'zone_id': '3432521',
       }),
       dict({
         'daily_schedules': list([
@@ -513,8 +513,8 @@
             ]),
           }),
         ]),
-        'id': '3432576',
         'name': 'Main Room',
+        'zone_id': '3432576',
       }),
       dict({
         'daily_schedules': list([
@@ -666,8 +666,8 @@
             ]),
           }),
         ]),
-        'id': '3432577',
         'name': 'Front Room',
+        'zone_id': '3432577',
       }),
       dict({
         'daily_schedules': list([
@@ -819,8 +819,8 @@
             ]),
           }),
         ]),
-        'id': '3432578',
         'name': 'Kitchen',
+        'zone_id': '3432578',
       }),
       dict({
         'daily_schedules': list([
@@ -972,8 +972,8 @@
             ]),
           }),
         ]),
-        'id': '3432579',
         'name': 'Bathroom Dn',
+        'zone_id': '3432579',
       }),
       dict({
         'daily_schedules': list([
@@ -1125,8 +1125,8 @@
             ]),
           }),
         ]),
-        'id': '3432580',
         'name': 'Main Bedroom',
+        'zone_id': '3432580',
       }),
       dict({
         'daily_schedules': list([
@@ -1278,8 +1278,8 @@
             ]),
           }),
         ]),
-        'id': '3449703',
         'name': 'Kids Room',
+        'zone_id': '3449703',
       }),
       dict({
         'daily_schedules': list([
@@ -1431,8 +1431,8 @@
             ]),
           }),
         ]),
-        'id': '3449740',
         'name': 'Bathroom Up',
+        'zone_id': '3449740',
       }),
       dict({
         'daily_schedules': list([
@@ -1584,8 +1584,8 @@
             ]),
           }),
         ]),
-        'id': '3450733',
         'name': 'Spare Room',
+        'zone_id': '3450733',
       }),
     ]),
   })
@@ -1700,8 +1700,8 @@
       dict({
         'daily_schedules': list([
         ]),
-        'id': '3454854',
         'name': 'Thermostat',
+        'zone_id': '3454854',
       }),
       dict({
         'daily_schedules': list([
@@ -1845,8 +1845,8 @@
             ]),
           }),
         ]),
-        'id': '3454855',
         'name': 'Thermostat 2',
+        'zone_id': '3454855',
       }),
     ]),
   })
@@ -1966,8 +1966,8 @@
             ]),
           }),
         ]),
-        'id': '5522074',
         'name': 'Comedor',
+        'zone_id': '5522074',
       }),
       dict({
         'daily_schedules': list([
@@ -2063,8 +2063,8 @@
             ]),
           }),
         ]),
-        'id': '5522705',
         'name': 'Living',
+        'zone_id': '5522705',
       }),
       dict({
         'daily_schedules': list([
@@ -2160,8 +2160,8 @@
             ]),
           }),
         ]),
-        'id': '5522706',
         'name': 'Escritorio',
+        'zone_id': '5522706',
       }),
       dict({
         'daily_schedules': list([
@@ -2257,8 +2257,8 @@
             ]),
           }),
         ]),
-        'id': '5522707',
         'name': 'Dorm. Atras',
+        'zone_id': '5522707',
       }),
       dict({
         'daily_schedules': list([
@@ -2354,8 +2354,8 @@
             ]),
           }),
         ]),
-        'id': '5522708',
         'name': 'Dorm. Frente',
+        'zone_id': '5522708',
       }),
       dict({
         'daily_schedules': list([
@@ -2451,8 +2451,8 @@
             ]),
           }),
         ]),
-        'id': '5522709',
         'name': 'Hall PA',
+        'zone_id': '5522709',
       }),
       dict({
         'daily_schedules': list([
@@ -2548,8 +2548,8 @@
             ]),
           }),
         ]),
-        'id': '5522710',
         'name': 'Dorm. Princ.',
+        'zone_id': '5522710',
       }),
       dict({
         'daily_schedules': list([
@@ -2673,8 +2673,8 @@
             ]),
           }),
         ]),
-        'id': '5522711',
         'name': 'Baño Princ.',
+        'zone_id': '5522711',
       }),
     ]),
   })
@@ -2944,8 +2944,8 @@
             ]),
           }),
         ]),
-        'id': '7171354',
         'name': 'THERMOSTAT',
+        'zone_id': '7171354',
       }),
     ]),
   })
@@ -3117,8 +3117,8 @@
             ]),
           }),
         ]),
-        'id': '3935922',
         'name': 'Name 3935922',
+        'zone_id': '3935922',
       }),
       dict({
         'daily_schedules': list([
@@ -3270,8 +3270,8 @@
             ]),
           }),
         ]),
-        'id': '4368406',
         'name': 'Name 3935922',
+        'zone_id': '4368406',
       }),
     ]),
   })
@@ -3463,8 +3463,8 @@
             ]),
           }),
         ]),
-        'id': '3432521',
         'name': 'Living room',
+        'zone_id': '3432521',
       }),
     ]),
   })
