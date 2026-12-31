@@ -9,7 +9,12 @@ from typing import Any, Final
 import probatio as vol
 import pytest
 
-from _evohome.helpers import TCC_TIMESPAN_REGEX, Case, camel_to_snake
+from _evohome.helpers import (
+    TCC_TIMESPAN_REGEX,
+    Case,
+    camel_to_snake,
+    convert_keys_to_snake_case,
+)
 from evohomeasync2.const import SZ_FAULT_TYPE, SZ_SINCE, FaultType as EvoFaultType
 from evohomeasync2.schemas.account import factory_usr_account
 from evohomeasync2.schemas.config import factory_system_mode, factory_zon_config
@@ -21,9 +26,12 @@ from evohomeasync2.schemas.const import (
     REGEX_TASK_ID,
     REGEX_ZONE_ID,
     S2_FAULT_TYPE,
+    TccDayOfWeek,
     TccFaultType,
 )
+from evohomeasync2.schemas.schedule import factory_dhw_schedule, factory_zon_schedule
 from evohomeasync2.schemas.status import factory_active_faults
+from tests.fakes import FIXTURES_V2, user_locations_config_fixture
 
 _KNOWN = "BoilerServiceRequired"
 _UNKNOWN = "NoSuchFaultType"
@@ -315,3 +323,94 @@ def test_factory_system_mode_rejects(
 
     with pytest.raises(vol.Invalid):
         schema(system_mode | timespans)
+
+
+def _schedule(num_switchpoints: int, **switchpoint: object) -> dict[str, Any]:
+    """Return a schedule with a number of switchpoints on Tuesday (and 1 on others)."""
+
+    return {
+        "daily_schedules": [
+            {
+                "day_of_week": camel_to_snake(day),
+                "switchpoints": [
+                    {"time_of_day": f"{6 + i:02}:03:00", **switchpoint}
+                    for i in range(
+                        num_switchpoints if day is TccDayOfWeek.TUESDAY else 1
+                    )
+                ],
+            }
+            for day in TccDayOfWeek
+        ]
+    }
+
+
+def _tcs_config(fixture: str) -> Any:
+    """Return the (pythonic) config of the first TCS of a fixture."""
+
+    config: Any = user_locations_config_fixture(FIXTURES_V2 / fixture)
+    return convert_keys_to_snake_case(config)[0]["gateways"][0][
+        "temperature_control_systems"
+    ][0]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "valid", "invalid"),
+    [
+        ("default", (1, 6), (0, 7)),  # evohome
+        ("system_004", (0, 6), (7,)),  # RoundWireless
+        ("hass_118169", (0, 4), (5,)),  # FocusProWifi
+        ("hass_102815", (0, 7), ()),  # FocusProWifi, without schedule capabilities
+    ],
+)
+def test_factory_zon_schedule_limits(
+    fixture: str,
+    valid: tuple[int, ...],
+    invalid: tuple[int, ...],
+) -> None:
+    """The number of switchpoints that is valid is as per the zone's config."""
+
+    zone = next(
+        z
+        for z in _tcs_config(fixture)["zones"]
+        if fixture != "system_004" or z["model_type"] == "RoundWireless"
+    )
+    validate = factory_zon_schedule(
+        Case.PYTHONIC, limits=zone.get("schedule_capabilities")
+    )
+
+    for num in valid:
+        validate(_schedule(num, heat_setpoint=20.0))
+
+    for num in invalid:
+        with pytest.raises(vol.MultipleInvalid) as exc_info:
+            validate(_schedule(num, heat_setpoint=20.0))
+        assert exc_info.value.path == ["daily_schedules", 1, "switchpoints"]
+
+
+def test_factory_dhw_schedule_limits() -> None:
+    """The number of switchpoints that is valid is as per the DHW's config."""
+
+    limits = _tcs_config("default")["dhw"]["schedule_capabilities_response"]
+    validate = factory_dhw_schedule(Case.PYTHONIC, limits=limits)
+
+    validate(_schedule(6, dhw_state="On"))
+
+    with pytest.raises(vol.Invalid, match="at most 6"):
+        validate(_schedule(7, dhw_state="On"))
+
+    # it is only for a schedule that is to be sent: any that is received is valid
+    factory_dhw_schedule(Case.PYTHONIC)(_schedule(7, dhw_state="On"))
+
+
+def test_factory_schedule_days() -> None:
+    """A schedule that is to be sent must have no days, or all of them once."""
+
+    limits = _tcs_config("default")["zones"][0]["schedule_capabilities"]
+    validate = factory_zon_schedule(Case.PYTHONIC, limits=limits)
+
+    days = _schedule(1, heat_setpoint=20.0)["daily_schedules"]
+    validate({"daily_schedules": []})
+
+    for bad_days in (days[1:], [*days, days[0]]):
+        with pytest.raises(vol.Invalid, match="each day of the week once"):
+            validate({"daily_schedules": bad_days})
