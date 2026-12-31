@@ -24,6 +24,7 @@
     // terminal and pyenv's shims resolve `ruff`/`mypy` instead. See README.md.
     "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
     "python.terminal.activateEnvironment": true, // default: true
+    "python.languageServer": "Pylance",
 
     // Lint/type tools must be the venv's, so the editor agrees with CI: ruff honours
     // required-version >= 0.16, and mypy honours python_version = 3.14 (see CLAUDE.md)
