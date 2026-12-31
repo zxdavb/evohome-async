@@ -115,8 +115,8 @@ if TYPE_CHECKING:
 _MAX_HEAT_SETPOINT_LOWER: Final = 21.0
 _MAX_HEAT_SETPOINT_UPPER: Final = 35.0
 
-# a ghost zone may have a minHeatSetpoint of 0.0 (see #391): it has to be valid, as it is
-# only after validation that such a zone is identified, and ignored
+# a ghost zone may have a minHeatSetpoint of 0.0 (see #391): it has to be valid, as it
+# is only after validation that such a zone is identified, and ignored
 _MIN_HEAT_SETPOINT_GHOST: Final = 0.0
 
 _MIN_HEAT_SETPOINT_LOWER: Final = 4.5  # evohome is 5.0
@@ -134,7 +134,8 @@ _MIN_NUM_ZONES_PER_TCS: Final = 1
 # - this is the 'truth', as understood, for this undocumented API
 
 
-# GET /location/installationInfo?userId={usr_id}&includeTemperatureControlSystems=True returns a list of these dicts
+# GET /location/installationInfo?userId={usr_id}&includeTemperatureControlSystems=True
+# returns a list of these dicts
 class TccLocConfigResponseT(TypedDict):
     """Response to GET /location/{loc_id}/installationInfo?includeTemperatureControlSystems=True
 
@@ -301,11 +302,15 @@ class TccDhwConfigEntryT(TccDhwConfigResponseT):
 
 
 @overload
-def factory_system_mode(case: Literal[Case.VENDOR] = ...) -> Validator[TccAllowedSystemModeResponseT]: ...
+def factory_system_mode(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccAllowedSystemModeResponseT]: ...
 
 
 @overload
-def factory_system_mode(case: Literal[Case.PYTHONIC]) -> Validator[EvoAllowedSystemModesT]: ...
+def factory_system_mode(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoAllowedSystemModesT]: ...
 
 
 @overload
@@ -348,7 +353,9 @@ def factory_system_mode(
 
     def check_can_be_one_of[T: Mapping[str, object]](config: T) -> T:
         if not (config[can_be_permanent] or config[can_be_temporary]):
-            raise vol.Invalid(f"at least one of {can_be_permanent}, {can_be_temporary} must be true")
+            raise vol.Invalid(
+                f"at least one of {can_be_permanent}, {can_be_temporary} must be true"
+            )
         return config
 
     def check_duration_keys[T: Mapping[str, object]](config: T) -> T:
@@ -367,7 +374,8 @@ def factory_system_mode(
                 vol.Required(can_be_permanent): bool,  # only ever seen: vol.In[True]
                 vol.Required(can_be_temporary): bool,
                 vol.Optional(max_duration): vol.Match(TCC_TIMESPAN_REGEX),  # "99.00:00:00"
-                # a Period mode is whole-day ("1.00:00:00"); a Duration mode is "01:00:00"
+                # a Period mode is whole-day ("1.00:00:00")
+                # a Duration mode is "01:00:00"
                 vol.Optional(timing_resolution): vol.Match(TCC_TIMESPAN_REGEX),
                 vol.Optional(timing_mode): factory_enum(case, TccTimingMode),
             },
@@ -375,7 +383,7 @@ def factory_system_mode(
         ),
         check_can_be_one_of,
         check_duration_keys,
-    )
+    )  # fmt: skip
 
 
 def factory_schedule_capabilities_response(
@@ -392,23 +400,31 @@ def factory_schedule_capabilities_response(
             vol.Required(fnc(S2_TIMING_RESOLUTION)): vol.Datetime(format="00:%M:00"),  # "00:10:00"
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 # domesticHotWater (DHW) config schema factories
 @overload
-def factory_dhw_config(case: Literal[Case.VENDOR] = ...) -> Validator[TccDhwConfigResponseT]: ...
+def factory_dhw_config(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccDhwConfigResponseT]: ...
 
 
 @overload
-def factory_dhw_config(case: Literal[Case.PYTHONIC]) -> Validator[EvoDhwConfigResponseT]: ...
+def factory_dhw_config(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoDhwConfigResponseT]: ...
 
 
 @overload
-def factory_dhw_config(case: Case) -> Validator[TccDhwConfigResponseT] | Validator[EvoDhwConfigResponseT]: ...
+def factory_dhw_config(
+    case: Case,
+) -> Validator[TccDhwConfigResponseT] | Validator[EvoDhwConfigResponseT]: ...
 
 
-def factory_dhw_config(case: Case = Case.VENDOR) -> Validator[TccDhwConfigResponseT] | Validator[EvoDhwConfigResponseT]:
+def factory_dhw_config(
+    case: Case = Case.VENDOR,
+) -> Validator[TccDhwConfigResponseT] | Validator[EvoDhwConfigResponseT]:
     """Factory for the DHW config schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -423,7 +439,7 @@ def factory_dhw_config(case: Case = Case.VENDOR) -> Validator[TccDhwConfigRespon
             vol.Required(fnc(S2_TIMING_RESOLUTION)): vol.Datetime(format="00:%M:00"),  # "00:10:00"
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
     # Evohome always has schedule capabilities, but some FocusProWifi* may not?
     return vol.Schema(
@@ -433,23 +449,31 @@ def factory_dhw_config(case: Case = Case.VENDOR) -> Validator[TccDhwConfigRespon
             vol.Optional(fnc(S2_SCHEDULE_CAPABILITIES_RESPONSE)): factory_schedule_capabilities_response(case),
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 # temperatureZone (Zon) config schema factories
 @overload
-def factory_zon_config(case: Literal[Case.VENDOR] = ...) -> Validator[TccZonConfigResponseT]: ...
+def factory_zon_config(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccZonConfigResponseT]: ...
 
 
 @overload
-def factory_zon_config(case: Literal[Case.PYTHONIC]) -> Validator[EvoZonConfigResponseT]: ...
+def factory_zon_config(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoZonConfigResponseT]: ...
 
 
 @overload
-def factory_zon_config(case: Case) -> Validator[TccZonConfigResponseT] | Validator[EvoZonConfigResponseT]: ...
+def factory_zon_config(
+    case: Case,
+) -> Validator[TccZonConfigResponseT] | Validator[EvoZonConfigResponseT]: ...
 
 
-def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigResponseT] | Validator[EvoZonConfigResponseT]:
+def factory_zon_config(
+    case: Case = Case.VENDOR,
+) -> Validator[TccZonConfigResponseT] | Validator[EvoZonConfigResponseT]:
     """Factory for the zone config schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -470,7 +494,7 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             vol.Optional(fnc(S2_TIMING_RESOLUTION)): vol.Datetime(format="00:%M:00"),  # "00:10:00"
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
     SCH_SETPOINT_CAPABILITIES: Final = vol.Schema(  # min/max as per evohome
         {
@@ -495,14 +519,14 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             vol.Optional(fnc(S2_SETPOINT_DEADBAND)): float,  # non-evohome
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
     SCH_SCHEDULE_CAPABILITIES = factory_schedule_capabilities_response(case).extend(
         {
             vol.Required(fnc(S2_SETPOINT_VALUE_RESOLUTION)): vol.All(float, vol.In(_VALUE_RESOLUTIONS)),  # 0.5
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
     # Evohome always has schedule capabilities, but some FocusProWifi* do not
     return vol.Schema(
@@ -516,23 +540,31 @@ def factory_zon_config(case: Case = Case.VENDOR) -> Validator[TccZonConfigRespon
             vol.Optional(fnc(S2_ALLOWED_FAN_MODES)): [SCH_FAN_MODE],  # non-evohome
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 # temperatureControlSystem (TCS) config schema factories
 @overload
-def factory_tcs_config(case: Literal[Case.VENDOR] = ...) -> Validator[TccTcsConfigResponseT]: ...
+def factory_tcs_config(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccTcsConfigResponseT]: ...
 
 
 @overload
-def factory_tcs_config(case: Literal[Case.PYTHONIC]) -> Validator[EvoTcsConfigResponseT]: ...
+def factory_tcs_config(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoTcsConfigResponseT]: ...
 
 
 @overload
-def factory_tcs_config(case: Case) -> Validator[TccTcsConfigResponseT] | Validator[EvoTcsConfigResponseT]: ...
+def factory_tcs_config(
+    case: Case,
+) -> Validator[TccTcsConfigResponseT] | Validator[EvoTcsConfigResponseT]: ...
 
 
-def factory_tcs_config(case: Case = Case.VENDOR) -> Validator[TccTcsConfigResponseT] | Validator[EvoTcsConfigResponseT]:
+def factory_tcs_config(
+    case: Case = Case.VENDOR,
+) -> Validator[TccTcsConfigResponseT] | Validator[EvoTcsConfigResponseT]:
     """Factory for the TCS config schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -546,23 +578,31 @@ def factory_tcs_config(case: Case = Case.VENDOR) -> Validator[TccTcsConfigRespon
             vol.Optional(fnc(S2_DHW)): factory_dhw_config(case),
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 # gateway (Gwy) config schema factories
 @overload
-def factory_gwy_config(case: Literal[Case.VENDOR] = ...) -> Validator[TccGwyConfigResponseT]: ...
+def factory_gwy_config(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccGwyConfigResponseT]: ...
 
 
 @overload
-def factory_gwy_config(case: Literal[Case.PYTHONIC]) -> Validator[EvoGwyConfigResponseT]: ...
+def factory_gwy_config(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoGwyConfigResponseT]: ...
 
 
 @overload
-def factory_gwy_config(case: Case) -> Validator[TccGwyConfigResponseT] | Validator[EvoGwyConfigResponseT]: ...
+def factory_gwy_config(
+    case: Case,
+) -> Validator[TccGwyConfigResponseT] | Validator[EvoGwyConfigResponseT]: ...
 
 
-def factory_gwy_config(case: Case = Case.VENDOR) -> Validator[TccGwyConfigResponseT] | Validator[EvoGwyConfigResponseT]:
+def factory_gwy_config(
+    case: Case = Case.VENDOR,
+) -> Validator[TccGwyConfigResponseT] | Validator[EvoGwyConfigResponseT]:
     """Factory for the gateway config schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -583,7 +623,7 @@ def factory_gwy_config(case: Case = Case.VENDOR) -> Validator[TccGwyConfigRespon
             vol.Required(fnc(S2_TEMPERATURE_CONTROL_SYSTEMS)): [factory_tcs_config(case)],
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 def factory_time_zone(case: Case = Case.VENDOR) -> vol.Schema:
@@ -600,23 +640,31 @@ def factory_time_zone(case: Case = Case.VENDOR) -> vol.Schema:
             vol.Required(fnc(S2_SUPPORTS_DAYLIGHT_SAVING)): bool,
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 # location (Loc) config schema factories
 @overload
-def factory_loc_config(case: Literal[Case.VENDOR] = ...) -> Validator[TccLocConfigResponseT]: ...
+def factory_loc_config(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccLocConfigResponseT]: ...
 
 
 @overload
-def factory_loc_config(case: Literal[Case.PYTHONIC]) -> Validator[EvoLocConfigResponseT]: ...
+def factory_loc_config(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoLocConfigResponseT]: ...
 
 
 @overload
-def factory_loc_config(case: Case) -> Validator[TccLocConfigResponseT] | Validator[EvoLocConfigResponseT]: ...
+def factory_loc_config(
+    case: Case,
+) -> Validator[TccLocConfigResponseT] | Validator[EvoLocConfigResponseT]: ...
 
 
-def factory_loc_config(case: Case = Case.VENDOR) -> Validator[TccLocConfigResponseT] | Validator[EvoLocConfigResponseT]:
+def factory_loc_config(
+    case: Case = Case.VENDOR,
+) -> Validator[TccLocConfigResponseT] | Validator[EvoLocConfigResponseT]:
     """Factory for the location config schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -629,7 +677,7 @@ def factory_loc_config(case: Case = Case.VENDOR) -> Validator[TccLocConfigRespon
             vol.Required(fnc(S2_LASTNAME)): vol.All(str, redact),
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
     SCH_LOCATION_INFO: Final = vol.Schema(
         {
@@ -645,7 +693,7 @@ def factory_loc_config(case: Case = Case.VENDOR) -> Validator[TccLocConfigRespon
             vol.Required(fnc(S2_LOCATION_OWNER)): SCH_LOCATION_OWNER,
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
     return vol.Schema(
         {
@@ -658,17 +706,23 @@ def factory_loc_config(case: Case = Case.VENDOR) -> Validator[TccLocConfigRespon
 
 # User's Locations (Usr) config schema factories
 @overload
-def factory_usr_locations(case: Literal[Case.VENDOR] = ...) -> Validator[list[TccLocConfigResponseT]]: ...
+def factory_usr_locations(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[list[TccLocConfigResponseT]]: ...
 
 
 @overload
-def factory_usr_locations(case: Literal[Case.PYTHONIC]) -> Validator[list[EvoLocConfigResponseT]]: ...
+def factory_usr_locations(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[list[EvoLocConfigResponseT]]: ...
 
 
 @overload
 def factory_usr_locations(
     case: Case,
-) -> Validator[list[TccLocConfigResponseT]] | Validator[list[EvoLocConfigResponseT]]: ...
+) -> (
+    Validator[list[TccLocConfigResponseT]] | Validator[list[EvoLocConfigResponseT]]
+): ...
 
 
 def factory_usr_locations(
@@ -686,7 +740,9 @@ def factory_usr_locations(
 # Vendor-native schemas for InstallationInfo (config) URLs
 
 # GET /location/installationInfo?userId={usr_id}&includeTemperatureControlSystems=True
-TCC_GET_USR_LOCATIONS: Final[Validator[list[TccLocConfigResponseT]]] = factory_usr_locations()
+TCC_GET_USR_LOCATIONS: Final[Validator[list[TccLocConfigResponseT]]] = (
+    factory_usr_locations()
+)
 
 # GET /location/{loc_id}/installationInfo?includeTemperatureControlSystems=True
 TCC_GET_LOC_CONFIG: Final[Validator[TccLocConfigResponseT]] = factory_loc_config()
