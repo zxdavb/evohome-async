@@ -8,12 +8,13 @@ The vendor's convention for well-known strings:
 - camelCase for JSON keys, URL params (e.g. "userId", "streetAddress", "period")
 - PascalCase for JSON values that are enum strings (e.g. "TemporaryOverride", "Period")
 
-Be lenient with what is received, but check what is sent against the config of its zone/DHW:
+Be lenient with what is received, but check what is sent against the config of its
+zone/DHW:
 - to get a schedule: the schema is fixed, and has no limits from the config
-- to set a schedule: the schema has the same shape, plus the limits of that zone/DHW (see the
-  limits arg of the factories), which differ between systems
+- to set a schedule: the schema has the same shape, plus the limits of that zone/DHW
+  (see the schedule_capabilities arg of the factories), which differ between systems
 
-The TypedDicts are the same for both, as they can't have such limits. The schemas have only
+The TypedDicts are the same for both, as they can't have such limits. The schemas have
 limits that must be met: any that merit only a warning have to be checked elsewhere.
 """
 
@@ -104,7 +105,7 @@ class TccZonDailySchedulesT(TypedDict):
 
 # domesticHotWater (DHW) schedule schema factories
 def _factory_dhw_day_of_week(
-    case: Case, limits: EvoDhwScheduleCapabilitiesT | None = None
+    case: Case, schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = None
 ) -> vol.Schema:
     """Factory for a day of the DHW schedule schema."""
 
@@ -120,8 +121,11 @@ def _factory_dhw_day_of_week(
 
     switchpoints = (
         [SCH_GET_SWITCHPOINT_DHW]
-        if limits is None
-        else vol.All([SCH_GET_SWITCHPOINT_DHW], _factory_switchpoints_per_day(limits))
+        if schedule_capabilities is None
+        else vol.All(
+            [SCH_GET_SWITCHPOINT_DHW],
+            _factory_switchpoints_per_day(schedule_capabilities),
+        )
     )
 
     return vol.Schema(
@@ -136,43 +140,43 @@ def _factory_dhw_day_of_week(
 @overload
 def factory_dhw_schedule(
     case: Literal[Case.VENDOR] = ...,
-    *,
-    limits: EvoDhwScheduleCapabilitiesT | None = ...,
+    schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = ...,
 ) -> Validator[TccDhwDailySchedulesT]: ...
 
 
 @overload
 def factory_dhw_schedule(
-    case: Literal[Case.PYTHONIC], *, limits: EvoDhwScheduleCapabilitiesT | None = ...
+    case: Literal[Case.PYTHONIC],
+    schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = ...,
 ) -> Validator[EvoDhwScheduleResponseT]: ...
 
 
 @overload
 def factory_dhw_schedule(
-    case: Case, *, limits: EvoDhwScheduleCapabilitiesT | None = ...
+    case: Case, schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = ...
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]: ...
 
 
 def factory_dhw_schedule(
     case: Case = Case.VENDOR,
-    *,
-    limits: EvoDhwScheduleCapabilitiesT | None = None,
+    schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = None,
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]:
     """Factory for the DHW schedule schema.
 
-    With limits (its schedule_capabilities), the schema is that of a schedule that can be
-    sent to that DHW: it must also have no days, or all of them, and each day must have a
-    valid number of switchpoints. Times that aren't a multiple of the timing_resolution
-    are valid, as the vendor and the controller keep them.
+    With its schedule_capabilities, the schema is that of a schedule that can be sent to
+    that DHW: it must also have no days, or all of them, and each day must have a valid
+    number of switchpoints. Times that aren't a multiple of the timing_resolution are
+    valid, as the vendor and the controller keep them.
     """
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
 
     days = (
         [_factory_dhw_day_of_week(case)]
-        if limits is None
+        if schedule_capabilities is None
         else vol.All(
-            [_factory_dhw_day_of_week(case, limits)], _factory_no_days_or_all(case)
+            [_factory_dhw_day_of_week(case, schedule_capabilities)],
+            _factory_no_days_or_all(case),
         )
     )
 
@@ -186,7 +190,7 @@ def factory_dhw_schedule(
 
 # temperatureZone (Zon) schedule schema factories
 def _factory_zon_day_of_week(
-    case: Case, limits: EvoZonScheduleCapabilitiesT | None = None
+    case: Case, schedule_capabilities: EvoZonScheduleCapabilitiesT | None = None
 ) -> vol.Schema:
     """Factory for a day of the zone schedule schema."""
 
@@ -207,8 +211,11 @@ def _factory_zon_day_of_week(
 
     switchpoints = (
         [SCH_GET_SWITCHPOINT_ZONE]
-        if limits is None
-        else vol.All([SCH_GET_SWITCHPOINT_ZONE], _factory_switchpoints_per_day(limits))
+        if schedule_capabilities is None
+        else vol.All(
+            [SCH_GET_SWITCHPOINT_ZONE],
+            _factory_switchpoints_per_day(schedule_capabilities),
+        )
     )
 
     return vol.Schema(
@@ -223,43 +230,43 @@ def _factory_zon_day_of_week(
 @overload
 def factory_zon_schedule(
     case: Literal[Case.VENDOR] = ...,
-    *,
-    limits: EvoZonScheduleCapabilitiesT | None = ...,
+    schedule_capabilities: EvoZonScheduleCapabilitiesT | None = ...,
 ) -> Validator[TccZonDailySchedulesT]: ...
 
 
 @overload
 def factory_zon_schedule(
-    case: Literal[Case.PYTHONIC], *, limits: EvoZonScheduleCapabilitiesT | None = ...
+    case: Literal[Case.PYTHONIC],
+    schedule_capabilities: EvoZonScheduleCapabilitiesT | None = ...,
 ) -> Validator[EvoZonScheduleResponseT]: ...
 
 
 @overload
 def factory_zon_schedule(
-    case: Case, *, limits: EvoZonScheduleCapabilitiesT | None = ...
+    case: Case, schedule_capabilities: EvoZonScheduleCapabilitiesT | None = ...
 ) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]: ...
 
 
 def factory_zon_schedule(
     case: Case = Case.VENDOR,
-    *,
-    limits: EvoZonScheduleCapabilitiesT | None = None,
+    schedule_capabilities: EvoZonScheduleCapabilitiesT | None = None,
 ) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]:
     """Factory for the zone schedule schema.
 
-    With limits (its schedule_capabilities), the schema is that of a schedule that can be
-    sent to that zone: it must also have no days, or all of them, and each day must have a
-    valid number of switchpoints. Times that aren't a multiple of the timing_resolution
-    are valid, as the vendor and the controller keep them.
+    With its schedule_capabilities, the schema is that of a schedule that can be sent to
+    that zone: it must also have no days, or all of them, and each day must have a valid
+    number of switchpoints. Times that aren't a multiple of the timing_resolution are
+    valid, as the vendor and the controller keep them.
     """
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
 
     days = (
         [_factory_zon_day_of_week(case)]
-        if limits is None
+        if schedule_capabilities is None
         else vol.All(
-            [_factory_zon_day_of_week(case, limits)], _factory_no_days_or_all(case)
+            [_factory_zon_day_of_week(case, schedule_capabilities)],
+            _factory_no_days_or_all(case),
         )
     )
 
@@ -309,12 +316,13 @@ def _factory_no_days_or_all(
 
 
 def _factory_switchpoints_per_day(
-    limits: EvoDhwScheduleCapabilitiesT | EvoZonScheduleCapabilitiesT,
+    schedule_capabilities: EvoDhwScheduleCapabilitiesT | EvoZonScheduleCapabilitiesT,
 ) -> vol.Length:
     """Factory for a check of a day's number of switchpoints (e.g. 1-6, or 0-4)."""
 
     return vol.Length(
-        min=limits[SZ_MIN_SWITCHPOINTS_PER_DAY], max=limits[SZ_MAX_SWITCHPOINTS_PER_DAY]
+        min=schedule_capabilities[SZ_MIN_SWITCHPOINTS_PER_DAY],
+        max=schedule_capabilities[SZ_MAX_SWITCHPOINTS_PER_DAY],
     )
 
 

@@ -375,7 +375,7 @@ def test_factory_zon_schedule_limits(
         if fixture != "system_004" or z["model_type"] == "RoundWireless"
     )
     validate = factory_zon_schedule(
-        Case.PYTHONIC, limits=zone.get("schedule_capabilities")
+        Case.PYTHONIC, schedule_capabilities=zone.get("schedule_capabilities")
     )
 
     for num in valid:
@@ -390,8 +390,12 @@ def test_factory_zon_schedule_limits(
 def test_factory_dhw_schedule_limits() -> None:
     """The number of switchpoints that is valid is as per the DHW's config."""
 
-    limits = _tcs_config("default")["dhw"]["schedule_capabilities_response"]
-    validate = factory_dhw_schedule(Case.PYTHONIC, limits=limits)
+    schedule_capabilities = _tcs_config("default")["dhw"][
+        "schedule_capabilities_response"
+    ]
+    validate = factory_dhw_schedule(
+        Case.PYTHONIC, schedule_capabilities=schedule_capabilities
+    )
 
     validate(_schedule(6, dhw_state="On"))
 
@@ -405,8 +409,10 @@ def test_factory_dhw_schedule_limits() -> None:
 def test_factory_schedule_days() -> None:
     """A schedule that is to be sent must have no days, or all of them once."""
 
-    limits = _tcs_config("default")["zones"][0]["schedule_capabilities"]
-    validate = factory_zon_schedule(Case.PYTHONIC, limits=limits)
+    schedule_capabilities = _tcs_config("default")["zones"][0]["schedule_capabilities"]
+    validate = factory_zon_schedule(
+        Case.PYTHONIC, schedule_capabilities=schedule_capabilities
+    )
 
     days = _schedule(1, heat_setpoint=20.0)["daily_schedules"]
     validate({"daily_schedules": []})
