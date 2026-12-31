@@ -124,7 +124,9 @@ class TccZonDailySchedulesT(TypedDict):
 # - some are not used (yet), but they document what the vendor's config is for
 
 
-def _cool_setpoint_range(
+# helper functions for schedule validation
+#
+def _cool_setpoint_range(  # WIP
     case: Case,
     setpoint_capabilities: Mapping[str, Any],
 ) -> vol.Range:
@@ -141,7 +143,7 @@ def _cool_setpoint_range(
     )
 
 
-def _fan_modes(
+def _fan_modes(  # WIP
     case: Case,
     allowed_fan_modes: Sequence[Mapping[str, Any]],
 ) -> vol.In:
@@ -218,6 +220,7 @@ def _time_of_day_resolution(
 
 
 # domesticHotWater (DHW) schedule schema factories
+#
 def _factory_dhw_day_of_week(
     case: Case,
     *,
@@ -305,6 +308,7 @@ def factory_dhw_schedule(
 
 
 # temperatureZone (Zon) schedule schema factories
+#
 def _factory_zon_day_of_week(
     case: Case,
     *,
