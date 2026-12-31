@@ -29,7 +29,11 @@ from evohomeasync2.schemas.const import (
     TccDayOfWeek,
     TccFaultType,
 )
-from evohomeasync2.schemas.schedule import factory_dhw_schedule, factory_zon_schedule
+from evohomeasync2.schemas.schedule import (
+    factory_dhw_schedule,
+    factory_tcs_schedules,
+    factory_zon_schedule,
+)
 from evohomeasync2.schemas.status import factory_active_faults
 from tests.fakes import FIXTURES_V2, user_locations_config_fixture
 
@@ -387,6 +391,56 @@ def test_factory_zon_schedule_limits(
         assert exc_info.value.path == ["daily_schedules", 1, "switchpoints"]
 
 
+def test_factory_zon_schedule_setpoints() -> None:
+    """The heat setpoints that are valid are as per the zone's config, if given."""
+
+    zone = _tcs_config("hass_118169")["zones"][0]  # 4.5 to 32.0, not evohome's 5.0-35.0
+    validate = factory_zon_schedule(
+        Case.PYTHONIC, setpoint_capabilities=zone["setpoint_capabilities"]
+    )
+
+    for setpoint in (4.5, 32.0):
+        validate(_schedule(1, heat_setpoint=setpoint))
+
+    for setpoint in (4.0, 32.5):
+        with pytest.raises(vol.MultipleInvalid) as exc_info:
+            validate(_schedule(1, heat_setpoint=setpoint))
+        assert exc_info.value.path[-1] == "heat_setpoint"
+
+    # it is only for a schedule that is to be sent: one received has a wider range
+    factory_zon_schedule(Case.PYTHONIC)(_schedule(1, heat_setpoint=32.5))
+
+
+def test_factory_schedule_limits_vendor_casing() -> None:
+    """The casing of the capabilities is as per the case of the schema."""
+
+    tcs: Any = user_locations_config_fixture(FIXTURES_V2 / "default")
+    tcs = tcs[0]["gateways"][0]["temperatureControlSystems"][0]
+
+    def schedule(num_switchpoints: int, **switchpoint: object) -> dict[str, Any]:
+        switchpoints = [{"timeOfDay": "06:00:00", **switchpoint}] * num_switchpoints
+        return {
+            "dailySchedules": [{"dayOfWeek": "Monday", "switchpoints": switchpoints}]
+        }
+
+    validate_dhw = factory_dhw_schedule(
+        schedule_capabilities=tcs["dhw"]["scheduleCapabilitiesResponse"]
+    )
+    validate_dhw(schedule(6, dhwState="On"))
+    with pytest.raises(vol.Invalid, match="at most 6"):
+        validate_dhw(schedule(7, dhwState="On"))
+
+    validate_zon = factory_zon_schedule(
+        schedule_capabilities=tcs["zones"][0]["scheduleCapabilities"],
+        setpoint_capabilities=tcs["zones"][0]["setpointCapabilities"],
+    )
+    validate_zon(schedule(6, heatSetpoint=5.0))
+    with pytest.raises(vol.Invalid, match="at most 6"):
+        validate_zon(schedule(7, heatSetpoint=5.0))
+    with pytest.raises(vol.Invalid, match="heatSetpoint"):
+        validate_zon(schedule(6, heatSetpoint=4.5))
+
+
 def test_factory_dhw_schedule_limits() -> None:
     """The number of switchpoints that is valid is as per the DHW's config."""
 
@@ -406,17 +460,28 @@ def test_factory_dhw_schedule_limits() -> None:
     factory_dhw_schedule(Case.PYTHONIC)(_schedule(7, dhw_state="On"))
 
 
-def test_factory_schedule_days() -> None:
-    """A schedule that is to be sent must have no days, or all of them once."""
+def test_factory_tcs_schedules_days() -> None:
+    """Each schedule in a backup must have no days, or all of them once."""
 
-    schedule_capabilities = _tcs_config("default")["zones"][0]["schedule_capabilities"]
-    validate = factory_zon_schedule(
-        Case.PYTHONIC, schedule_capabilities=schedule_capabilities
-    )
+    validate = factory_tcs_schedules()
 
-    days = _schedule(1, heat_setpoint=20.0)["daily_schedules"]
-    validate({"daily_schedules": []})
+    def backup(zone_days: list[Any], dhw_days: list[Any]) -> dict[str, Any]:
+        return {
+            "zones": [{"zone_id": "3432521", "daily_schedules": zone_days}],
+            "dhw": {"daily_schedules": dhw_days},
+        }
 
-    for bad_days in (days[1:], [*days, days[0]]):
+    zone_days = _schedule(1, heat_setpoint=20.0)["daily_schedules"]
+    dhw_days = _schedule(1, dhw_state="on")["daily_schedules"]
+
+    validate(backup(zone_days, dhw_days))
+    validate(backup([], []))
+
+    for bad_backup in (
+        backup(zone_days[1:], dhw_days),
+        backup([*zone_days, zone_days[0]], dhw_days),
+        backup(zone_days, dhw_days[1:]),
+        backup(zone_days, [*dhw_days, dhw_days[0]]),
+    ):
         with pytest.raises(vol.Invalid, match="each day of the week once"):
-            validate({"daily_schedules": bad_days})
+            validate(bad_backup)
