@@ -21,11 +21,12 @@ limits that must be met: any that merit only a warning have to be checked elsewh
 
 from __future__ import annotations
 
+from math import isclose
 from typing import TYPE_CHECKING, Any, Final, Literal, NotRequired, TypedDict, overload
 
 import probatio as vol
 
-from _evohome.helpers import Case, camel_to_snake, noop
+from _evohome.helpers import Case, as_timedelta, camel_to_snake, noop
 
 from .config import (
     _MAX_HEAT_SETPOINT_UPPER,
@@ -43,13 +44,17 @@ from .const import (
     S2_DHW_STATE,
     S2_FAN_MODE,
     S2_HEAT_SETPOINT,
+    S2_MAX_COOL_SETPOINT,
     S2_MAX_HEAT_SETPOINT,
     S2_MAX_SWITCHPOINTS_PER_DAY,
+    S2_MIN_COOL_SETPOINT,
     S2_MIN_HEAT_SETPOINT,
     S2_MIN_SWITCHPOINTS_PER_DAY,
     S2_NAME,
+    S2_SETPOINT_VALUE_RESOLUTION,
     S2_SWITCHPOINTS,
     S2_TIME_OF_DAY,
+    S2_TIMING_RESOLUTION,
     S2_ZONE_ID,
     S2_ZONES,
     TccDayOfWeek,
@@ -59,7 +64,7 @@ from .const import (
 from .helpers import factory_enum, factory_enum_or_str
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from _evohome.helpers import Validator
     from evohomeasync2.typedefs import (
@@ -112,6 +117,104 @@ class TccZonDailySchedulesT(TypedDict):
 #
 # Vendor-native schema factories for schedule URLs
 # - used to validate / coerce data at runtime
+
+
+# checks against the config of a zone/DHW
+# - only for a schedule that is to be sent (what is received is not checked)
+# - some are not used (yet), but they document what the vendor's config is for
+
+
+def _cool_setpoint_range(
+    case: Case,
+    setpoint_capabilities: Mapping[str, Any],
+) -> vol.Range:
+    """Factory for a check of a switchpoint's cool setpoint (e.g. 10.0-37.0).
+
+    Only some zones have these limits (i.e. non-evohome): if not, any value is valid.
+    """
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    return vol.Range(
+        min=setpoint_capabilities.get(fnc(S2_MIN_COOL_SETPOINT)),
+        max=setpoint_capabilities.get(fnc(S2_MAX_COOL_SETPOINT)),
+    )
+
+
+def _fan_modes(
+    case: Case,
+    allowed_fan_modes: Sequence[Mapping[str, Any]],
+) -> vol.In:
+    """Factory for a check of a switchpoint's fan mode (e.g. Auto, On; non-evohome)."""
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    return vol.In([mode[fnc(S2_FAN_MODE)] for mode in allowed_fan_modes])
+
+
+def _heat_setpoint_range(
+    case: Case,
+    setpoint_capabilities: Mapping[str, Any],
+) -> vol.Range:
+    """Factory for a check of a switchpoint's heat setpoint (e.g. 5.0-35.0)."""
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    return vol.Range(
+        min=setpoint_capabilities[fnc(S2_MIN_HEAT_SETPOINT)],
+        max=setpoint_capabilities[fnc(S2_MAX_HEAT_SETPOINT)],
+    )
+
+
+def _heat_setpoint_resolution(
+    case: Case,
+    schedule_capabilities: Mapping[str, Any],
+) -> Callable[[float], float]:
+    """Factory for a check of a switchpoint's heat setpoint (e.g. steps of 0.5)."""
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    resolution = schedule_capabilities[fnc(S2_SETPOINT_VALUE_RESOLUTION)]
+
+    def heat_setpoint_resolution(value: float) -> float:
+        steps = value / resolution  # may be inexact, e.g. 20.1 / 0.1
+        if not isclose(steps, round(steps), abs_tol=1e-6):
+            raise vol.Invalid(f"expected a multiple of {resolution}")
+        return value
+
+    return heat_setpoint_resolution
+
+
+def _switchpoints_per_day(
+    case: Case,
+    schedule_capabilities: Mapping[str, Any],
+) -> vol.Length:
+    """Factory for a check of a day's number of switchpoints (e.g. 1-6, or 0-4)."""
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    return vol.Length(
+        min=schedule_capabilities[fnc(S2_MIN_SWITCHPOINTS_PER_DAY)],
+        max=schedule_capabilities[fnc(S2_MAX_SWITCHPOINTS_PER_DAY)],
+    )
+
+
+def _time_of_day_resolution(
+    case: Case,
+    schedule_capabilities: Mapping[str, Any],
+) -> Callable[[str], str]:
+    """Factory for a check of a switchpoint's time of day (e.g. each 10 minutes)."""
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    resolution = as_timedelta(schedule_capabilities[fnc(S2_TIMING_RESOLUTION)])
+
+    def time_of_day_resolution(value: str) -> str:
+        if as_timedelta(value) % resolution:
+            raise vol.Invalid(f"expected a multiple of {resolution}")
+        return value
+
+    return time_of_day_resolution
 
 
 # domesticHotWater (DHW) schedule schema factories
@@ -323,35 +426,6 @@ TCC_PUT_ZON_SCHEDULE: Final = TCC_GET_ZON_SCHEDULE
 
 #
 # This library's own format for a backup of a TCS's schedules (is not the vendor's)
-
-
-# These are only for a schedule that is to be sent (what is received is not checked)
-def _switchpoints_per_day(
-    case: Case,
-    schedule_capabilities: Mapping[str, Any],
-) -> vol.Length:
-    """Factory for a check of a day's number of switchpoints (e.g. 1-6, or 0-4)."""
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
-
-    return vol.Length(
-        min=schedule_capabilities[fnc(S2_MIN_SWITCHPOINTS_PER_DAY)],
-        max=schedule_capabilities[fnc(S2_MAX_SWITCHPOINTS_PER_DAY)],
-    )
-
-
-def _heat_setpoint_range(
-    case: Case,
-    setpoint_capabilities: Mapping[str, Any],
-) -> vol.Range:
-    """Factory for a check of a switchpoint's heat setpoint (e.g. 5.0-35.0)."""
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
-
-    return vol.Range(
-        min=setpoint_capabilities[fnc(S2_MIN_HEAT_SETPOINT)],
-        max=setpoint_capabilities[fnc(S2_MAX_HEAT_SETPOINT)],
-    )
 
 
 def _no_days_or_all(days: list[dict[str, object]]) -> list[dict[str, object]]:

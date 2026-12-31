@@ -30,6 +30,10 @@ from evohomeasync2.schemas.const import (
     TccFaultType,
 )
 from evohomeasync2.schemas.schedule import (
+    _cool_setpoint_range,
+    _fan_modes,
+    _heat_setpoint_resolution,
+    _time_of_day_resolution,
     factory_dhw_schedule,
     factory_tcs_schedules,
     factory_zon_schedule,
@@ -485,3 +489,89 @@ def test_factory_tcs_schedules_days() -> None:
     ):
         with pytest.raises(vol.Invalid, match="each day of the week once"):
             validate(bad_backup)
+
+
+def _zone_configs(fixture: str) -> list[tuple[Case, dict[str, Any]]]:
+    """Return the config of a fixture's first zone, in each casing."""
+
+    config: Any = user_locations_config_fixture(FIXTURES_V2 / fixture)
+    vendor = config[0]["gateways"][0]["temperatureControlSystems"][0]["zones"][0]
+    pythonic = factory_zon_config(Case.PYTHONIC)(_tcs_config(fixture)["zones"][0])
+
+    return [
+        (Case.VENDOR, vendor),
+        (Case.PYTHONIC, dict(pythonic)),
+    ]
+
+
+def _check(
+    validate: Any, valid: tuple[object, ...], invalid: tuple[object, ...]
+) -> None:
+    """Check which values are valid, and that they're not altered."""
+
+    for value in valid:
+        assert validate(value) == value
+
+    for value in invalid:
+        with pytest.raises(vol.Invalid):
+            validate(value)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "valid", "invalid"),
+    [
+        ("default", ("00:00:00", "06:10:00", "23:50:00"), ("06:15:00", "06:33:00")),
+        ("hass_118169", ("00:00:00", "06:15:00", "23:45:00"), ("06:10:00",)),
+    ],
+    ids=["10_minutes", "15_minutes"],
+)
+def test_time_of_day_resolution(
+    fixture: str, valid: tuple[object, ...], invalid: tuple[object, ...]
+) -> None:
+    """A time of day should be a multiple of the timing resolution."""
+
+    for case, zone in _zone_configs(fixture):
+        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
+        _check(_time_of_day_resolution(case, zone[key]), valid, invalid)
+
+
+def test_heat_setpoint_resolution() -> None:
+    """A heat setpoint should be a multiple of the setpoint value resolution."""
+
+    for case, zone in _zone_configs("default"):  # is 0.5
+        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
+        _check(_heat_setpoint_resolution(case, zone[key]), (5.0, 20.5), (20.1, 20.25))
+
+    # division by 0.1 is inexact, but that must not make a multiple of it invalid
+    _check(
+        _heat_setpoint_resolution(Case.VENDOR, {"setpointValueResolution": 0.1}),
+        tuple(x / 10 for x in range(45, 351)),
+        (20.15, 20.123),
+    )
+
+
+def test_cool_setpoint_range() -> None:
+    """A cool setpoint should be within the zone's limits, if it has them."""
+
+    for case, zone in _zone_configs("hass_102815"):  # is 10.0 to 37.0
+        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
+        _check(_cool_setpoint_range(case, zone[key]), (10.0, 37.0), (9.5, 37.5))
+
+    for case, zone in _zone_configs("default"):  # has no such limits
+        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
+        _check(_cool_setpoint_range(case, zone[key]), (0.0, 99.0), ())
+
+
+def test_fan_modes() -> None:
+    """A fan mode should be one of those that the zone allows."""
+
+    (vendor, zone_v), (pythonic, zone_p) = _zone_configs("hass_102815")  # Auto, On
+
+    _check(
+        _fan_modes(vendor, zone_v["allowedFanModes"]), ("Auto", "On"), ("Circulate",)
+    )
+    _check(
+        _fan_modes(pythonic, zone_p["allowed_fan_modes"]),
+        ("auto", "on"),
+        ("circulate",),
+    )
