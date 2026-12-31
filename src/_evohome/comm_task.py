@@ -10,6 +10,7 @@ import probatio as vol
 
 from . import exceptions as exc
 from .exceptions import ApiCallErrorReason
+from .helpers import redact_secrets
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -32,7 +33,11 @@ class AbstractCommTask(ABC):
 
     A PUT (e.g. to set a zone's mode) is accepted by the vendor before the change has
     reached the system: its gateway carries out its tasks one at a time, each taking
-    about 3-7 seconds. Awaiting `wait()` returns only once the task has succeeded.
+    about 3-7 seconds (a schedule may take 20). Awaiting `wait()` returns only once the
+    task has succeeded.
+
+    A task that has succeeded is not proof that the controller has the change: if it is
+    off (but its gateway is on), its tasks can still succeed, but the change is lost.
 
     Nothing is polled unless `get_state()` or `wait()` is awaited.
 
@@ -77,7 +82,8 @@ class AbstractCommTask(ABC):
             comm_task = cls._SCH_TASK(response)
         except vol.Invalid as err:
             raise exc.CommTaskFailedError(  # the PUT may yet take effect, or not
-                f"PUT {url}: response is not a comm task: {response}: {err}",
+                f"PUT {url}: response is invalid: it is not a comm task: "
+                f"{redact_secrets(response)}: {err}",
                 reason=ApiCallErrorReason.COMM_TASK_INVALID,
             ) from err
 

@@ -176,3 +176,34 @@ async def test_errors_incomplete(
         {"code": "First", "message": "1st"},
         {"code": "Last", "message": "2nd", "parameter_name": "SystemMode"},
     )
+
+
+async def test_message_is_redacted(
+    auth: Auth,
+    mock: AioResponses,
+) -> None:
+    """The message of a failed request has its (JSON) body, but redacted."""
+
+    mock.get(
+        f"{URL_BASE_V2}/userAccount",
+        status=HTTPStatus.BAD_REQUEST,
+        payload=[
+            {
+                "code": "SomeCode",
+                "message": "Some message",
+                "parameterName": "SystemMode",
+                "username": "user@example.com",
+                "streetAddress": "1 Main Street",
+                "city": None,
+            }
+        ],
+    )
+
+    with pytest.raises(ApiCallRejectedError) as err:
+        await auth.request(HTTPMethod.GET, "userAccount")
+
+    for expected in ("SomeCode", "Some message", "SystemMode"):
+        assert expected in err.value.message
+
+    for secret in ("user@example.com", "Main Street"):
+        assert secret not in err.value.message

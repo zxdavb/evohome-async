@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 from unittest.mock import patch
@@ -12,12 +13,13 @@ import yaml
 
 from evohomeasync2 import exceptions as exc
 from evohomeasync2.const import (
-    SZ_DAILY_SCHEDULES,
+    SZ_DHW,
     SZ_DHW_ID,
     SZ_GATEWAY_ID,
     SZ_NAME,
     SZ_SYSTEM_ID,
     SZ_ZONE_ID,
+    SZ_ZONES,
 )
 from tests.common import has_status, serializable_attrs
 from tests.fakes import FIXTURES_V2 as FIXTURES
@@ -30,7 +32,7 @@ if TYPE_CHECKING:
     from evohomeasync2.control_system import ControlSystem
     from evohomeasync2.gateway import Gateway
     from evohomeasync2.location import Location
-    from evohomeasync2.typedefs import EvoScheduleDhwT, EvoScheduleZoneT
+    from evohomeasync2.typedefs import EvoTcsSchedulesT
 
 
 # Fixtures with their own schedules, plus one per time zone not otherwise covered
@@ -81,7 +83,8 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
     metafunc.parametrize("fixture_folder", folders, ids=(p.name for p in folders))
 
 
-_EXCLUDE: Final = frozenset({"config"})
+# The raw config, and the attrs that vary by run
+_EXCLUDE: Final = frozenset({"config", "schedule_last_fetched", "status_last_fetched"})
 
 
 def _first_system(
@@ -101,7 +104,8 @@ async def test_system_snapshot(
 ) -> None:
     """Snapshot the attrs of every entity (but not schedules, see test_system_schedules).
 
-    The raw config is excluded, as its useful parts are already in the other attrs.
+    The raw config is excluded, as its useful parts are already in the other attrs. So
+    are the last_fetched attrs, as they vary by run.
     """
 
     freezer.move_to("2025-01-01T00:00:00+00:00")
@@ -162,7 +166,7 @@ async def test_system_schedules(
 
     data = []
     for z in tcs.zones:
-        with contextlib.suppress(exc.InvalidGetScheduleError):  # e.g. system_006
+        with contextlib.suppress(exc.NotFetchedError):  # not valid, e.g. system_006
             data.append((z.this_switchpoint, z.next_switchpoint))
     if dhw := tcs.hotwater:
         data.append((dhw.this_switchpoint, dhw.next_switchpoint))
@@ -209,7 +213,7 @@ async def test_restore_schedules(
 ) -> None:
     """Test that restoring by id ignores names, and restoring by name ignores ids.
 
-    When restoring by name, the DHW is matched by type (a TCS has 0-1 DHW zones).
+    When restoring by name, the DHW needs no matching (a TCS has 0-1 DHW zones).
     """
 
     hierarchy = _first_system(ec2)
@@ -218,29 +222,16 @@ async def test_restore_schedules(
 
     _, _, tcs = hierarchy
 
-    # change whichever of the ids/names is not matched: the DHW's name changes either way
-    backup: list[EvoScheduleDhwT | EvoScheduleZoneT] = []
-    for sch in await tcs.get_schedules():
-        if SZ_ZONE_ID in sch:
-            backup.append(
-                {
-                    SZ_ZONE_ID: f"9{sch[SZ_ZONE_ID]}"
-                    if match_by_name
-                    else sch[SZ_ZONE_ID],
-                    SZ_NAME: sch[SZ_NAME] if match_by_name else "Renamed Zone",
-                    SZ_DAILY_SCHEDULES: sch[SZ_DAILY_SCHEDULES],
-                }
-            )
+    # via JSON, as a backup would be; then change whichever of ids/names isn't matched
+    backup: EvoTcsSchedulesT = json.loads(json.dumps(await tcs.get_schedules()))
+
+    for sch in backup[SZ_ZONES]:
+        if match_by_name:
+            sch[SZ_ZONE_ID] = f"9{sch[SZ_ZONE_ID]}"
         else:
-            backup.append(
-                {
-                    SZ_DHW_ID: f"9{sch[SZ_DHW_ID]}"
-                    if match_by_name
-                    else sch[SZ_DHW_ID],
-                    SZ_NAME: "Another Home DHW",
-                    SZ_DAILY_SCHEDULES: sch[SZ_DAILY_SCHEDULES],
-                }
-            )
+            sch[SZ_NAME] = "Renamed Zone"
+    if match_by_name:
+        backup[SZ_DHW][SZ_DHW_ID] = f"9{backup[SZ_DHW][SZ_DHW_ID]}"
 
     with patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock:
         result = await tcs.set_schedules(backup, match_by_name=match_by_name)

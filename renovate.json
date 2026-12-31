@@ -4,6 +4,8 @@
 
   "mode": "full",
 
+  "baseBranchPatterns": ["dev"],
+
   "rangeStrategy": "bump",
 
   "packageRules": [
@@ -58,8 +60,10 @@
     }
   ],
 
-  "dependencyDashboard": true,
-  "dependencyDashboardTitle": "Renovate Dependency Dashboard",
+  "dependencyDashboard": {
+    "enabled": true,
+    "title": "Renovate Dependency Dashboard"
+  },
 
   "schedule": ["before 6am on Monday"],
 

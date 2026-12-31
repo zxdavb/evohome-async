@@ -174,9 +174,11 @@ SZ_ZONE_ID: Final = "zone_id"
 SZ_ZONE_TYPE: Final = "zone_type"
 SZ_ZONES: Final = "zones"
 
+# The type of a DHW zone (the vendor has none: it is not a JSON key, nor a ZoneType).
+SZ_DOMESTIC_HOT_WATER: Final = "domestic_hot_water"
+
 # TODO: deprecate, then remove in v4: snake_case twins of URL path components (the
 # S2_* equivalents of TccEntityType), which are not JSON keys (not used internally)
-SZ_DOMESTIC_HOT_WATER: Final = "domestic_hot_water"
 SZ_GATEWAY: Final = "gateway"
 SZ_LOCATION: Final = "location"
 SZ_TEMPERATURE_CONTROL_SYSTEM: Final = "temperature_control_system"
@@ -240,7 +242,8 @@ class FaultType(StrEnum):  # NOTE: This list is incomplete
     SYS_B_IF = camel_to_snake(TccFaultType.SYS_B_IF)
     SYS_B_SR = camel_to_snake(TccFaultType.SYS_B_SR)
     SYS_C_CL = camel_to_snake(TccFaultType.SYS_C_CL)
-    # S_X_LB = camel_to_snake(TccFaultType.SYS_X_LB)  # extrapolated
+    TCS_X_CL = camel_to_snake(TccFaultType.TCS_X_CL)
+    # S_X_LB = camel_to_snake(TccFaultType.TCS_X_LB)  # extrapolated
     ZON_A_CL = camel_to_snake(TccFaultType.ZON_A_CL)
     ZON_A_LB = camel_to_snake(TccFaultType.ZON_A_LB)
     ZON_S_CL = camel_to_snake(TccFaultType.ZON_S_CL)

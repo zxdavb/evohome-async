@@ -42,7 +42,7 @@ from .const import (
     S2_USERNAME,
     TccCommTaskState,
 )
-from .helpers import factory_enum_or_str
+from .helpers import extra_keys, factory_enum_or_str
 
 if TYPE_CHECKING:
     from _evohome.helpers import Validator
@@ -212,7 +212,7 @@ class TccUsrAccountResponseT(TypedDict):
     username: str  # user@mailbox.com
     firstname: str
     lastname: str
-    streetAddress: str
+    streetAddress: str  # of the user: is separate from that of any of their locations
     city: str
     postcode: str
     country: str  # UnitedKingdom
@@ -250,7 +250,7 @@ def factory_usr_account(
             vol.Required(fnc(S2_COUNTRY)): str,
             vol.Required(fnc(S2_LANGUAGE)): str,
         },
-        extra=vol.PREVENT_EXTRA,
+        extra=extra_keys(case),
     )
 
 

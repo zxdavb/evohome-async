@@ -1,8 +1,8 @@
 """Test that the client's DEBUG logs of the vendor's responses have no personal data.
 
 Users post their debug logs (e.g. in bug reports), so the client redacts, as it logs:
-- the response of a session POST: its session id, and its user's details (via its
-  schema)
+- the response of a session POST: its session id, and its user's details (only their
+  types)
 - the response of a GET: any value whose key names a person or a place (e.g. their
   username, streetAddress & zipcode, or a location's or a zone's name), or a gateway
   (its macID), or is a security question

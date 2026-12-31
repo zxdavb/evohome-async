@@ -51,7 +51,7 @@ from evohomeasync import (
     AuthRateLimitExceededError,
     BadUserCredentialsError,
 )
-from evohomeasync.auth import _APPLICATION_ID, SESSION_ID_LIFETIME, Auth
+from evohomeasync.auth import _APPLICATION_ID, _SESSION_ID_LIFETIME, Auth
 from evohomeasync.main import SCH_GET_ACCOUNT_INFO
 from evohomeasync.schemas import TccFailureCode
 from tests.const import (
@@ -133,7 +133,7 @@ async def test_session(
 
     assert session_manager.session_id == SESSION["sessionId"]
     assert session_manager.session_id_expires == (
-        dt.fromisoformat(_NOW) + SESSION_ID_LIFETIME
+        dt.fromisoformat(_NOW) + _SESSION_ID_LIFETIME
     )
 
     assert SESSION["userInfo"]["latestEulaAccepted"] is False
@@ -324,19 +324,31 @@ async def test_session_rate_limited(
 async def test_session_response_invalid(
     session_manager: SessionManager,
     mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A 200 without a session id is an AuthenticationFailedError (of its response)."""
+    """A 200 without all of a (valid) session is an AuthenticationFailedError.
+
+    Its message does not have the response, as that may include a session id (it is
+    logged at debug level, but redacted).
+    """
 
     session_manager.clear_session_id()
 
-    mock.post(URL_CRED_V1, payload={"userInfo": {}})  # no sessionId
+    # there is a session id, but no (valid) user info
+    mock.post(URL_CRED_V1, payload={"sessionId": "SECRET-ID", "userInfo": None})
 
-    with pytest.raises(AuthenticationFailedError) as err:
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(AuthenticationFailedError) as err,
+    ):
         await session_manager.fetch_session_id()
 
     assert type(err.value) is AuthenticationFailedError
     assert err.value.status is None  # the request did not fail
     assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
+    assert "SECRET-ID" not in err.value.message
+    assert "SECRET-ID" not in caplog.text
+    assert "{'sessionId': <str>, 'userInfo': None}" in caplog.text
     assert session_manager.session_id == ""
 
 
@@ -529,5 +541,43 @@ async def test_auth_response_malformed(
     assert err.value.status == err_status
     assert err.value.reason is reason
     assert err.value.details == {}  # there is no code, as there is no JSON
-    assert "{not json" in err.value.message  # the body, as is
+    assert "not json" not in err.value.message  # the body can't be redacted
+    assert session_manager.session_id == ""
+
+
+@pytest.mark.parametrize(
+    ("body", "type_"),
+    [('["SECRET"]', "list"), ('"SECRET"', "str"), ("123", "int")],
+    ids=["list", "str", "int"],
+)
+async def test_auth_response_not_object(
+    session_manager: SessionManager,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    body: str,
+    type_: str,
+) -> None:
+    """A 200 whose JSON is not an object is an AuthenticationFailedError.
+
+    Its message has only the type of the JSON, as that can't be redacted.
+    """
+
+    session_manager.clear_session_id()
+
+    mock.post(URL_CRED_V1, body=body)
+
+    with (
+        caplog.at_level(logging.DEBUG),
+        pytest.raises(AuthenticationFailedError) as err,
+    ):
+        await session_manager.fetch_session_id()
+
+    assert type(err.value) is AuthenticationFailedError
+    assert err.value.status is None  # the request did not fail
+    assert err.value.reason is ApiCallErrorReason.AUTH_RESPONSE_INVALID
+    assert err.value.message == (
+        f"Authenticator response is invalid: it is not a JSON object: <{type_}>"
+    )
+    assert "SECRET" not in caplog.text
     assert session_manager.session_id == ""

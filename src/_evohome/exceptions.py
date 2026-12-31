@@ -200,6 +200,9 @@ class ApiCallFailedError(EvohomeError):  # a base exception
     headers. Its body has been read (so its json() or text() can still be awaited),
     but its connection has been released.
 
+    The message is intended to be safe to log: it has the response's body only if that
+    is JSON (and then it is redacted). Use the `response` attr if the body is needed.
+
     The `retry_after` attr is how long to wait before trying again, in seconds: the
     one given (if any), else that of the response's Retry-After header (e.g. of a 429
     or 503), else the class's default. Only an AuthRateLimitExceededError has a default

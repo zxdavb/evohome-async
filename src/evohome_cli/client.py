@@ -7,13 +7,23 @@ import asyncio
 import json
 import logging
 import sys
+from datetime import datetime as dt
 from typing import TYPE_CHECKING, Final, TypedDict
 
 import aiohttp
 import asyncclick as click
 
+from _evohome.helpers import redact_secrets
 from evohomeasync2 import ControlSystem, EvohomeClient, HotWater, Zone
-from evohomeasync2.const import SZ_NAME, SZ_SCHEDULE, SZ_USERNAME
+from evohomeasync2.const import (
+    SZ_LOCATION_ID,
+    SZ_LOCATION_INFO,
+    SZ_NAME,
+    SZ_SCHEDULE,
+    SZ_USERNAME,
+    URL_USR_LOCATIONS,
+)
+from evohomeasync2.main import SCH_USR_LOCATIONS
 
 from .auth import (
     TokenCacheManager,
@@ -29,6 +39,9 @@ from .auth import (
 if TYPE_CHECKING:
     from collections.abc import Callable
     from io import TextIOWrapper
+
+    from evohomeasync2 import Location
+    from evohomeasync2.typedefs import EvoLocConfigResponseT
 
 # all _DBG_* flags are only for dev/test and should be False for published code
 _DBG_DEBUG_CLI = False  # for debugging of click
@@ -105,22 +118,47 @@ def _check_positive_int(ctx: click.Context, param: click.Option, value: int) -> 
     return value
 
 
-def _get_tcs(ec2: EvohomeClient, loc_idx: int | None) -> ControlSystem:
-    """Get the ControlSystem object for the specified location idx."""
-
-    if loc_idx is None:
-        loc_idx = 0
+def _get_location(ec2: EvohomeClient, loc_idx: int) -> Location:
+    """Get the Location object for the specified location idx."""
 
     try:
-        location = ec2.locations[loc_idx]
+        return ec2.locations[loc_idx]
     except IndexError:
         raise click.ClickException(
             f"loc-idx {loc_idx} is out of range (max idx: {len(ec2.locations) - 1})"
         ) from None
 
-    if (tcs := location.tcs) is None:
+
+def _get_tcs(ec2: EvohomeClient, loc_idx: int) -> ControlSystem:
+    """Get the ControlSystem object for the specified location idx."""
+
+    if (tcs := _get_location(ec2, loc_idx).tcs) is None:
         raise click.ClickException(f"No TCS found at loc-idx: {loc_idx}")
     return tcs
+
+
+async def _get_full_config(ec2: EvohomeClient, loc: Location) -> EvoLocConfigResponseT:
+    """Get the full config of a location (i.e. incl. its gateways, TCSs, zones & DHW).
+
+    It is as given by the vendor, so includes any zones that the client ignores (e.g.
+    ghost zones), which those of its entities would not.
+    """
+
+    configs = await ec2.auth.get(
+        URL_USR_LOCATIONS.format(user_id=ec2.user_id), schema=SCH_USR_LOCATIONS
+    )
+
+    for config in configs:
+        if config[SZ_LOCATION_INFO][SZ_LOCATION_ID] == loc.id:
+            return config
+
+    raise click.ClickException(f"{loc} is no longer one of the user's locations")
+
+
+def _write_json(output_file: TextIOWrapper, data: object) -> None:
+    """Write the data as JSON (any datetimes, e.g. of a status, are as ISO 8601)."""
+
+    output_file.write(json.dumps(data, indent=4, default=dt.isoformat) + "\n")
 
 
 def _require_keyring() -> None:
@@ -278,29 +316,39 @@ async def get_system_mode(
 
     tcs = _get_tcs(ec2, loc_idx)
     result = tcs.system_mode_status
-    output_file.write(json.dumps(result, indent=4) + "\n")
+    _write_json(output_file, result)
 
 
 @cli.command()
 @_loc_idx_option
 @_output_file_option
+@click.option(
+    "--no-redact",
+    is_flag=True,
+    help="Don't redact names (of the user, location & zones) and MAC addresses.",
+)
 @click.pass_context
 async def dump_location(
-    ctx: click.Context, loc_idx: int, output_file: TextIOWrapper
+    ctx: click.Context, loc_idx: int, output_file: TextIOWrapper, *, no_redact: bool
 ) -> None:
-    """Download all the global config and the location status."""
+    """Download the full config and the status of a location (e.g. for a bug report).
+
+    Personal details are redacted, but the vendor's IDs (e.g. of the zones) are not. Some
+    (the user's surname, email & street address) are redacted even if --no-redact.
+    """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    click.echo("Retrieving location status...\n", err=True)
+    click.echo("Retrieving location config and status...\n", err=True)
 
+    loc = _get_location(ec2, loc_idx)
     result = {
-        "config": ec2.locations[loc_idx].config,
-        "status": await ec2.locations[loc_idx].get_status(),
+        "config": await _get_full_config(ec2, loc),
+        "status": await loc.get_status(),
     }
 
-    output_file.write(json.dumps(result, indent=4) + "\n")
+    _write_json(output_file, result if no_redact else redact_secrets(result))
 
 
 @cli.command()
@@ -345,7 +393,7 @@ async def get_schedule(
 
     schedule = {zon.id: {SZ_NAME: zon.name, SZ_SCHEDULE: await zon.get_schedule()}}
 
-    output_file.write(json.dumps(schedule, indent=4) + "\n")
+    _write_json(output_file, schedule)
 
 
 @cli.command()
@@ -366,7 +414,7 @@ async def get_schedules(
 
     schedules = await tcs.get_schedules()
 
-    output_file.write(json.dumps(schedules, indent=4) + "\n")
+    _write_json(output_file, schedules)
 
 
 @cli.command()

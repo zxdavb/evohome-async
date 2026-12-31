@@ -15,7 +15,7 @@ from tests.fakes import FIXTURES_V1 as FIXTURES
 if TYPE_CHECKING:
     from tests.managers import SessionManager
 
-_ERR_MSG = "GET url: response failed validation: ..."
+_ERR_MSG = "GET url: response is invalid: ..."
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:

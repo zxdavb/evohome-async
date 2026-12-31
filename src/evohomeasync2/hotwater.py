@@ -16,6 +16,7 @@ from .const import (
     SZ_ALLOWED_STATES,
     SZ_DHW_ID,
     SZ_DHW_STATE_CAPABILITIES_RESPONSE,
+    SZ_DOMESTIC_HOT_WATER,
     SZ_MAX_DURATION,
     SZ_MODE,
     SZ_SCHEDULE_CAPABILITIES_RESPONSE,
@@ -87,7 +88,8 @@ class HotWater(_ZoneBase[EvoDhwStatusT, EvoDhwScheduleDayOfWeekT]):
 
     @property
     def type(self) -> str:
-        return "DomesticHotWater"
+        """Return the type of the DHW zone (always "domestic_hot_water")."""
+        return SZ_DOMESTIC_HOT_WATER
 
     @cached_property
     def schedule_capabilities(self) -> EvoDhwScheduleCapabilitiesT | None:

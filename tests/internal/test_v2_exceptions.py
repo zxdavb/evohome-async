@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
 
 
-_ERR_MSG = "GET url: response failed validation: ..."
+_ERR_MSG = "GET url: response is invalid: ..."
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:

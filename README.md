@@ -4,7 +4,7 @@
 ![mypy](https://github.com/zxdavb/evohome-async/actions/workflows/check-type.yml/badge.svg)
 ![pytest](https://github.com/zxdavb/evohome-async/actions/workflows/check-tests.yml/badge.svg)
 ![PyPI](https://img.shields.io/pypi/v/evohome-async?label=pypi%20package)
-![PyPI - Python Version](https://img.shields.io/pypi/pyversions/evohome-async)
+![Python version](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fzxdavb%2Fevohome-async%2Fmain%2Fpyproject.toml)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/evohome-async)
 ![License](https://img.shields.io/pypi/l/evohome-async)
 
@@ -12,7 +12,7 @@ Python client to asynchronously access the [Total Connect Comfort](https://inter
 
 It provides support for Resideo TCC-based systems, such as **Evohome**, **Round Thermostat**, **VisionPro** and others:
 
-- it supports _only_ EU/EMEA-based systems, please use (e.g.) [somecomfort](https://github.com/mkmer/AIOSomecomfort) for US-based systems
+- it supports _only_ EU/APAC-based systems, please use (e.g.) [somecomfort](https://github.com/mkmer/AIOSomecomfort) for North America-based systems
 - it provides Evohome support for [Home Assistant](https://www.home-assistant.io/integrations/evohome) and other automation platforms
 
 > **NOTE:** the vendor API available to this library does not currently support cooling.
@@ -49,37 +49,81 @@ evo-client -u username@gmail.com -p password get-schedule 3432521 --loc-idx 2
 
 To avoid exceeding the vendor's API rate limit, it will restore the access token cache, unless you use the `--no-load-tokens` switch.
 
-> **NOTE:** the client may save your access tokens to **.evo-cache.tmp**: this presents a small security concern.
+> **NOTE:** the CLI saves your access tokens to `~/.config/evohome/.evo-cache.tmp~`. Only you can read this file, but anyone who has a copy of it could access your account.
 
 ## Example code
 
+The library has no way of storing the access token (see [rate limits](#the-vendors-rate-limits)), so you provide one, by subclassing `AbstractTokenManager`:
+
 ```python
-websession = aiohttp.ClientSession()
-token_manager = TokenManager(username, password, websession)
-await token_manager.load_access_token()
+import asyncio
+import json
+from pathlib import Path
 
-evo = EvohomeClient(token_manager)
-await evo.setup()  # usually only once: gets the config of the user's locations
+import aiohttp
 
-loc = evo.locations[0]
-await loc.get_status()  # e.g. every few minutes: gets the status of this location
+from evohomeasync2 import AbstractTokenManager, EvohomeClient, SystemMode
 
-comm_task = await loc.gateways[0].systems[0].set_mode(SystemMode.AUTO)
-await comm_task.wait()  # until the system has the change (raises CommTaskFailedError if not)
+TOKEN_FILE = Path("tokens.json")  # keep this private: it gives access to your account
 
-await token_manager.save_access_token()
-await websession.close()
+
+class TokenManager(AbstractTokenManager):
+    async def save_access_token(self) -> None:  # called whenever there is a new token
+        TOKEN_FILE.write_text(json.dumps(self.export_access_token()))
+
+    def load_access_token(self) -> None:
+        if TOKEN_FILE.exists():
+            self.import_access_token(json.loads(TOKEN_FILE.read_text()))
+
+
+async def main(username: str, password: str) -> None:
+    async with aiohttp.ClientSession() as websession:
+        token_manager = TokenManager(username, password, websession)
+        token_manager.load_access_token()
+
+        ec2 = EvohomeClient(token_manager)
+        await ec2.setup()  # usually only once: gets the config of the user's locations
+
+        loc = ec2.locations[0]
+        await loc.get_status()  # e.g. every few minutes: gets its current status
+
+        for zone in loc.gateways[0].systems[0].zones:
+            print(zone.name, zone.temperature)
+
+        comm_task = await loc.gateways[0].systems[0].set_mode(SystemMode.AUTO)
+        async with asyncio.timeout(30):  # else waits forever, if the gateway is offline
+            await comm_task.wait()  # raises CommTaskFailedError if the change fails
+
+
+asyncio.run(main("username@gmail.com", "password"))
 ```
 
 ## Backing up and restoring schedules (currently WIP)
 
-`ControlSystem.get_schedules()` returns the schedules of a TCS's zones and its DHW (if any), each with its id and name. `ControlSystem.set_schedules()` restores them:
+`ControlSystem.get_schedules()` returns the schedules of a TCS's zones and its DHW (if any):
+
+```json
+{
+  "zones": [
+    {"zone_id": "3432521", "name": "Lounge", "daily_schedules": [...]},
+    {"zone_id": "3432576", "name": "Kitchen", "daily_schedules": [...]}
+  ],
+  "dhw": {"dhw_id": "3933910", "daily_schedules": [...]}
+}
+```
+
+A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as some older systems have these.
+
+`ControlSystem.set_schedules()` restores them:
 
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
-- with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored, so the zone names must match
-- the DHW is the exception: when matching by name, it is matched by type, as a TCS has at most one DHW (a DHW's name is that of its location, e.g. "My Home DHW")
+- with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-A schedule that doesn't match is skipped, with a warning. `set_schedules()` returns `True` only if every schedule was restored, and there was one for each zone and DHW.
+The format is checked first, including that each schedule has every day of the week (or is empty): if any of it is invalid, `InvalidSetScheduleError` is raised, and nothing is restored.
+
+A schedule that doesn't match is skipped, and a zone/DHW without a schedule is left as it is, each with a warning. `set_schedules()` returns `True` only if every schedule was restored.
+
+> **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 
 ## The vendor's rate limits
 
@@ -104,8 +148,8 @@ Other differences include (but are not limited to):
 - namespace is refactored (simpler), and attrs are `snake_case` rather than `camelCase`
 - all datetimes are now TZ-aware internally, and exposed as such
 - can import schedule JSON by name as well as by zone/dhw id
-- newer API exposes a **TokenManager** class (for authentication) and an **Auth** class (for authorization)
-- older API exposes a **SessionManager** (for authentication) and an **Auth** class (for authorization)
+- newer API exposes an **AbstractTokenManager** class (for authentication) and an **Auth** class (for authorization)
+- older API exposes an **AbstractSessionManager** class (for authentication) and an **Auth** class (for authorization)
 - exceptions are parochial (e.g. `AuthenticationFailedError`) rather than generic (`TypeError`)
 - improved logging: better error messages when things do go wrong
 - additional logging: e.g. logs a warning for any active faults

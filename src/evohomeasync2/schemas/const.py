@@ -230,9 +230,12 @@ class TccFailureCode(StrEnum):  # the code of a failed GET/PUT; NOTE: is incompl
     DHW_NOT_FOUND = "DHWNotFound"  # e.g. a zone's id, as a DHW's
     DHW_STATE_NOT_SET = "DHWStateNotSet"
     DHW_UNTIL_TIME_NOT_SET = "DHWUntilTimeNotSet"
+    DUPLICATED_DAY_OF_WEEK = "DuplicatedDayOfWeek"
     HEAT_SETPOINT_CHANGE_TARGET_TEMPERATURE_NOT_SET = "HeatSetpointChangeTargetTemperatureNotSet"
     HEAT_SETPOINT_CHANGE_TIME_UNTIL_NOT_SET = "HeatSetpointChangeTimeUntilNotSet"
+    INVALID_DHW_SWITCHPOINT_COUNT = "InvalidDHWSwitchpointCount"  # of a day
     INVALID_INPUT = "InvalidInput"
+    INVALID_TEMPERATURE_ZONE_SWITCHPOINT_COUNT = "InvalidTemperatureZoneSwitchpointCount"  # of a day
     PARAMETER_IS_MISSING = "ParameterIsMissing"
     SCHEDULE_NOT_FOUND = "ScheduleNotFound"  # e.g. a TCS's id, as a zone's
     SYSTEM_MODE_CHANGE_TIME_UNTIL_NOT_SET = "SystemModeChangeTimeUntilNotSet"
@@ -253,7 +256,8 @@ class TccFaultType(StrEnum):  # NOTE: This list is incomplete
     DHW_S_FL = "DHWSensorFailure"
     DHW_S_LB = "DHWSensorLowBattery"  # extrapolated
     GWY_X_CL = "GatewayCommunicationLost"
-    # S_X_LB = "TemperatureControlSystemLowBattery"  # extrapolated
+    TCS_X_CL = "TempControlSystemCommunicationLost"  # provoked with RFG100 (~15 mins)
+    # S_X_LB = "TempControlSystemLowBattery"  # extrapolated
     ZON_A_CL = "TempZoneActuatorCommunicationLost"
     ZON_A_LB = "TempZoneActuatorLowBattery"
     ZON_S_CL = "TempZoneSensorCommunicationLost"

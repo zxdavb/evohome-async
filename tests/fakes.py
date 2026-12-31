@@ -278,7 +278,7 @@ def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
             return _get(url, schema)
         except vol.Invalid as err:  # as does Auth.get()
             raise exc.BadApiResponseError(
-                f"GET {url}: response failed validation: {err}"
+                f"GET {url}: response is invalid: {err}"
             ) from err
 
     return get

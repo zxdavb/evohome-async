@@ -321,8 +321,18 @@ def test_v2_vendor_typeddicts(
     assert not diffs, "\n".join(diffs)
 
 
+def test_v2_backup_typeddict() -> None:
+    """Test the schema of a backup of schedules (not the vendor's) agrees with its T."""
+
+    diffs = _differences(
+        _schema_shape(schedule.factory_tcs_schedules()),
+        _typeddict_shape(evo2.EvoTcsSchedulesT, _NS_V2_EVO),
+    )
+    assert not diffs, "\n".join(diffs)
+
+
 # the vendor's JSON (fixtures), the schema built from the TypedDict it should match, and
-# the vendor schema (as used by the library) it should be valid against
+# the vendor schema it should be valid against
 FIXTURE_TYPEDDICTS: dict[str, tuple[vol.Schema | vol.Any, Validator[object]]] = {
     "user_account.json": (
         vol.TypedDictSchema(account.TccUsrAccountResponseT),
@@ -372,7 +382,8 @@ def test_v2_fixtures_typeddicts(
 ) -> None:
     """Test the vendor's JSON (as per the fixtures) is valid per the Tcc*T.
 
-    And per the vendor schema, as that is what the library uses.
+    And per the vendor schema, which is stricter (the library itself uses the pythonic
+    schema, after converting the keys to snake_case).
     """
 
     typeddict_schema, vendor_schema = FIXTURE_TYPEDDICTS[pattern]

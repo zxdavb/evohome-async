@@ -343,7 +343,7 @@
     tuple(
       'evohomeasync2',
       30,
-      "ControlSystem(id='3744416'): Active fault: 2026-10-10T16:15:28+01:00 temp_control_system_communication_lost (is unknown, please report it at https://github.com/zxdavb/evohome-async/issues)",
+      "ControlSystem(id='3744416'): Active fault: 2026-10-10T16:15:28+01:00 temp_control_system_communication_lost",
     ),
     tuple(
       'evohomeasync2',

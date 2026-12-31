@@ -67,15 +67,3 @@ ERR_MSG_LOOKUP_BASE: dict[int, str] = {  # common to authentication / authorizat
     HTTPStatus.SERVICE_UNAVAILABLE: HINT_CHECK_NETWORK,
     HTTPStatus.TOO_MANY_REQUESTS: HINT_WAIT_A_WHILE,
 }
-# WIP: POST authentication url (i.e. /Auth/OAuth/Token)
-_OUT_ERR_MSG_LOOKUP_CRED: dict[int, str] = ERR_MSG_LOOKUP_BASE | {
-    HTTPStatus.BAD_REQUEST: "Invalid user credentials (check the username/password)",
-    HTTPStatus.NOT_FOUND: "Not Found (invalid URL?)",
-    HTTPStatus.UNAUTHORIZED: "Invalid access token (dev/test only?)",
-}
-# WIP: GET/PUT resource url (e.g. /WebAPI/emea/api/v1/...)
-_OUT_ERR_MSG_LOOKUP_AUTH: dict[int, str] = ERR_MSG_LOOKUP_BASE | {
-    HTTPStatus.BAD_REQUEST: "Bad request (invalid data/json?)",
-    HTTPStatus.NOT_FOUND: "Not Found (invalid entity type?)",
-    HTTPStatus.UNAUTHORIZED: "Unauthorized (expired access token/unknown entity id?)",
-}
