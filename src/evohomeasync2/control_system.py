@@ -35,7 +35,8 @@ from .hotwater import HotWater
 from .schedules import _TcsSchedulesBase
 from .schemas.const import TccEntityType
 from .schemas.status import factory_tcs_status
-from .zone import Zone, _TccModeMixin
+from .typedefs import EvoTcsStatusT
+from .zone import ActiveFaultsBase, Zone, _TccModeMixin
 
 if TYPE_CHECKING:
     import logging
@@ -62,7 +63,7 @@ _GHOST_ZONE_REASONS: Final = (
 )
 
 
-class ControlSystem(_TccModeMixin, _TcsSchedulesBase):
+class ControlSystem(_TccModeMixin, _TcsSchedulesBase, ActiveFaultsBase[EvoTcsStatusT]):
     """Instance of a gateway's TCS (temperatureControlSystem)."""
 
     _TCC_TYPE = TccEntityType.TCS

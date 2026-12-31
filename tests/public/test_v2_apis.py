@@ -232,8 +232,8 @@ async def test_set_schedules_partial(
     await tcs.set_schedules(backup)
 
     put_requests.assert_awaited_once()
-    assert f"No schedule to restore to {dhw.id}" in caplog.text
-    assert f"No schedule to restore to {zone.id}" not in caplog.text
+    assert f"{dhw}: There is no schedule to restore" in caplog.text
+    assert f"{zone}: There is no schedule to restore" not in caplog.text
 
 
 async def test_get_schedules_omits_missing(
@@ -255,8 +255,8 @@ async def test_get_schedules_omits_missing(
     assert [s["zone_id"] for s in backup["zones"]] == [
         z.id for z in tcs.zones if z is not zone
     ]
-    assert f"Ignoring {zone.id}" in caplog.text
-    assert f"Ignoring {dhw.id}" in caplog.text
+    assert f"{zone}: Ignoring the schedule" in caplog.text
+    assert f"{dhw}: Ignoring the schedule" in caplog.text
 
 
 async def test_schedules_keep_empty(

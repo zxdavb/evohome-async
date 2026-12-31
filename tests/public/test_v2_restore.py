@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime as dt
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
@@ -147,7 +148,47 @@ async def test_renamed_zone(
 
     await tcs.set_schedules(backup)
 
-    assert f"{zone.id} ({zone.name}) has another name: Old Name" in caplog.text
+    assert (
+        f"{zone}: '{zone.name}' has another name in the backup: 'Old Name'"
+        in caplog.text
+    )
+
+
+@pytest.mark.usefixtures("put_requests")
+@pytest.mark.parametrize(
+    ("match_by_name", "zone_how", "dhw_how"),
+    [
+        (False, "matched by ID", "matched by ID"),
+        (True, "matched by name", "matched as the DHW"),
+    ],
+    ids=["by_id", "by_name"],
+)
+async def test_logs_how_matched(
+    caplog: pytest.LogCaptureFixture,
+    tcs: ControlSystem,
+    backup: Any,
+    zone_how: str,
+    dhw_how: str,
+    *,
+    match_by_name: bool,
+) -> None:
+    """The log says how each schedule was matched to its zone/DHW."""
+
+    zone, dhw = tcs.zones[0], tcs.hotwater
+    assert dhw is not None
+    backup["zones"] = backup["zones"][:1]
+
+    with caplog.at_level(logging.INFO):
+        await tcs.set_schedules(backup, match_by_name=match_by_name)
+
+    assert (
+        f"{zone}: Restored the schedule to '{zone.name}' (1 of 2, {zone_how})"
+        in caplog.messages
+    )
+    assert (
+        f"{dhw}: Restored the schedule to '{dhw.name}' (2 of 2, {dhw_how})"
+        in caplog.messages
+    )
 
 
 @pytest.mark.usefixtures("put_requests")
