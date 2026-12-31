@@ -35,7 +35,6 @@ from evohomeasync2.schemas.schedule import (
     _heat_setpoint_resolution,
     _time_of_day_resolution,
     factory_dhw_schedule,
-    factory_tcs_schedules,
     factory_zon_schedule,
 )
 from evohomeasync2.schemas.status import factory_active_faults
@@ -424,7 +423,9 @@ def test_factory_schedule_limits_vendor_casing() -> None:
     def schedule(num_switchpoints: int, **switchpoint: object) -> dict[str, Any]:
         switchpoints = [{"timeOfDay": "06:00:00", **switchpoint}] * num_switchpoints
         return {
-            "dailySchedules": [{"dayOfWeek": "Monday", "switchpoints": switchpoints}]
+            "dailySchedules": [
+                {"dayOfWeek": day, "switchpoints": switchpoints} for day in TccDayOfWeek
+            ]
         }
 
     validate_dhw = factory_dhw_schedule(
@@ -464,31 +465,30 @@ def test_factory_dhw_schedule_limits() -> None:
     factory_dhw_schedule(Case.PYTHONIC)(_schedule(7, dhw_state="On"))
 
 
-def test_factory_tcs_schedules_days() -> None:
-    """Each schedule in a backup must have no days, or all of them once."""
+@pytest.mark.parametrize("case", Case)
+def test_factory_schedule_num_days(case: Case) -> None:
+    """A schedule must have all seven days, or none."""
 
-    validate = factory_tcs_schedules()
+    fnc = camel_to_snake if case is Case.PYTHONIC else str
 
-    def backup(zone_days: list[Any], dhw_days: list[Any]) -> dict[str, Any]:
-        return {
-            "zones": [{"zone_id": "3432521", "daily_schedules": zone_days}],
-            "dhw": {"daily_schedules": dhw_days},
-        }
-
-    zone_days = _schedule(1, heat_setpoint=20.0)["daily_schedules"]
-    dhw_days = _schedule(1, dhw_state="on")["daily_schedules"]
-
-    validate(backup(zone_days, dhw_days))
-    validate(backup([], []))
-
-    for bad_backup in (
-        backup(zone_days[1:], dhw_days),
-        backup([*zone_days, zone_days[0]], dhw_days),
-        backup(zone_days, dhw_days[1:]),
-        backup(zone_days, [*dhw_days, dhw_days[0]]),
+    for validate, switchpoint in (
+        (factory_dhw_schedule(case), {"dhwState": "On"}),
+        (factory_zon_schedule(case), {"heatSetpoint": 20.0}),
     ):
-        with pytest.raises(vol.Invalid, match="each day of the week once"):
-            validate(bad_backup)
+        switchpoints = [
+            {fnc(k): v for k, v in (switchpoint | {"timeOfDay": "06:00:00"}).items()}
+        ]
+        days = [
+            {fnc("dayOfWeek"): fnc(day), "switchpoints": switchpoints}
+            for day in TccDayOfWeek
+        ]
+
+        for valid in ([], days, days[::-1]):  # the order isn't checked
+            validate({fnc("dailySchedules"): valid})
+
+        for invalid in (days[:1], days[:1] + days[2:], [*days, days[0]]):
+            with pytest.raises(vol.Invalid, match="no days, or all seven"):
+                validate({fnc("dailySchedules"): invalid})
 
 
 def _zone_configs(fixture: str) -> list[tuple[Case, dict[str, Any]]]:

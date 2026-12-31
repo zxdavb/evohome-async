@@ -119,6 +119,12 @@ class TccZonDailySchedulesT(TypedDict):
 # - used to validate / coerce data at runtime
 
 
+# a schedule has all seven days, or none (seen for a zone of a non-evohome system)
+_NUM_DAYS: Final = vol.Any(
+    vol.Length(max=0), vol.Length(min=7, max=7), msg="expected no days, or all seven"
+)
+
+
 # checks against the config of a zone/DHW
 # - only for a schedule that is to be sent (what is received is not checked)
 # - some are not used (yet), but they document what the vendor's config is for
@@ -301,7 +307,7 @@ def factory_dhw_schedule(
 
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): [SCH_DAY],
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], _NUM_DAYS),
         },
         extra=vol.PREVENT_EXTRA,
     )
@@ -410,7 +416,7 @@ def factory_zon_schedule(
 
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): [SCH_DAY],
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], _NUM_DAYS),
         },
         extra=vol.PREVENT_EXTRA,
     )
@@ -432,19 +438,6 @@ TCC_PUT_ZON_SCHEDULE: Final = TCC_GET_ZON_SCHEDULE
 # This library's own format for a backup of a TCS's schedules (is not the vendor's)
 
 
-def _no_days_or_all(days: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Check a schedule is empty, or has each day of the week once.
-
-    Some (older) systems have empty schedules, so whether one can be restored is left to
-    the vendor (evohome rejects them). It rejects a schedule with only some of its days.
-    """
-
-    names = sorted(str(d[camel_to_snake(S2_DAY_OF_WEEK)]) for d in days)
-    if names and names != sorted(camel_to_snake(d) for d in TccDayOfWeek):
-        raise vol.Invalid("expected no days, or each day of the week once")
-    return days
-
-
 def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
     """Factory for the schema of a backup of a TCS's schedules.
 
@@ -461,7 +454,7 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
             # at least one of these is required, see SCH_ZONE_ID_OR_NAME
             vol.Optional(fnc(S2_ZONE_ID)): str,
             vol.Optional(fnc(S2_NAME)): str,
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_zon_day_of_week(case)], _no_days_or_all),
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_zon_day_of_week(case)], _NUM_DAYS),
         },
         extra=vol.PREVENT_EXTRA,
     )  # fmt: skip
@@ -473,7 +466,7 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
     SCH_DHW: Final = vol.Schema(
         {
             vol.Optional(fnc(S2_DHW_ID)): str,
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_dhw_day_of_week(case)], _no_days_or_all),
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_dhw_day_of_week(case)], _NUM_DAYS),
         },
         extra=vol.PREVENT_EXTRA,
     )  # fmt: skip
