@@ -83,7 +83,7 @@ class TccDhwDailySchedulesT(TypedDict):
 class TccZonSwitchpointT(TypedDict):
     coolSetpoint: NotRequired[float]  # not confirmed; included defensively
     heatSetpoint: float
-    fanMode: NotRequired[TccFanMode | str]  # non-evohome; enum may be incomplete, so allow str
+    fanMode: NotRequired[TccFanMode | str]  # non-evohome; enum may be incomplete
     timeOfDay: str  # "HH:MM:00"
 
 
@@ -103,7 +103,9 @@ class TccZonDailySchedulesT(TypedDict):
 
 
 # domesticHotWater (DHW) schedule schema factories
-def _factory_dhw_day_of_week(case: Case, limits: EvoDhwScheduleCapabilitiesT | None = None) -> vol.Schema:
+def _factory_dhw_day_of_week(
+    case: Case, limits: EvoDhwScheduleCapabilitiesT | None = None
+) -> vol.Schema:
     """Factory for a day of the DHW schedule schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -133,7 +135,9 @@ def _factory_dhw_day_of_week(case: Case, limits: EvoDhwScheduleCapabilitiesT | N
 
 @overload
 def factory_dhw_schedule(
-    case: Literal[Case.VENDOR] = ..., *, limits: EvoDhwScheduleCapabilitiesT | None = ...
+    case: Literal[Case.VENDOR] = ...,
+    *,
+    limits: EvoDhwScheduleCapabilitiesT | None = ...,
 ) -> Validator[TccDhwDailySchedulesT]: ...
 
 
@@ -167,7 +171,9 @@ def factory_dhw_schedule(
     days = (
         [_factory_dhw_day_of_week(case)]
         if limits is None
-        else vol.All([_factory_dhw_day_of_week(case, limits)], _factory_no_days_or_all(case))
+        else vol.All(
+            [_factory_dhw_day_of_week(case, limits)], _factory_no_days_or_all(case)
+        )
     )
 
     return vol.Schema(
@@ -179,7 +185,9 @@ def factory_dhw_schedule(
 
 
 # temperatureZone (Zon) schedule schema factories
-def _factory_zon_day_of_week(case: Case, limits: EvoZonScheduleCapabilitiesT | None = None) -> vol.Schema:
+def _factory_zon_day_of_week(
+    case: Case, limits: EvoZonScheduleCapabilitiesT | None = None
+) -> vol.Schema:
     """Factory for a day of the zone schedule schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -188,13 +196,14 @@ def _factory_zon_day_of_week(case: Case, limits: EvoZonScheduleCapabilitiesT | N
         {
             vol.Optional(fnc(S2_COOL_SETPOINT)): float,  # an extrapolation
             vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(
-                float, vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER)
+                float,
+                vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER),
             ),
             vol.Optional(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),  # non-evohome
             vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
         },
         extra=vol.PREVENT_EXTRA,
-    )
+    )  # fmt: skip
 
     switchpoints = (
         [SCH_GET_SWITCHPOINT_ZONE]
@@ -213,7 +222,9 @@ def _factory_zon_day_of_week(case: Case, limits: EvoZonScheduleCapabilitiesT | N
 
 @overload
 def factory_zon_schedule(
-    case: Literal[Case.VENDOR] = ..., *, limits: EvoZonScheduleCapabilitiesT | None = ...
+    case: Literal[Case.VENDOR] = ...,
+    *,
+    limits: EvoZonScheduleCapabilitiesT | None = ...,
 ) -> Validator[TccZonDailySchedulesT]: ...
 
 
@@ -247,7 +258,9 @@ def factory_zon_schedule(
     days = (
         [_factory_zon_day_of_week(case)]
         if limits is None
-        else vol.All([_factory_zon_day_of_week(case, limits)], _factory_no_days_or_all(case))
+        else vol.All(
+            [_factory_zon_day_of_week(case, limits)], _factory_no_days_or_all(case)
+        )
     )
 
     return vol.Schema(
@@ -275,7 +288,9 @@ TCC_PUT_ZON_SCHEDULE: Final = TCC_GET_ZON_SCHEDULE
 
 
 # These two are only for a schedule that is to be sent (what is received is not checked)
-def _factory_no_days_or_all(case: Case) -> Callable[[list[dict[str, object]]], list[dict[str, object]]]:
+def _factory_no_days_or_all(
+    case: Case,
+) -> Callable[[list[dict[str, object]]], list[dict[str, object]]]:
     """Factory for a check that a schedule is empty, or has each day of the week once.
 
     Some (older) systems have empty schedules, so whether one can be restored is left to
@@ -298,16 +313,18 @@ def _factory_switchpoints_per_day(
 ) -> vol.Length:
     """Factory for a check of a day's number of switchpoints (e.g. 1-6, or 0-4)."""
 
-    return vol.Length(min=limits[SZ_MIN_SWITCHPOINTS_PER_DAY], max=limits[SZ_MAX_SWITCHPOINTS_PER_DAY])
+    return vol.Length(
+        min=limits[SZ_MIN_SWITCHPOINTS_PER_DAY], max=limits[SZ_MAX_SWITCHPOINTS_PER_DAY]
+    )
 
 
 def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
     """Factory for the schema of a backup of a TCS's schedules.
 
-    Has only the pythonic casing, as it is not a schema of the vendor's. A zone must have
-    an id or a name, but which of them is needed depends upon how the backup is to be
-    matched, so that is not checked here. Nor is the lack of a DHW's id, as it is needed
-    only if matching by id (a TCS has 0-1 DHW).
+    Has only the pythonic casing, as it is not a schema of the vendor's. A zone must
+    have an id or a name, but which of them is needed depends upon how the backup is to
+    be matched, so that is not checked here. Nor is the lack of a DHW's id, as it is
+    needed only if matching by id (a TCS has 0-1 DHW).
     """
 
     case, fnc = Case.PYTHONIC, camel_to_snake
@@ -324,7 +341,9 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
         extra=vol.PREVENT_EXTRA,
     )
 
-    SCH_ZONE_ID_OR_NAME: Final = vol.All(SCH_ZONE, vol.AtLeastOne(fnc(S2_ZONE_ID), fnc(S2_NAME)))
+    SCH_ZONE_ID_OR_NAME: Final = vol.All(
+        SCH_ZONE, vol.AtLeastOne(fnc(S2_ZONE_ID), fnc(S2_NAME))
+    )
 
     SCH_DHW: Final = vol.Schema(
         {

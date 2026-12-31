@@ -17,7 +17,8 @@ if TYPE_CHECKING:
 def extra_keys(_case: Case) -> int:
     """Return how a schema is to treat a key it doesn't know, per the casing convention.
 
-    For now, raises vol.Invalid for both, so a new key invalidates the enclosing response.
+    For now, raises vol.Invalid for both, so a new key invalidates the enclosing
+    response.
 
     This very rarely causes a problem. There is one known case: the fan_mode in a zone's
     schedule, see: https://github.com/home-assistant/core/issues/179414

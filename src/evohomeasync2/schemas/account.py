@@ -59,7 +59,8 @@ if TYPE_CHECKING:
 class TccOAuthTokenResponseT(TypedDict):
     """Typed dict for responses from the vendor servers for successful authentication.
 
-    This schema uses snake_case, unlike the RESTful API, which uses camelCase/PascalCase.
+    This schema uses snake_case, unlike the RESTful API, which uses
+    camelCase/PascalCase.
     """
 
     access_token: str
@@ -69,7 +70,9 @@ class TccOAuthTokenResponseT(TypedDict):
     token_type: str
 
 
-def factory_post_oauth_token(_: Case = Case.VENDOR) -> Validator[TccOAuthTokenResponseT]:
+def factory_post_oauth_token(
+    _: Case = Case.VENDOR,
+) -> Validator[TccOAuthTokenResponseT]:
     """Factory for the OAuth authorization response schema."""
 
     # NOTE: These keys are always in snake_case
@@ -92,7 +95,9 @@ class TccOAuthErrorResponseT(TypedDict):
     error: TccOAuthError | str  # e.g. "invalid_grant"; enum is incomplete, so allow str
 
 
-def factory_oauth_error_response(case: Case = Case.VENDOR) -> Validator[TccOAuthErrorResponseT]:
+def factory_oauth_error_response(
+    case: Case = Case.VENDOR,
+) -> Validator[TccOAuthErrorResponseT]:
     """Factory for the OAuth error response schema (a failed authentication)."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -153,15 +158,21 @@ class TccCommTaskResponseT(TypedDict):
 
 
 @overload
-def factory_comm_task_response(case: Literal[Case.VENDOR] = ...) -> Validator[TccCommTaskResponseT]: ...
+def factory_comm_task_response(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccCommTaskResponseT]: ...
 
 
 @overload
-def factory_comm_task_response(case: Literal[Case.PYTHONIC]) -> Validator[EvoCommTaskResponseT]: ...
+def factory_comm_task_response(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoCommTaskResponseT]: ...
 
 
 @overload
-def factory_comm_task_response(case: Case) -> Validator[TccCommTaskResponseT] | Validator[EvoCommTaskResponseT]: ...
+def factory_comm_task_response(
+    case: Case,
+) -> Validator[TccCommTaskResponseT] | Validator[EvoCommTaskResponseT]: ...
 
 
 def factory_comm_task_response(
@@ -183,7 +194,9 @@ def factory_comm_task_response(
     )
 
 
-def factory_failure_response(case: Case = Case.VENDOR) -> Validator[list[TccFailureResponseT]]:
+def factory_failure_response(
+    case: Case = Case.VENDOR,
+) -> Validator[list[TccFailureResponseT]]:
     """Factory for the failure response schema (a failed GET / PUT)."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -220,15 +233,21 @@ class TccUsrAccountResponseT(TypedDict):
 
 
 @overload
-def factory_usr_account(case: Literal[Case.VENDOR] = ...) -> Validator[TccUsrAccountResponseT]: ...
+def factory_usr_account(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccUsrAccountResponseT]: ...
 
 
 @overload
-def factory_usr_account(case: Literal[Case.PYTHONIC]) -> Validator[EvoUsrAccountResponseT]: ...
+def factory_usr_account(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoUsrAccountResponseT]: ...
 
 
 @overload
-def factory_usr_account(case: Case) -> Validator[TccUsrAccountResponseT] | Validator[EvoUsrAccountResponseT]: ...
+def factory_usr_account(
+    case: Case,
+) -> Validator[TccUsrAccountResponseT] | Validator[EvoUsrAccountResponseT]: ...
 
 
 def factory_usr_account(
@@ -241,7 +260,8 @@ def factory_usr_account(
     return vol.Schema(
         {
             vol.Required(fnc(S2_USER_ID)): str,
-            vol.Required(fnc(S2_USERNAME)): vol.All(str, redact),  # not vol.Email(): it is stricter than the vendor
+            # for username, cant use vol.Email() it is stricter than the vendor
+            vol.Required(fnc(S2_USERNAME)): vol.All(str, redact),
             vol.Required(fnc(S2_FIRSTNAME)): str,
             vol.Required(fnc(S2_LASTNAME)): vol.All(str, redact),
             vol.Required(fnc(S2_STREET_ADDRESS)): vol.All(str, redact),
@@ -258,13 +278,19 @@ def factory_usr_account(
 # Vendor-native schemas
 
 # POST /Auth/OAuth/Token (successes)
-TCC_POST_OAUTH_TOKEN: Final[Validator[TccOAuthTokenResponseT]] = factory_post_oauth_token()
+TCC_POST_OAUTH_TOKEN: Final[Validator[TccOAuthTokenResponseT]] = (
+    factory_post_oauth_token()
+)
 
 # POST /Auth/OAuth/Token (failures)
-TCC_POST_OAUTH_ERROR: Final[Validator[TccOAuthErrorResponseT]] = factory_oauth_error_response()
+TCC_POST_OAUTH_ERROR: Final[Validator[TccOAuthErrorResponseT]] = (
+    factory_oauth_error_response()
+)
 
 # GET/PUT failures (e.g. /temperatureZone/{zone_id}/status)
-TCC_FAILURE_RESPONSE: Final[Validator[list[TccFailureResponseT]]] = factory_failure_response()
+TCC_FAILURE_RESPONSE: Final[Validator[list[TccFailureResponseT]]] = (
+    factory_failure_response()
+)
 
 # PUT successes (e.g. /temperatureZone/{zone_id}/heatSetpoint)
 TCC_TASK_RESPONSE: Final[Validator[TccTaskResponseT]] = factory_task_response()

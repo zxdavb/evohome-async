@@ -196,18 +196,26 @@ def factory_temp_status(case: Case = Case.VENDOR) -> vol.Any:
 
 # temperatureZone (Zon) status schema factories
 @overload
-def factory_zon_status(case: Literal[Case.VENDOR] = ...) -> Validator[TccZonStatusResponseT]: ...
+def factory_zon_status(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccZonStatusResponseT]: ...
 
 
 @overload
-def factory_zon_status(case: Literal[Case.PYTHONIC]) -> Validator[EvoZonStatusResponseT]: ...
+def factory_zon_status(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoZonStatusResponseT]: ...
 
 
 @overload
-def factory_zon_status(case: Case) -> Validator[TccZonStatusResponseT] | Validator[EvoZonStatusResponseT]: ...
+def factory_zon_status(
+    case: Case,
+) -> Validator[TccZonStatusResponseT] | Validator[EvoZonStatusResponseT]: ...
 
 
-def factory_zon_status(case: Case = Case.VENDOR) -> Validator[TccZonStatusResponseT] | Validator[EvoZonStatusResponseT]:
+def factory_zon_status(
+    case: Case = Case.VENDOR,
+) -> Validator[TccZonStatusResponseT] | Validator[EvoZonStatusResponseT]:
     """Factory for the zone status schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -244,18 +252,26 @@ def factory_zon_status(case: Case = Case.VENDOR) -> Validator[TccZonStatusRespon
 
 # domesticHotWater (DHW) status schema factories
 @overload
-def factory_dhw_status(case: Literal[Case.VENDOR] = ...) -> Validator[TccDhwStatusResponseT]: ...
+def factory_dhw_status(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccDhwStatusResponseT]: ...
 
 
 @overload
-def factory_dhw_status(case: Literal[Case.PYTHONIC]) -> Validator[EvoDhwStatusResponseT]: ...
+def factory_dhw_status(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoDhwStatusResponseT]: ...
 
 
 @overload
-def factory_dhw_status(case: Case) -> Validator[TccDhwStatusResponseT] | Validator[EvoDhwStatusResponseT]: ...
+def factory_dhw_status(
+    case: Case,
+) -> Validator[TccDhwStatusResponseT] | Validator[EvoDhwStatusResponseT]: ...
 
 
-def factory_dhw_status(case: Case = Case.VENDOR) -> Validator[TccDhwStatusResponseT] | Validator[EvoDhwStatusResponseT]:
+def factory_dhw_status(
+    case: Case = Case.VENDOR,
+) -> Validator[TccDhwStatusResponseT] | Validator[EvoDhwStatusResponseT]:
     """Factory for the DHW status schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -322,18 +338,26 @@ def factory_system_mode_status(case: Case = Case.VENDOR) -> vol.Any:
 
 # temperatureControlSystem (TCS) status schema factories
 @overload
-def factory_tcs_status(case: Literal[Case.VENDOR] = ...) -> Validator[TccTcsStatusResponseT]: ...
+def factory_tcs_status(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccTcsStatusResponseT]: ...
 
 
 @overload
-def factory_tcs_status(case: Literal[Case.PYTHONIC]) -> Validator[EvoTcsStatusResponseT]: ...
+def factory_tcs_status(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoTcsStatusResponseT]: ...
 
 
 @overload
-def factory_tcs_status(case: Case) -> Validator[TccTcsStatusResponseT] | Validator[EvoTcsStatusResponseT]: ...
+def factory_tcs_status(
+    case: Case,
+) -> Validator[TccTcsStatusResponseT] | Validator[EvoTcsStatusResponseT]: ...
 
 
-def factory_tcs_status(case: Case = Case.VENDOR) -> Validator[TccTcsStatusResponseT] | Validator[EvoTcsStatusResponseT]:
+def factory_tcs_status(
+    case: Case = Case.VENDOR,
+) -> Validator[TccTcsStatusResponseT] | Validator[EvoTcsStatusResponseT]:
     """Factory for the TCS status schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -347,23 +371,31 @@ def factory_tcs_status(case: Case = Case.VENDOR) -> Validator[TccTcsStatusRespon
             vol.Required(fnc(S2_ACTIVE_FAULTS)): [factory_active_faults(case)],
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 # gateway (Gwy) status schema factories
 @overload
-def factory_gwy_status(case: Literal[Case.VENDOR] = ...) -> Validator[TccGwyStatusResponseT]: ...
+def factory_gwy_status(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccGwyStatusResponseT]: ...
 
 
 @overload
-def factory_gwy_status(case: Literal[Case.PYTHONIC]) -> Validator[EvoGwyStatusResponseT]: ...
+def factory_gwy_status(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoGwyStatusResponseT]: ...
 
 
 @overload
-def factory_gwy_status(case: Case) -> Validator[TccGwyStatusResponseT] | Validator[EvoGwyStatusResponseT]: ...
+def factory_gwy_status(
+    case: Case,
+) -> Validator[TccGwyStatusResponseT] | Validator[EvoGwyStatusResponseT]: ...
 
 
-def factory_gwy_status(case: Case = Case.VENDOR) -> Validator[TccGwyStatusResponseT] | Validator[EvoGwyStatusResponseT]:
+def factory_gwy_status(
+    case: Case = Case.VENDOR,
+) -> Validator[TccGwyStatusResponseT] | Validator[EvoGwyStatusResponseT]:
     """Factory for the gateway status schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
@@ -375,23 +407,31 @@ def factory_gwy_status(case: Case = Case.VENDOR) -> Validator[TccGwyStatusRespon
             vol.Required(fnc(S2_ACTIVE_FAULTS)): [factory_active_faults(case)],
         },
         extra=extra_keys(case),
-    )
+    )  # fmt: skip
 
 
 # location (Loc) status schema factories
 @overload
-def factory_loc_status(case: Literal[Case.VENDOR] = ...) -> Validator[TccLocStatusResponseT]: ...
+def factory_loc_status(
+    case: Literal[Case.VENDOR] = ...,
+) -> Validator[TccLocStatusResponseT]: ...
 
 
 @overload
-def factory_loc_status(case: Literal[Case.PYTHONIC]) -> Validator[EvoLocStatusResponseT]: ...
+def factory_loc_status(
+    case: Literal[Case.PYTHONIC],
+) -> Validator[EvoLocStatusResponseT]: ...
 
 
 @overload
-def factory_loc_status(case: Case) -> Validator[TccLocStatusResponseT] | Validator[EvoLocStatusResponseT]: ...
+def factory_loc_status(
+    case: Case,
+) -> Validator[TccLocStatusResponseT] | Validator[EvoLocStatusResponseT]: ...
 
 
-def factory_loc_status(case: Case = Case.VENDOR) -> Validator[TccLocStatusResponseT] | Validator[EvoLocStatusResponseT]:
+def factory_loc_status(
+    case: Case = Case.VENDOR,
+) -> Validator[TccLocStatusResponseT] | Validator[EvoLocStatusResponseT]:
     """Factory for the locations status schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
