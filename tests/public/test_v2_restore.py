@@ -50,7 +50,7 @@ async def backup(tcs: ControlSystem) -> Any:
 
 
 def _ids(tcs: ControlSystem) -> list[str]:
-    """Return the ids of the zones, then the DHW: the order they are restored in."""
+    """Return the IDs of the zones, then the DHW: the order they are restored in."""
     assert tcs.hotwater is not None
     return [*(z.id for z in tcs.zones), tcs.hotwater.id]
 
@@ -170,7 +170,7 @@ async def test_renamed_zone(
     backup: Any,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """If matched by id, a zone that has been renamed is restored, with a warning."""
+    """If matched by ID, a zone that has been renamed is restored, with a warning."""
 
     backup["zones"][0]["name"] = "Old Name"
 

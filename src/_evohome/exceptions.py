@@ -355,7 +355,7 @@ class CommTaskFailedError(ApiCallFailedError):
 class SchedulesNotRestoredError(ApiCallFailedError):
     """Some (or all) of a TCS's schedules were not restored, or may not have been.
 
-    The zones/DHW are listed by their ids, so that callers need not parse the message:
+    The zones/DHW are listed by their IDs, so that callers need not parse the message:
       failed:        those that were not restored, each with its error
       unconfirmed:   those that may have been restored, or not (e.g. their comm task
                      took too long, or the controller has lost communications)
@@ -468,11 +468,25 @@ class InvalidGetScheduleError(BadApiResponseError):  # schedule JSON is invalid/
 
     This is a schedule from the vendor (e.g. via get_schedule()): see
     InvalidSetScheduleError for a schedule supplied by the caller.
+
+    If there are no schedules to back up, child_reasons has the reason of each zone/DHW,
+    by its ID (otherwise it is empty), and the reason is the overall one.
     """
 
     _default_reason: ClassVar[ResponseErrorReason] = (
         ResponseErrorReason.SCHEDULE_INVALID
     )
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: ResponseErrorReason | None = None,
+        child_reasons: Mapping[str, ResponseErrorReason] | None = None,
+        **details: str,
+    ) -> None:
+        super().__init__(message, reason=reason, **details)
+        self.child_reasons: dict[str, ResponseErrorReason] = dict(child_reasons or {})
 
 
 # 3. Request failures: the supplied arguments are unusable (e.g. an unsupported zone

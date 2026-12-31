@@ -401,12 +401,12 @@ class EvoDhwScheduleResponseT(TypedDict):
 
 
 class EvoScheduleDhwT(EvoDhwScheduleResponseT):
-    """An identified schedule of a DHW: a bare schedule, with the id of its DHW.
+    """An identified schedule of a DHW: a bare schedule, with the ID of its DHW.
 
     It has no name, as a TCS has 0-1 DHW.
     """
 
-    dhw_id: NotRequired[str]  # required if restoring by id
+    dhw_id: NotRequired[str]  # required if restoring by ID
 
 
 class EvoDhwScheduleDayOfWeekT(TypedDict):
@@ -434,12 +434,12 @@ class EvoZonScheduleResponseT(TypedDict):
 
 
 class EvoScheduleZoneT(EvoZonScheduleResponseT):
-    """An identified schedule of a zone: a bare schedule, with its zone's id and/or name.
+    """An identified schedule of a zone: a bare schedule, with its zone's ID and/or name.
 
     With only a name, it is a named schedule.
     """
 
-    zone_id: NotRequired[str]  # required if restoring by id
+    zone_id: NotRequired[str]  # required if restoring by ID
     name: NotRequired[str]  # required if restoring by name
 
 

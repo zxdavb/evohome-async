@@ -287,7 +287,16 @@ async def test_get_schedules_none(
     ):
         await tcs.get_schedules()
 
+    assert tcs.hotwater is not None
+
     assert exc_info.value.reason is reason
+    assert exc_info.value.child_reasons == {
+        tcs.zones[0].id: reason,
+        **dict.fromkeys(
+            [*(z.id for z in tcs.zones[1:]), tcs.hotwater.id],
+            ResponseErrorReason.SCHEDULE_MISSING,
+        ),
+    }
 
 
 async def test_schedules_keep_empty(
