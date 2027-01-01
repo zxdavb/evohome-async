@@ -185,7 +185,7 @@ async def test_status_of_another_location(
     assert other.status_last_fetched == _T0
 
 
-# Zone/HotWater.schedule_last_fetched...
+# Zone/HotWater.schedule_last_rcvd...
 
 
 async def test_schedule(
@@ -202,22 +202,22 @@ async def test_schedule(
     entities: list[Zone | HotWater] = [*tcs.zones, tcs.hotwater]
     others = [e for e in entities if e is not entity]
 
-    last_fetched = entity.schedule_last_fetched
+    last_fetched = entity.schedule_last_rcvd
     assert last_fetched is None  # only its status has been fetched
 
     freezer.move_to(_T0)
     await entity.get_schedule()
-    last_fetched = entity.schedule_last_fetched
+    last_fetched = entity.schedule_last_rcvd
     assert last_fetched is not None
     assert last_fetched == _T0
     assert last_fetched.tzinfo is UTC
 
     freezer.tick(_INTERVAL)
     await entity.get_schedule()
-    assert entity.schedule_last_fetched == _T1
+    assert entity.schedule_last_rcvd == _T1
 
     assert others
-    assert all(e.schedule_last_fetched is None for e in others)
+    assert all(e.schedule_last_rcvd is None for e in others)
 
 
 @pytest.mark.parametrize(
@@ -254,7 +254,7 @@ async def test_schedule_if_get_fails(
     ):
         await entity.get_schedule()
 
-    assert entity.schedule_last_fetched == _T0
+    assert entity.schedule_last_rcvd == _T0
 
 
 async def test_schedule_if_empty(
@@ -267,7 +267,7 @@ async def test_schedule_if_empty(
     with patch(_AUTH_GET, AsyncMock(return_value={SZ_DAILY_SCHEDULES: []})):
         assert await entity.get_schedule() == []
 
-    assert entity.schedule_last_fetched == _T0
+    assert entity.schedule_last_rcvd == _T0
 
 
 @pytest.mark.usefixtures("put_requests")
@@ -287,14 +287,14 @@ async def test_schedule_if_set(
 
     await entity.set_schedule(json.dumps(days))
     assert entity.schedule == days
-    assert entity.schedule_last_fetched is None
+    assert entity.schedule_last_rcvd is None
 
     freezer.move_to(_T0)
     schedule = await entity.get_schedule()
 
     freezer.tick(_INTERVAL)
     await entity.set_schedule(json.dumps(schedule))
-    assert entity.schedule_last_fetched == _T0
+    assert entity.schedule_last_rcvd == _T0
 
 
 # Zone/HotWater.schedule_last_sent...
@@ -320,12 +320,12 @@ async def test_schedule_last_sent(
     assert last_sent is not None
     assert last_sent == _T1
     assert last_sent.tzinfo is UTC
-    assert entity.schedule_last_fetched == _T0
+    assert entity.schedule_last_rcvd == _T0
 
     freezer.tick(_INTERVAL)
     await entity.get_schedule()
     assert entity.schedule_last_sent == _T1
-    assert entity.schedule_last_fetched == _T1 + _INTERVAL
+    assert entity.schedule_last_rcvd == _T1 + _INTERVAL
 
 
 @pytest.mark.parametrize(
@@ -371,3 +371,17 @@ async def test_schedule_last_sent_if_invalid(
 
     put_requests.assert_not_awaited()
     assert entity.schedule_last_sent is None
+
+
+async def test_schedule_last_fetched_is_deprecated(
+    entity: Zone | HotWater,
+) -> None:
+    """Test the old name of schedule_last_rcvd."""
+
+    await entity.get_schedule()
+    assert entity.schedule_last_rcvd is not None
+
+    with pytest.warns(DeprecationWarning, match=r"use \.schedule_last_rcvd"):
+        last_fetched = entity.schedule_last_fetched  # ty: ignore[deprecated]
+
+    assert last_fetched == entity.schedule_last_rcvd

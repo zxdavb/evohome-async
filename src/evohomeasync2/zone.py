@@ -9,6 +9,7 @@ from datetime import UTC, datetime as dt, time as tm, timedelta as td
 from functools import cached_property
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, NoReturn, overload
+from warnings import deprecated
 
 import probatio as vol
 
@@ -679,7 +680,7 @@ class _ScheduleBase[
 
     # None: not fetched, []: there is no schedule
     _daily_schedules: list[DayT] | None = None
-    _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
+    _schedule_last_rcvd: dt | None = None  # None: not fetched (successfully)
     _schedule_comm_task: CommTask | None = None  # of the last set_schedule()
 
     location: Location  # used to get tzinfo
@@ -702,14 +703,23 @@ class _ScheduleBase[
         return self._daily_schedules
 
     @property
-    def schedule_last_fetched(self) -> dt | None:
-        """Return when the schedule was last fetched (in UTC), or None if it never was.
+    def schedule_last_rcvd(self) -> dt | None:
+        """Return when the schedule was last received (in UTC), or None if it never was.
 
         It is the time of this DHW/zone's last successful get_schedule(). It is not
         changed by set_schedule(), although that does change the schedule attr (see
         schedule_last_sent).
         """
-        return self._schedule_last_fetched
+        return self._schedule_last_rcvd
+
+    @property
+    @deprecated("schedule_last_fetched is deprecated: use .schedule_last_rcvd")
+    def schedule_last_fetched(self) -> dt | None:
+        """Return when the schedule was last received (in UTC), or None if it never was.
+
+        Deprecated: use schedule_last_rcvd.
+        """
+        return self._schedule_last_rcvd
 
     @property
     def schedule_last_sent(self) -> dt | None:
@@ -718,7 +728,7 @@ class _ScheduleBase[
         It is the time of this DHW/zone's last successful set_schedule(): that is, when
         the vendor accepted the schedule, although its comm task may yet fail.
 
-        If it is later than schedule_last_fetched, then the schedule attr may not be what
+        If it is later than schedule_last_rcvd, then the schedule attr may not be what
         the vendor has (e.g. if the comm task failed), until the next get_schedule().
 
         NOTE: wait for the comm task to end before that get_schedule(). Until then, the
@@ -798,7 +808,7 @@ class _ScheduleBase[
             self._find_switchpoints(daily_schedules, dt.now(tz=UTC))
 
         self._daily_schedules = daily_schedules
-        self._schedule_last_fetched = dt.now(tz=UTC)
+        self._schedule_last_rcvd = dt.now(tz=UTC)
 
         return self._daily_schedules
 
