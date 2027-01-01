@@ -45,7 +45,7 @@ _SCH_DHW: Final = vol.Schema(
     extra=vol.PREVENT_EXTRA,
 )
 
-SCH_SCHEDULES_BACKUP: Final[Validator[EvoTcsSchedulesT]] = vol.Schema(
+SCH_TCS_SCHEDULES: Final[Validator[EvoTcsSchedulesT]] = vol.Schema(
     {
         vol.Required(SZ_ZONES): [_SCH_ZONE],
         vol.Optional(SZ_DHW): _SCH_DHW,
