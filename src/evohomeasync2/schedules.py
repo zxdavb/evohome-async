@@ -19,7 +19,7 @@ from warnings import deprecated
 import probatio as vol
 
 from _evohome.const import _ERR_NO_SCHEDULE
-from _evohome.helpers import as_local_dtm, camel_to_snake
+from _evohome.helpers import as_local_dtm, as_timedelta, camel_to_snake
 
 from . import exceptions as exc
 from .comm_task import CommTask
@@ -33,6 +33,7 @@ from .const import (
     SZ_NAME,
     SZ_SWITCHPOINTS,
     SZ_TIME_OF_DAY,
+    SZ_TIMING_RESOLUTION,
     SZ_ZONE_ID,
     SZ_ZONES,
     URL_SCHEDULE,
@@ -546,6 +547,38 @@ def _match_schedules(
     return matched, unmatched
 
 
+def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: logging.Logger) -> None:
+    """Warn if the schedule just sent to a zone/DHW has any times that may be a mistake.
+
+    These are times that are repeated in a day, or that are not a multiple of the timing
+    resolution (usually 10 minutes). The vendor accepts both.
+    """
+
+    label = f"{child.id} ({child.name})"
+    times: set[str] = set()
+
+    for day in child.schedule:
+        counts = Counter(sp[SZ_TIME_OF_DAY] for sp in day[SZ_SWITCHPOINTS])
+        times.update(counts)
+
+        if repeated := sorted(t for t, num in counts.items() if num > 1):
+            logger.warning(
+                f"Schedule of {label} has repeated times on {day[SZ_DAY_OF_WEEK]}:"
+                f" {', '.join(repeated)}"
+            )
+
+    if (limits := child.schedule_capabilities) is None:  # non-evohome
+        return
+
+    resolution = as_timedelta(limits[SZ_TIMING_RESOLUTION])
+
+    if off := sorted(t for t in times if resolution and as_timedelta(t) % resolution):
+        logger.warning(
+            f"Schedule of {label} has times that are not a multiple of {resolution}:"
+            f" {', '.join(off)}"
+        )
+
+
 async def _restore_each(
     to_restore: list[tuple[HotWater | Zone, _RestoreFnc]],
     /,
@@ -577,6 +610,7 @@ async def _restore_each(
             continue
 
         num_sent += 1
+        _warn_of_odd_times(child, logger=logger)
 
         try:
             async with asyncio.timeout(_RESTORE_TIMEOUT):
@@ -693,6 +727,11 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
 
         A zone/DHW that has no schedule in the backup is left as it is, with a warning.
 
+        There is also a warning, but the schedule is restored, if:
+        - a zone matched by ID has another name in the backup (e.g. it was renamed)
+        - any times are repeated in a day, or are not a multiple of the timing resolution
+          of the zone/DHW (usually 10 minutes)
+
         The result is also False, with a warning, if:
         - a schedule is rejected by the vendor, or its comm task fails, or can't be
           followed: the others are still restored
@@ -740,6 +779,15 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
             self._logger.warning(
                 f"No schedule to restore for {child.id} ({child.name})"
             )
+
+        for sch in schedules[SZ_ZONES] if not match_by_name else ():
+            if (id_ := sch.get(SZ_ZONE_ID)) not in matched_ids:
+                continue
+            if (name := sch.get(SZ_NAME)) not in (None, self.zone_by_id[id_].name):
+                self._logger.warning(
+                    f"Schedule of {id_} ({self.zone_by_id[id_].name}) has another name in"
+                    f" the backup: {name}"
+                )
 
         to_restore: list[tuple[HotWater | Zone, _RestoreFnc]] = []
 

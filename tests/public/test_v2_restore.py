@@ -179,3 +179,85 @@ async def test_stops_if_no_result(
     not_attempted = [m for m in caplog.messages if "not attempted" in m]
     assert len(not_attempted) == len(ids[2:])
     assert all(i in m for i, m in zip(ids[2:], not_attempted, strict=True))
+
+
+@pytest.mark.parametrize(
+    ("times", "expected"),
+    [
+        (("06:30:00", "22:00:00"), []),
+        (
+            ("06:30:00", "06:30:00"),
+            ["has repeated times on monday: 06:30:00"],
+        ),
+        (
+            ("06:33:00", "22:05:00"),
+            ["has times that are not a multiple of 0:10:00: 06:33:00, 22:05:00"],
+        ),
+        (
+            ("06:33:00", "06:33:00"),
+            [
+                "has repeated times on monday: 06:33:00",
+                "has times that are not a multiple of 0:10:00: 06:33:00",
+            ],
+        ),
+    ],
+    ids=["valid", "repeated", "off_resolution", "both"],
+)
+@pytest.mark.parametrize("is_dhw", [False, True], ids=["zone", "dhw"])
+async def test_warns_of_odd_times(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    backup: EvoTcsSchedulesT,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    times: tuple[str, ...],
+    expected: list[str],
+    is_dhw: bool,
+) -> None:
+    """Schedules with times that may be a mistake are restored, with a warning."""
+
+    child = tcs.hotwater if is_dhw else tcs.zones[0]
+    assert child is not None
+
+    monday = (backup["dhw"] if is_dhw else backup["zones"][0])["daily_schedules"][0]
+    assert monday["day_of_week"] == "monday"
+    for switchpoint, time_of_day in zip(monday["switchpoints"], times, strict=False):
+        switchpoint["time_of_day"] = time_of_day
+    del monday["switchpoints"][len(times) :]
+
+    with patch.object(CommTask, "wait"):
+        assert await tcs.restore_schedules(backup) is True
+
+    assert put_requests.await_count == len(_ids(tcs))
+
+    label = f"Schedule of {child.id} ({child.name})"
+    assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
+        f"{label} {text}" for text in expected
+    ]
+
+
+@pytest.mark.usefixtures("put_requests")
+@pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
+async def test_warns_of_renamed_zone(
+    tcs: ControlSystem,
+    backup: EvoTcsSchedulesT,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    match_by_name: bool,
+) -> None:
+    """A zone matched by ID that has another name is restored, with a warning."""
+
+    zone = tcs.zones[0]
+    if match_by_name:  # then, it is the ID that is ignored
+        backup["zones"][0]["zone_id"] = "1234567"
+    else:
+        backup["zones"][0]["name"] = "Old Name"
+        del backup["zones"][1]["name"]  # isn't a rename
+
+    with patch.object(CommTask, "wait"):
+        assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is True
+
+    label = f"Schedule of {zone.id} ({zone.name})"
+    assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == (
+        [] if match_by_name else [f"{label} has another name in the backup: Old Name"]
+    )
