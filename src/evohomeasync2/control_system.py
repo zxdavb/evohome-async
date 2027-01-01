@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime as dt
-from functools import cached_property
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, Final, overload
 from warnings import deprecated
 
@@ -44,6 +44,7 @@ from .zone import ActiveFaultsBase, Zone, _TccModeMixin
 
 if TYPE_CHECKING:
     import logging
+    from collections.abc import Awaitable, Callable, Sequence
     from datetime import timedelta as td
 
     from _evohome.helpers import Validator
@@ -53,7 +54,6 @@ if TYPE_CHECKING:
     from .typedefs import (
         EvoAllowedSystemModesT,
         EvoDhwScheduleDayOfWeekT,
-        EvoDhwScheduleResponseT,
         EvoSetSystemModeT,
         EvoSystemModeStatusT,
         EvoTcsConfigResponseT,
@@ -61,7 +61,6 @@ if TYPE_CHECKING:
         EvoTcsSchedulesT,
         EvoTcsStatusResponseT,
         EvoZonScheduleDayOfWeekT,
-        EvoZonScheduleResponseT,
     )
 
 
@@ -72,78 +71,71 @@ _GHOST_ZONE_REASONS: Final = (
 )
 
 
-def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
+def _validate_backup(schedules: object, /) -> EvoTcsSchedulesT:
     """Return a backup of a TCS's schedules, if its format is valid.
 
-    The days of each schedule are not checked here, but by its zone/DHW, as the limits
-    are in the config of that.
-
-    Raise an InvalidSetScheduleError if it is malformed, or if any schedule lacks what
-    it is to be matched by: its id, or (for a zone) its name.
-    """
-
-    try:
-        result = SCH_SCHEDULES_WRAPPER(schedules)
-    except vol.Invalid as err:
-        raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
-
-    key = SZ_NAME if match_by_name else SZ_ZONE_ID
-    missing = [f"zones[{i}]" for i, z in enumerate(result[SZ_ZONES]) if key not in z]
-
-    dhw = result.get(SZ_DHW)
-    if not match_by_name and dhw is not None and SZ_DHW_ID not in dhw:
-        missing.append(SZ_DHW)
-
-    if missing:
-        raise exc.InvalidSetScheduleError(
-            f"Invalid schedules: {', '.join(missing)} must each have"
-            f" {'a name' if match_by_name else 'an id'}, to be matched by"
-        )
-
-    return result
-
-
-def _skip_empty(
-    schedules: EvoTcsSchedulesT, /, *, logger: logging.Logger
-) -> EvoTcsSchedulesT:
-    """Return a backup of a TCS's schedules, without any that are empty (i.e. no days).
-
-    A zone may have no schedule, and so an empty one in a backup, but the vendor would
-    reject it.
-    """
-
-    result: EvoTcsSchedulesT = {SZ_ZONES: []}
-
-    for sch in schedules[SZ_ZONES]:
-        if sch[SZ_DAILY_SCHEDULES]:
-            result[SZ_ZONES].append(sch)
-        else:
-            logger.warning(
-                f"Ignoring schedule of {sch.get(SZ_ZONE_ID)} ({sch.get(SZ_NAME)})"
-                ": it is empty"
-            )
-
-    if (dhw_sch := schedules.get(SZ_DHW)) is not None:
-        if dhw_sch[SZ_DAILY_SCHEDULES]:
-            result[SZ_DHW] = dhw_sch
-        else:
-            logger.warning(
-                f"Ignoring schedule of DHW {dhw_sch.get(SZ_DHW_ID)}: it is empty"
-            )
-
-    return result
-
-
-def _validate_child[T](
-    child: HotWater | Zone, validate: Validator[T], days: object
-) -> T:
-    """Return the schedule of a zone/DHW, coerced, as validated by its own schema.
+    The schedules within it are not checked here, but by their zones/DHW.
 
     Raise an InvalidSetScheduleError if it is malformed.
     """
 
     try:
-        return validate({SZ_DAILY_SCHEDULES: days})
+        return SCH_SCHEDULES_WRAPPER(schedules)
+    except vol.Invalid as err:
+        raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
+
+
+def _match_schedules(
+    tcs: ControlSystem, schedules: EvoTcsSchedulesT, /, *, match_by_name: bool
+) -> tuple[list[tuple[HotWater | Zone, Sequence[object]]], list[str]]:
+    """Return the zones/DHW of a TCS with their schedules, and what has no match.
+
+    A schedule without the ID/name that it is to be matched by has no match.
+    """
+
+    matched: list[tuple[HotWater | Zone, Sequence[object]]] = []
+    unmatched: list[str] = []
+
+    zones = tcs.zone_by_name if match_by_name else tcs.zone_by_id
+
+    for sch in schedules[SZ_ZONES]:
+        key = sch.get(SZ_NAME) if match_by_name else sch.get(SZ_ZONE_ID)
+
+        if key is not None and (zone := zones.get(key)) is not None:
+            matched.append((zone, sch[SZ_DAILY_SCHEDULES]))
+        else:
+            unmatched.append(f"{sch.get(SZ_ZONE_ID)} ({sch.get(SZ_NAME)})")
+
+    if (dhw_sch := schedules.get(SZ_DHW)) is not None:
+        dhw = tcs.hotwater
+
+        if dhw and (match_by_name or dhw_sch.get(SZ_DHW_ID) == dhw.id):
+            matched.append((dhw, dhw_sch[SZ_DAILY_SCHEDULES]))
+        else:
+            unmatched.append(f"DHW {dhw_sch.get(SZ_DHW_ID)}")
+
+    return matched, unmatched
+
+
+def _prepare_restore(
+    child: HotWater | Zone, days: Sequence[object], /
+) -> Callable[[], Awaitable[CommTask]]:
+    """Return a function that restores the schedule of a zone/DHW.
+
+    Raise an InvalidSetScheduleError if it is invalid, e.g. is beyond the limits in the
+    config of its zone/DHW.
+    """
+
+    schedule = {SZ_DAILY_SCHEDULES: days}
+
+    try:
+        if isinstance(child, HotWater):  # so that the types of each are known
+            dhw_days = child.SCH_SCHEDULE(schedule)[SZ_DAILY_SCHEDULES]
+            return partial(child.set_schedule, dhw_days)
+
+        zon_days = child.SCH_SCHEDULE(schedule)[SZ_DAILY_SCHEDULES]
+        return partial(child.set_schedule, zon_days)
+
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(
             f"Invalid schedule for {child.id} ({child.name}): {err}"
@@ -621,87 +613,74 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         *,
         match_by_name: bool | None = None,
     ) -> bool:
-        """Restore schedules to the TCS and return True if all of them were restored.
+        """Restore schedules to the TCS and return True if all of them were accepted.
 
-        The default is to match a schedule to its zone/DHW by id (names are ignored).
-        With match_by_name, a zone is matched by name (ids are ignored), and the DHW
+        The default is to match a schedule to its zone/DHW by ID (names are ignored).
+        With match_by_name, a zone is matched by name (IDs are ignored), and the DHW
         needs no matching (a TCS has 0-1 DHW).
 
-        A schedule that has no match is skipped, and a zone/DHW that has no schedule is
-        left as it is (each with a warning). An empty schedule (i.e. no days) is treated
-        as no schedule, as the vendor would reject it: it doesn't make the result False.
+        Each of these is skipped, with a warning, and the others are restored:
+        - a schedule that has no match, or is invalid for its zone/DHW: the result will
+          be False
+        - an empty schedule (i.e. no days), as the vendor would reject it: this doesn't
+          affect the result, as a zone may have no schedule
 
-        If the backup is malformed, or any schedule is invalid for its zone/DHW, will
-        raise an InvalidSetScheduleError before any are restored. A schedule that has no
-        match isn't checked.
+        A zone/DHW that has no schedule in the backup is left as it is, with a warning.
+
+        Raise an InvalidSetScheduleError, before any are restored, if the backup is
+        malformed, if none of its schedules have a match, or if none can be restored as
+        they are invalid.
         """
 
-        schedules = _validate(schedules, match_by_name=bool(match_by_name))
-        schedules = _skip_empty(schedules, logger=self._logger)
+        schedules = _validate_backup(schedules)
 
         self._logger.info(
             f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"
             f" to {self.id} ({self.location.name})"
         )
 
-        success = True
+        matched, unmatched = _match_schedules(
+            self, schedules, match_by_name=bool(match_by_name)
+        )
 
-        # check them all first, so that an invalid schedule can't cause a partial restore
-        zon_schs: list[tuple[Zone, EvoZonScheduleResponseT]] = []
-        dhw_schs: list[tuple[HotWater, EvoDhwScheduleResponseT]] = []  # 0-1 of these
-
-        for sch in schedules[SZ_ZONES]:
-            zone = (
-                self.zone_by_name.get(sch[SZ_NAME])
-                if match_by_name
-                else self.zone_by_id.get(sch[SZ_ZONE_ID])
+        if not matched:
+            raise exc.InvalidSetScheduleError(
+                f"Invalid schedules: none match a zone/DHW of {self.id} by"
+                f" {'name' if match_by_name else 'ID'}, consider matching by"
+                f" {'ID' if match_by_name else 'name'}"
             )
 
-            if zone is None:
+        for label in unmatched:
+            self._logger.warning(f"Ignoring schedule of {label}: it has no match")
+
+        matched_ids = {child.id for child, _ in matched}
+        children: list[HotWater | Zone] = [*self.zones, *filter(None, [self.hotwater])]
+
+        for child in [c for c in children if c.id not in matched_ids]:
+            self._logger.warning(f"No schedule for {child.id} ({child.name})")
+
+        # check them all before restoring any, as it is an error if none are valid
+        restores: list[Callable[[], Awaitable[CommTask]]] = []
+        invalid: list[str] = []
+
+        for child, days in matched:
+            if not days:
                 self._logger.warning(
-                    f"Ignoring schedule of {sch.get(SZ_ZONE_ID)} ({sch.get(SZ_NAME)})"
-                    f": unknown {'name' if match_by_name else 'id'}, consider matching"
-                    f" by {'id' if match_by_name else 'name'}"
+                    f"Ignoring schedule of {child.id} ({child.name}): it is empty"
                 )
-                success = False
                 continue
+            try:
+                restores.append(_prepare_restore(child, days))
+            except exc.InvalidSetScheduleError as err:
+                invalid.append(str(err))
 
-            zon_sch = _validate_child(zone, zone.SCH_SCHEDULE, sch[SZ_DAILY_SCHEDULES])
-            zon_schs.append((zone, zon_sch))
+        if invalid and not restores:
+            raise exc.InvalidSetScheduleError("; ".join(invalid))
 
-        if (dhw_sch := schedules.get(SZ_DHW)) is not None:
-            dhw = self.hotwater
+        for msg in invalid:
+            self._logger.warning(f"Ignoring schedule: {msg}")
 
-            if dhw is None or not (match_by_name or dhw_sch[SZ_DHW_ID] == dhw.id):
-                self._logger.warning(
-                    f"Ignoring schedule of DHW {dhw_sch.get(SZ_DHW_ID)}"
-                    f": {'this TCS has no DHW' if dhw is None else 'unknown id'}"
-                )
-                success = False
-            else:
-                valid_sch = _validate_child(
-                    dhw, dhw.SCH_SCHEDULE, dhw_sch[SZ_DAILY_SCHEDULES]
-                )
-                dhw_schs.append((dhw, valid_sch))
+        for restore in restores:
+            await restore()
 
-        restored: set[str] = set()
-
-        for zone, zon_sch in zon_schs:
-            await zone.set_schedule(zon_sch[SZ_DAILY_SCHEDULES])
-            restored.add(zone.id)
-
-        for dhw, valid_sch in dhw_schs:
-            await dhw.set_schedule(valid_sch[SZ_DAILY_SCHEDULES])
-            restored.add(dhw.id)
-
-        children: list[HotWater | Zone] = [*self.zones]
-        if self.hotwater:
-            children.append(self.hotwater)
-
-        for child in children:
-            if child.id not in restored:
-                self._logger.warning(
-                    f"No schedule restored to {child.id} ({child.name})"
-                )
-
-        return success
+        return not (unmatched or invalid)

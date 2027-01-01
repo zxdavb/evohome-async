@@ -158,11 +158,12 @@ async def test_system_schedules(
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
 
-    result = await tcs.set_schedules(schedules)
-    assert result is True
-
-    result = await tcs.set_schedules(schedules, match_by_name=True)
-    assert result is True
+    for match_by_name in (False, True):
+        if schedules["zones"] or "dhw" in schedules:
+            assert await tcs.set_schedules(schedules, match_by_name=match_by_name)
+        else:  # none are valid, e.g. system_006
+            with pytest.raises(exc.InvalidSetScheduleError):
+                await tcs.set_schedules(schedules, match_by_name=match_by_name)
 
     data = []
     for z in tcs.zones:

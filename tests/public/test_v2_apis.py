@@ -158,11 +158,6 @@ def _too_hot(backup: Any) -> None:
         (lambda b: b.pop("zones"), "zones"),
         (lambda b: b["dhw"].update(name="Hot Water"), "name"),
         (_drop_id_and_name, "at least one of ['zone_id', 'name']"),
-        (_drop_day, "each day"),
-        (_repeat_day, "each day"),
-        (_too_hot, "heat_setpoint"),
-        (_too_cold, "heat_setpoint"),
-        (_too_many_switchpoints, "switchpoints"),  # of the DHW, so after the zones
     ],
     ids=[
         "no_days",
@@ -170,11 +165,6 @@ def _too_hot(backup: Any) -> None:
         "no_zones",
         "dhw_name",
         "no_id_or_name",
-        "missing_day",
-        "repeated_day",
-        "too_hot",
-        "too_cold",
-        "too_many_switchpoints",
     ],
 )
 async def test_set_schedules_rejects_malformed(
@@ -185,7 +175,7 @@ async def test_set_schedules_rejects_malformed(
     *,
     match_by_name: bool,
 ) -> None:
-    """If any schedule is malformed, none are restored (not even those before it)."""
+    """If the backup is malformed, none of its schedules are restored."""
 
     backup = json.loads(json.dumps(await tcs.get_schedules()))
     spoil(backup)
@@ -196,6 +186,82 @@ async def test_set_schedules_rejects_malformed(
     put_requests.assert_not_awaited()
     assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
     assert where in str(exc_info.value)
+
+
+@pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
+@pytest.mark.parametrize(
+    ("spoil", "where"),
+    [
+        (_drop_day, "each day"),
+        (_repeat_day, "each day"),
+        (_too_hot, "heat_setpoint"),
+        (_too_cold, "heat_setpoint"),
+        (_too_many_switchpoints, "switchpoints"),  # of the DHW
+    ],
+    ids=["missing_day", "repeated_day", "too_hot", "too_cold", "too_many_switchpoints"],
+)
+async def test_set_schedules_skips_invalid(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    caplog: pytest.LogCaptureFixture,
+    spoil: Callable[[Any], object],
+    where: str,
+    *,
+    match_by_name: bool,
+) -> None:
+    """An invalid schedule is skipped, and makes the result False."""
+
+    backup = json.loads(json.dumps(await tcs.get_schedules()))
+    spoil(backup)
+
+    assert await tcs.set_schedules(backup, match_by_name=match_by_name) is False
+    assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
+
+    (msg,) = (r.message for r in caplog.records if "Invalid schedule" in r.message)
+    assert msg.startswith("Ignoring schedule: ")
+    assert where in msg
+
+
+async def test_set_schedules_rejects_all_invalid(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+) -> None:
+    """If there are none to restore, as those that aren't empty are invalid, raise."""
+
+    backup: Any = await tcs.get_schedules()
+    del backup["dhw"]
+    _drop_day(backup)
+    for sch in backup["zones"][:-1]:
+        sch["daily_schedules"] = []
+
+    with pytest.raises(InvalidSetScheduleError, match="each day"):
+        await tcs.set_schedules(backup)
+
+    put_requests.assert_not_awaited()
+
+
+@pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
+async def test_set_schedules_rejects_none_matched(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    *,
+    match_by_name: bool,
+) -> None:
+    """If no schedule has a match (e.g. a backup of another TCS), raise."""
+
+    backup = await tcs.get_schedules()
+    del backup["dhw"]
+    for sch in backup["zones"]:
+        sch["zone_id"] = f"9{sch['zone_id']}"
+        sch["name"] = f"Other {sch['name']}"
+
+    with pytest.raises(InvalidSetScheduleError, match="none match"):
+        await tcs.set_schedules(backup, match_by_name=match_by_name)
+
+    with pytest.raises(InvalidSetScheduleError, match="none match"):  # is empty
+        await tcs.set_schedules({"zones": []}, match_by_name=match_by_name)
+
+    put_requests.assert_not_awaited()
 
 
 async def test_set_schedules_rejects_list(
@@ -223,7 +289,7 @@ async def test_set_schedules_without_ids(
         del sch["zone_id"]
     del backup["dhw"]["dhw_id"]
 
-    with pytest.raises(InvalidSetScheduleError, match=r"zones\[0\], .*dhw must each"):
+    with pytest.raises(InvalidSetScheduleError, match="none match"):
         await tcs.set_schedules(backup)
 
     put_requests.assert_not_awaited()
@@ -257,7 +323,7 @@ async def test_set_schedules_unmatched_invalid(
     put_requests: AsyncMock,
     tcs: ControlSystem,
 ) -> None:
-    """A schedule is validated only by its zone/DHW, so not if it has no match."""
+    """A schedule that has no match is not validated."""
 
     backup = await tcs.get_schedules()
     _drop_day(backup)
@@ -283,8 +349,8 @@ async def test_set_schedules_partial(
     assert await tcs.set_schedules(backup) is True
 
     put_requests.assert_awaited_once()
-    assert f"No schedule restored to {dhw.id}" in caplog.text
-    assert f"No schedule restored to {zone.id}" not in caplog.text
+    assert f"No schedule for {dhw.id}" in caplog.text
+    assert f"No schedule for {zone.id}" not in caplog.text
 
 
 async def test_get_schedules_omits_missing(
@@ -332,11 +398,8 @@ async def test_schedules_skip_empty(
     assert await tcs.set_schedules(backup) is True
     assert put_requests.await_count == len(tcs.zones) - 1  # not the zone, nor the DHW
 
-    assert f"Ignoring schedule of {zone.id}" in caplog.text
-    assert f"Ignoring schedule of DHW {dhw.id}" in caplog.text
-
     for child in (zone, dhw):
-        assert f"No schedule restored to {child.id}" in caplog.text
+        assert f"Ignoring schedule of {child.id}" in caplog.text
 
     assert backup["zones"][0]["daily_schedules"] == []  # the backup is unchanged
     assert "dhw" in backup

@@ -113,9 +113,15 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-The format is checked first, and then each schedule (by its zone/DHW), including that it has every day of the week (or is empty), and is within the limits of that zone/DHW (e.g. its minimum temperature): if any of it is invalid, `InvalidSetScheduleError` is raised, and nothing is restored.
+Each of these is skipped, with a warning, and the others are restored:
 
-A schedule that doesn't match is skipped, and a zone/DHW without a schedule is left as it is, each with a warning. An empty schedule is skipped too, as the vendor would reject it. `set_schedules()` returns `True` only if every schedule (other than any empty ones) was restored.
+- a schedule that has no match
+- a schedule that is invalid for its zone/DHW: it must have every day of the week, and be within the limits of that zone/DHW (e.g. its minimum temperature)
+- an empty schedule, as the vendor would reject it
+
+A zone/DHW without a schedule in the backup is left as it is, also with a warning.
+
+`set_schedules()` returns `True` only if every schedule (other than any empty ones) was accepted by the vendor. It raises `InvalidSetScheduleError`, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid.
 
 > **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 
