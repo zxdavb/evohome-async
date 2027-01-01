@@ -838,10 +838,9 @@ class _ScheduleBase[
             json=bare_schedule,
         )
 
-        # NOTE: the comm task may yet fail
         self._daily_schedules = bare_schedule[SZ_DAILY_SCHEDULES]
         self._schedule_last_updated = dt.now(tz=UTC)
-        return comm_task
+        return comm_task  # the comm task may yet fail
 
 
 class _ZoneBase[
