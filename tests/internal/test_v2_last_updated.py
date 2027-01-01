@@ -1,7 +1,7 @@
-"""Test the times at which a v2 entity's status/schedule was last updated.
+"""Test the times at which a v2 entity's status was last updated.
 
-Unlike the last_fetched attrs (see tests/public/test_v2_last_fetched.py), these are of
-the value that the entity has: they are per entity, and include set_schedule().
+Unlike Location.status_last_fetched (see tests/public/test_v2_last_fetched.py), these are
+of the value that the entity has: they are per entity.
 """
 
 from __future__ import annotations
@@ -12,16 +12,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 from unittest.mock import AsyncMock, patch
 
-import pytest
-
-from evohomeasync2 import exceptions as exc
 from evohomeasync2.const import SZ_GATEWAYS, SZ_TEMPERATURE_CONTROL_SYSTEMS, SZ_ZONES
 from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
+    import pytest
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohomeasync2 import ControlSystem, HotWater, Location, Zone
+    from evohomeasync2 import ControlSystem, HotWater, Location
 
 
 _INTERVAL: Final = td(minutes=5)
@@ -59,36 +57,3 @@ async def test_status_last_updated(
 
     assert all(e._status_last_updated == _T1 for e in updated)
     assert missing._status_last_updated == _T0
-
-
-@pytest.mark.usefixtures("put_requests")
-async def test_schedule_last_updated(
-    zone: Zone,
-    freezer: FrozenDateTimeFactory,
-) -> None:
-    """A schedule is updated by get_schedule() and set_schedule(), if they succeed."""
-
-    assert zone._schedule_last_updated is None
-
-    freezer.move_to(_T0)
-    schedule = await zone.get_schedule()
-    assert zone._schedule_last_updated == _T0
-
-    freezer.tick(_INTERVAL)
-    await zone.set_schedule(schedule)
-    assert zone._schedule_last_updated == _T1
-    assert zone._schedule_last_fetched == _T0
-
-    freezer.tick(_INTERVAL)
-    error = exc.ApiConnectionFailedError("failed")
-    with (
-        patch("evohomeasync2.auth.Auth.get", AsyncMock(side_effect=error)),
-        pytest.raises(exc.ApiConnectionFailedError),
-    ):
-        await zone.get_schedule()
-    with (
-        patch("_evohome.auth.AbstractAuth.request", AsyncMock(side_effect=error)),
-        pytest.raises(exc.ApiConnectionFailedError),
-    ):
-        await zone.set_schedule(schedule)
-    assert zone._schedule_last_updated == _T1

@@ -680,7 +680,7 @@ class _ScheduleBase[
     # None: not fetched, []: there is no schedule
     _daily_schedules: list[DayT] | None = None
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
-    _schedule_last_updated: dt | None = None  # when last set, by get_ or set_schedule()
+    _schedule_last_sent: dt | None = None  # None: not sent (nor attempted)
 
     location: Location  # used to get tzinfo
 
@@ -706,9 +706,26 @@ class _ScheduleBase[
         """Return when the schedule was last fetched (in UTC), or None if it never was.
 
         It is the time of this DHW/zone's last successful get_schedule(). It is not
-        changed by set_schedule(), although that does change the schedule attr.
+        changed by set_schedule(), although that does change the schedule attr (see
+        schedule_last_sent).
         """
         return self._schedule_last_fetched
+
+    @property
+    def schedule_last_sent(self) -> dt | None:
+        """Return when a schedule was last sent (in UTC), or None if it never was.
+
+        It is the time of this DHW/zone's last set_schedule(), even if that failed (as the
+        vendor may have the schedule regardless), but not if the schedule was invalid (as
+        it wasn't sent).
+
+        If it is later than schedule_last_fetched, then the schedule attr may not be what
+        the vendor has (e.g. if the comm task failed), until the next get_schedule().
+
+        NOTE: wait for the comm task to end before that get_schedule(). Until then, the
+        vendor returns the schedule it was sent, even if the task goes on to fail.
+        """
+        return self._schedule_last_sent
 
     @property
     def this_switchpoint(self) -> _SwitchPoint | None:
@@ -780,7 +797,7 @@ class _ScheduleBase[
             self._find_switchpoints(daily_schedules, dt.now(tz=UTC))
 
         self._daily_schedules = daily_schedules
-        self._schedule_last_fetched = self._schedule_last_updated = dt.now(tz=UTC)
+        self._schedule_last_fetched = dt.now(tz=UTC)
 
         return self._daily_schedules
 
@@ -813,6 +830,9 @@ class _ScheduleBase[
 
         Return the vendor's comm task, which can be awaited (see CommTask.wait()).
 
+        The schedule attr is then the schedule that was sent. It isn't changed back if the
+        comm task fails: for that, use get_schedule() (see schedule_last_sent).
+
         Raise an InvalidSetScheduleError, without sending the schedule, if it is invalid:
         it must have each day of the week exactly once, and be within the limits in the
         config of this DHW/zone.
@@ -832,14 +852,16 @@ class _ScheduleBase[
                 f"{self}: Invalid schedule: {err}",
             ) from err
 
-        comm_task = await CommTask.from_put(
-            self._auth,
-            URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
-            json=bare_schedule,
-        )
+        try:
+            comm_task = await CommTask.from_put(
+                self._auth,
+                URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
+                json=bare_schedule,
+            )
+        finally:  # even if it fails (e.g. no response), the vendor may have the schedule
+            self._schedule_last_sent = dt.now(tz=UTC)
 
         self._daily_schedules = bare_schedule[SZ_DAILY_SCHEDULES]
-        self._schedule_last_updated = dt.now(tz=UTC)
         return comm_task  # the comm task may yet fail
 
 
