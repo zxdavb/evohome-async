@@ -41,6 +41,14 @@ evo-client -u username@gmail.com -p password get-schedules --loc-idx 2 > schedul
 evo-client -u username@gmail.com -p password set-schedules --loc-idx 2 -i schedules.json
 ```
 
+To match the schedules to zones by name, rather than by ID (e.g. if the controller was replaced), add `--match-by-name`. See [below](#backing-up-and-restoring-schedules-currently-wip) for what is restored.
+
+To get the schedule of only one zone, use its ID (or `HW` for the DHW):
+
+```bash
+evo-client -u username@gmail.com -p password get-schedule 3432521 --loc-idx 2
+```
+
 To avoid exceeding the vendor's API rate limit, it will restore the access token cache, unless you use the `--no-load-tokens` switch.
 
 > **NOTE:** the CLI saves your access tokens to `~/.config/evohome/.evo-cache.tmp~`. Only you can read this file, but anyone who has a copy of it could access your account.
