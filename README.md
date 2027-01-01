@@ -106,7 +106,7 @@ asyncio.run(main("username@gmail.com", "password"))
 }
 ```
 
-A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as a zone may have no schedule.
+A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as a zone may have no schedule. If that leaves none, `InvalidGetScheduleError` is raised.
 
 `ControlSystem.restore_schedules()` restores them:
 

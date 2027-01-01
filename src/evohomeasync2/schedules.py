@@ -659,7 +659,13 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
 
         A zone/DHW whose schedule can't be retrieved is left out (with a warning), but an
         empty schedule (i.e. no days) is kept: a zone may have no schedule.
+
+        Raise an InvalidGetScheduleError if that leaves none. Its reason is
+        SCHEDULE_MISSING if no zone/DHW has a schedule, or SCHEDULE_INVALID if any has one
+        that is invalid.
         """
+
+        reasons: set[ResponseErrorReason] = set()  # why any zones/DHW were left out
 
         @overload
         async def get_schedule(
@@ -675,7 +681,8 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         ) -> list[EvoDhwScheduleDayOfWeekT] | list[EvoZonScheduleDayOfWeekT] | None:
             try:
                 return await child.get_schedule()
-            except exc.InvalidGetScheduleError:
+            except exc.InvalidGetScheduleError as err:
+                reasons.add(err.reason)
                 self._logger.warning(
                     f"Ignoring {child.id} ({child.name}): missing/invalid schedule"
                 )
@@ -699,6 +706,15 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
 
         if (dhw := self.hotwater) and (dhw_days := await get_schedule(dhw)) is not None:
             schedules[SZ_DHW] = {SZ_DHW_ID: dhw.id, SZ_DAILY_SCHEDULES: dhw_days}
+
+        if not schedules[SZ_ZONES] and SZ_DHW not in schedules:
+            is_missing = reasons <= {ResponseErrorReason.SCHEDULE_MISSING}
+            raise exc.InvalidGetScheduleError(
+                f"{self}: No schedules to back up (all are missing/invalid)",
+                reason=ResponseErrorReason.SCHEDULE_MISSING
+                if is_missing
+                else ResponseErrorReason.SCHEDULE_INVALID,
+            )
 
         return schedules
 

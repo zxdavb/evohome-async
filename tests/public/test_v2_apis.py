@@ -17,6 +17,7 @@ from evohomeasync2 import (
     InvalidSetModeError,
     InvalidSetScheduleError,
     RequestErrorReason,
+    ResponseErrorReason,
 )
 from evohomeasync2.const import DhwState, SystemMode, TimingMode, ZoneMode
 from tests.fakes import FIXTURES_V2 as FIXTURES
@@ -424,6 +425,37 @@ async def test_get_schedules_omits_missing(
     ]
     assert f"Ignoring {zone.id}" in caplog.text
     assert f"Ignoring {dhw.id}" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("of_zones", "of_dhw", "expected"),
+    [
+        ("SCHEDULE_MISSING", "SCHEDULE_MISSING", "SCHEDULE_MISSING"),
+        ("SCHEDULE_MISSING", "SCHEDULE_INVALID", "SCHEDULE_INVALID"),
+        ("SWITCHPOINTS_MISSING", "SCHEDULE_MISSING", "SCHEDULE_INVALID"),
+    ],
+    ids=["all_missing", "dhw_invalid", "zones_invalid"],
+)
+async def test_backup_schedules_raises_if_none(
+    tcs: ControlSystem,
+    dhw: HotWater,
+    of_zones: str,
+    of_dhw: str,
+    expected: str,
+) -> None:
+    """If no schedules can be retrieved, raise (rather than return an empty backup)."""
+
+    def error(reason: str) -> InvalidGetScheduleError:
+        return InvalidGetScheduleError("", reason=ResponseErrorReason[reason])
+
+    with (
+        patch.object(type(tcs.zones[0]), "get_schedule", side_effect=error(of_zones)),
+        patch.object(dhw, "get_schedule", side_effect=error(of_dhw)),
+        pytest.raises(InvalidGetScheduleError, match="No schedules") as exc_info,
+    ):
+        await tcs.backup_schedules()
+
+    assert exc_info.value.reason is ResponseErrorReason[expected]
 
 
 async def test_schedules_skip_empty(

@@ -3300,16 +3300,6 @@
     ),
   ])
 # ---
-# name: test_system_schedules[system_006][0003_schedules]
-  dict({
-    'zones': list([
-    ]),
-  })
-# ---
-# name: test_system_schedules[system_006][switchpoints]
-  list([
-  ])
-# ---
 # name: test_system_schedules[system_009][3432522_schedules]
   dict({
     'zones': list([
