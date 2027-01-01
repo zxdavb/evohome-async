@@ -33,7 +33,7 @@ from typing_extensions import is_typeddict  # also a typing_extensions TypedDict
 
 from _evohome.helpers import Case
 from evohomeasync import schemas as sch1, typedefs as evo1
-from evohomeasync2 import const as const2, typedefs as evo2
+from evohomeasync2 import const as const2, schedules, typedefs as evo2
 from evohomeasync2.schemas import account, config, const as sch2_const, schedule, status
 from tests.fakes import FIXTURES_V2
 
@@ -325,7 +325,7 @@ def test_v2_backup_typeddict() -> None:
     """Test the schema of a backup of schedules (not the vendor's) agrees with its T."""
 
     diffs = _differences(
-        _schema_shape(schedule.factory_tcs_schedules()),
+        _schema_shape(schedules.SCH_TCS_SCHEDULES),
         _typeddict_shape(evo2.EvoTcsSchedulesT, _NS_V2_EVO),
     )
     assert not diffs, "\n".join(diffs)
