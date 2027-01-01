@@ -39,8 +39,6 @@ from .const import (
     S2_COOL_SETPOINT,
     S2_DAILY_SCHEDULES,
     S2_DAY_OF_WEEK,
-    S2_DHW,
-    S2_DHW_ID,
     S2_DHW_STATE,
     S2_FAN_MODE,
     S2_HEAT_SETPOINT,
@@ -50,13 +48,10 @@ from .const import (
     S2_MIN_COOL_SETPOINT,
     S2_MIN_HEAT_SETPOINT,
     S2_MIN_SWITCHPOINTS_PER_DAY,
-    S2_NAME,
     S2_SETPOINT_VALUE_RESOLUTION,
     S2_SWITCHPOINTS,
     S2_TIME_OF_DAY,
     S2_TIMING_RESOLUTION,
-    S2_ZONE_ID,
-    S2_ZONES,
     TccDayOfWeek,
     TccDhwState,
     TccFanMode,
@@ -70,7 +65,6 @@ if TYPE_CHECKING:
     from evohomeasync2.typedefs import (
         EvoDhwScheduleCapabilitiesT,
         EvoDhwScheduleResponseT,
-        EvoTcsSchedulesT,
         EvoZonScheduleCapabilitiesT,
         EvoZonScheduleResponseT,
         EvoZonSetpointCapabilitiesT,
@@ -432,49 +426,3 @@ TCC_PUT_DHW_SCHEDULE: Final = TCC_GET_DHW_SCHEDULE
 # GET /temperatureZone/{zone_id}/schedule
 TCC_GET_ZON_SCHEDULE: Final[Validator[TccZonDailySchedulesT]] = factory_zon_schedule()
 TCC_PUT_ZON_SCHEDULE: Final = TCC_GET_ZON_SCHEDULE
-
-
-#
-# This library's own format for a backup of a TCS's schedules (is not the vendor's)
-
-
-def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
-    """Factory for the schema of a backup of a TCS's schedules.
-
-    Has only the pythonic casing, as it is not a schema of the vendor's. A zone must
-    have an id or a name, but which of them is needed depends upon how the backup is to
-    be matched, so that is not checked here. Nor is the lack of a DHW's id, as it is
-    needed only if matching by id (a TCS has 0-1 DHW).
-    """
-
-    case, fnc = Case.PYTHONIC, camel_to_snake
-
-    SCH_ZONE: Final = vol.Schema(
-        {
-            # at least one of these is required, see SCH_ZONE_ID_OR_NAME
-            vol.Optional(fnc(S2_ZONE_ID)): str,
-            vol.Optional(fnc(S2_NAME)): str,
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_zon_day_of_week(case)], _NUM_DAYS),
-        },
-        extra=vol.PREVENT_EXTRA,
-    )  # fmt: skip
-
-    SCH_ZONE_ID_OR_NAME: Final = vol.All(
-        SCH_ZONE, vol.AtLeastOne(fnc(S2_ZONE_ID), fnc(S2_NAME))
-    )
-
-    SCH_DHW: Final = vol.Schema(
-        {
-            vol.Optional(fnc(S2_DHW_ID)): str,
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([_factory_dhw_day_of_week(case)], _NUM_DAYS),
-        },
-        extra=vol.PREVENT_EXTRA,
-    )  # fmt: skip
-
-    return vol.Schema(
-        {
-            vol.Required(fnc(S2_ZONES)): [SCH_ZONE_ID_OR_NAME],
-            vol.Optional(fnc(S2_DHW)): SCH_DHW,
-        },
-        extra=vol.PREVENT_EXTRA,
-    )

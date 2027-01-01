@@ -36,8 +36,8 @@ from .const import (
 )
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .hotwater import HotWater
+from .schedules import factory_tcs_schedules
 from .schemas.const import TccEntityType
-from .schemas.schedule import factory_tcs_schedules
 from .schemas.status import factory_tcs_status
 from .typedefs import EvoTcsStatusT
 from .zone import ActiveFaultsBase, Zone, _TccModeMixin
