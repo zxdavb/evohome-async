@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -161,6 +160,11 @@ async def test_system_schedules(
 
     _, _, tcs = hierarchy
 
+    if tcs.id == "0003":  # of system_006: its only schedule is invalid
+        with pytest.raises(exc.InvalidGetScheduleError, match="No schedules"):
+            await tcs.backup_schedules()
+        return
+
     schedules = await tcs.backup_schedules()
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
@@ -169,16 +173,13 @@ async def test_system_schedules(
     is_shared = len(set(names)) < len(names)  # the zones of system_004 share a name
 
     for match_by_name in (False, True):
-        if (names or "dhw" in schedules) and not (match_by_name and is_shared):
+        if not (match_by_name and is_shared):
             assert await tcs.restore_schedules(schedules, match_by_name=match_by_name)
-        else:  # none are valid (e.g. system_006), or none can be matched
+        else:  # none can be matched
             with pytest.raises(exc.InvalidSetScheduleError):
                 await tcs.restore_schedules(schedules, match_by_name=match_by_name)
 
-    data = []
-    for z in tcs.zones:
-        with contextlib.suppress(exc.NotFetchedError):  # not valid, e.g. system_006
-            data.append((z.this_switchpoint, z.next_switchpoint))
+    data = [(z.this_switchpoint, z.next_switchpoint) for z in tcs.zones]
     if dhw := tcs.hotwater:
         data.append((dhw.this_switchpoint, dhw.next_switchpoint))
 
