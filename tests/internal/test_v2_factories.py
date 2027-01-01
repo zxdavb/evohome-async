@@ -491,7 +491,7 @@ def test_factory_schedule_days(case: Case) -> None:
             validate_put({fnc("dailySchedules"): valid})
 
         for invalid in (
-            [],  # e.g. a ghost zone
+            [],  # a zone may have no schedule
             days[:1],
             days[:1] + days[2:],  # Mon, Wed-Sun
             [*days, days[0]],

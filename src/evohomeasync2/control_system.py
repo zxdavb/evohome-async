@@ -73,8 +73,8 @@ _GHOST_ZONE_REASONS: Final = (
 def _skip_empty(schedules: object, /, *, logger: logging.Logger) -> object:
     """Return a backup of a TCS's schedules, without any that are empty (i.e. no days).
 
-    A zone may have no schedule (e.g. a ghost zone), and so an empty one in a backup, but
-    the vendor would reject it. The backup is yet to be validated, so may be malformed.
+    A zone may have no schedule, and so an empty one in a backup, but the vendor would
+    reject it. The backup is yet to be validated, so may be malformed.
     """
 
     def is_empty(sch: object) -> bool:
@@ -545,7 +545,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         """Backup all schedules from the TCS.
 
         A zone/DHW whose schedule can't be retrieved is left out (with a warning), but an
-        empty schedule (i.e. no days) is kept: some zones have these (e.g. ghost zones).
+        empty schedule (i.e. no days) is kept: a zone may have no schedule.
         """
 
         @overload

@@ -11,7 +11,7 @@ The vendor's convention for well-known strings:
 Be lenient with what is received, but check what is sent against the config of its
 zone/DHW:
 - to get a schedule: the schema is fixed, and has no limits from the config, nor any
-  check of its days (e.g. a zone may have no days, as seen with a ghost zone)
+  check of its days (e.g. a zone may have no days: this has been seen)
 - to set a schedule: the schema has the same shape, but must have each day of the week
   (see the check_days arg of the factories), plus the limits of that zone/DHW (see the
   *_capabilities args), which differ between systems; the casing of these args has to
