@@ -14,7 +14,7 @@ from _evohome.helpers import Case
 
 from .const import SZ_DAILY_SCHEDULES, SZ_DHW, SZ_DHW_ID, SZ_NAME, SZ_ZONE_ID, SZ_ZONES
 from .schemas.schedule import (
-    _NUM_DAYS,
+    _days_of_week,
     _factory_dhw_day_of_week,
     _factory_zon_day_of_week,
 )
@@ -24,6 +24,13 @@ if TYPE_CHECKING:
 
     from .typedefs import EvoTcsSchedulesT
 
+
+# a zone may have no schedule, and so an empty one in a backup
+_NO_DAYS_OR_ALL: Final = vol.Any(
+    vol.Length(max=0),
+    _days_of_week(Case.PYTHONIC),
+    msg="expected no days, or each day of the week once",
+)
 
 # A zone must have an id or a name, but which of them is needed depends upon how the
 # backup is to be matched, so that is not checked here. Nor is the lack of a DHW's id,
@@ -35,7 +42,7 @@ _SCH_ZONE: Final = vol.All(
             vol.Optional(SZ_ZONE_ID): str,
             vol.Optional(SZ_NAME): str,
             vol.Required(SZ_DAILY_SCHEDULES): vol.All(
-                [_factory_zon_day_of_week(Case.PYTHONIC)], _NUM_DAYS
+                [_factory_zon_day_of_week(Case.PYTHONIC)], _NO_DAYS_OR_ALL
             ),
         },
         extra=vol.PREVENT_EXTRA,
@@ -47,7 +54,7 @@ _SCH_DHW: Final = vol.Schema(
     {
         vol.Optional(SZ_DHW_ID): str,
         vol.Required(SZ_DAILY_SCHEDULES): vol.All(
-            [_factory_dhw_day_of_week(Case.PYTHONIC)], _NUM_DAYS
+            [_factory_dhw_day_of_week(Case.PYTHONIC)], _NO_DAYS_OR_ALL
         ),
     },
     extra=vol.PREVENT_EXTRA,
