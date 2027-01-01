@@ -113,10 +113,24 @@ class TccZonDailySchedulesT(TypedDict):
 # - used to validate / coerce data at runtime
 
 
-# a schedule has all seven days, or none (seen for a zone of a non-evohome system)
-_NUM_DAYS: Final = vol.Any(
-    vol.Length(max=0), vol.Length(min=7, max=7), msg="expected no days, or all seven"
-)
+def _days_of_week(
+    case: Case,
+) -> Callable[[list[dict[str, object]]], list[dict[str, object]]]:
+    """Factory for a check that a schedule has each day of the week once, or no days.
+
+    The vendor rejects a schedule with a missing or a repeated day. A zone may have no
+    days (this has been seen), although evohome rejects that too. Any order is valid.
+    """
+
+    fnc = noop if case is Case.VENDOR else camel_to_snake
+
+    def days_of_week(days: list[dict[str, object]]) -> list[dict[str, object]]:
+        names = sorted(str(day[fnc(S2_DAY_OF_WEEK)]) for day in days)
+        if names and names != sorted(fnc(day) for day in TccDayOfWeek):
+            raise vol.Invalid("expected no days, or each day of the week once")
+        return days
+
+    return days_of_week
 
 
 # checks against the config of a zone/DHW
@@ -299,9 +313,11 @@ def factory_dhw_schedule(
         case, schedule_capabilities=schedule_capabilities
     )
 
+    days_of_week = _days_of_week(case)
+
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], _NUM_DAYS),
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], days_of_week),
         },
         extra=vol.PREVENT_EXTRA,
     )
@@ -408,9 +424,11 @@ def factory_zon_schedule(
         setpoint_capabilities=setpoint_capabilities,
     )
 
+    days_of_week = _days_of_week(case)
+
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], _NUM_DAYS),
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], days_of_week),
         },
         extra=vol.PREVENT_EXTRA,
     )

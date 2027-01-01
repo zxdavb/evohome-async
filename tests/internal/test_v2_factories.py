@@ -466,8 +466,8 @@ def test_factory_dhw_schedule_limits() -> None:
 
 
 @pytest.mark.parametrize("case", Case)
-def test_factory_schedule_num_days(case: Case) -> None:
-    """A schedule must have all seven days, or none."""
+def test_factory_schedule_days(case: Case) -> None:
+    """A schedule must have each day of the week once, or no days."""
 
     fnc = camel_to_snake if case is Case.PYTHONIC else str
 
@@ -486,8 +486,13 @@ def test_factory_schedule_num_days(case: Case) -> None:
         for valid in ([], days, days[::-1]):  # the order isn't checked
             validate({fnc("dailySchedules"): valid})
 
-        for invalid in (days[:1], days[:1] + days[2:], [*days, days[0]]):
-            with pytest.raises(vol.Invalid, match="no days, or all seven"):
+        for invalid in (
+            days[:1],
+            days[:1] + days[2:],  # Mon, Wed-Sun
+            [*days, days[0]],
+            [*days[:-1], days[0]],  # seven, but Mon twice and no Sun
+        ):
+            with pytest.raises(vol.Invalid, match="each day of the week once"):
                 validate({fnc("dailySchedules"): invalid})
 
 

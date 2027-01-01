@@ -14,7 +14,7 @@ from _evohome.helpers import Case
 
 from .const import SZ_DAILY_SCHEDULES, SZ_DHW, SZ_DHW_ID, SZ_NAME, SZ_ZONE_ID, SZ_ZONES
 from .schemas.schedule import (
-    _NUM_DAYS,
+    _days_of_week,
     _factory_dhw_day_of_week,
     _factory_zon_day_of_week,
 )
@@ -35,7 +35,7 @@ _SCH_ZONE: Final = vol.All(
             vol.Optional(SZ_ZONE_ID): str,
             vol.Optional(SZ_NAME): str,
             vol.Required(SZ_DAILY_SCHEDULES): vol.All(
-                [_factory_zon_day_of_week(Case.PYTHONIC)], _NUM_DAYS
+                [_factory_zon_day_of_week(Case.PYTHONIC)], _days_of_week(Case.PYTHONIC)
             ),
         },
         extra=vol.PREVENT_EXTRA,
@@ -47,7 +47,7 @@ _SCH_DHW: Final = vol.Schema(
     {
         vol.Optional(SZ_DHW_ID): str,
         vol.Required(SZ_DAILY_SCHEDULES): vol.All(
-            [_factory_dhw_day_of_week(Case.PYTHONIC)], _NUM_DAYS
+            [_factory_dhw_day_of_week(Case.PYTHONIC)], _days_of_week(Case.PYTHONIC)
         ),
     },
     extra=vol.PREVENT_EXTRA,
