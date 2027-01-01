@@ -32,8 +32,8 @@ from evohomeasync2.schemas.const import (
 from evohomeasync2.schemas.schedule import (
     _cool_setpoint_range,
     _fan_modes,
-    _heat_setpoint_resolution,
-    _time_of_day_resolution,
+    _heat_setpoint_resolution_checker,
+    _time_of_day_resolution_checker,
     factory_dhw_schedule,
     factory_zon_schedule,
 )
@@ -498,7 +498,7 @@ def test_factory_schedule_days(case: Case) -> None:
             [*days[:-1], days[0]],  # seven, but Mon twice and no Sun
         ):
             validate_get({fnc("dailySchedules"): invalid})
-            with pytest.raises(vol.Invalid, match="each day of the week once"):
+            with pytest.raises(vol.Invalid, match="each day of the week exactly once"):
                 validate_put({fnc("dailySchedules"): invalid})
 
 
@@ -543,7 +543,7 @@ def test_time_of_day_resolution(
 
     for case, zone in _zone_configs(fixture):
         key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
-        _check(_time_of_day_resolution(case, zone[key]), valid, invalid)
+        _check(_time_of_day_resolution_checker(case, zone[key]), valid, invalid)
 
 
 def test_heat_setpoint_resolution() -> None:
@@ -551,11 +551,17 @@ def test_heat_setpoint_resolution() -> None:
 
     for case, zone in _zone_configs("default"):  # is 0.5
         key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
-        _check(_heat_setpoint_resolution(case, zone[key]), (5.0, 20.5), (20.1, 20.25))
+        _check(
+            _heat_setpoint_resolution_checker(case, zone[key]),
+            (5.0, 20.5),
+            (20.1, 20.25),
+        )
 
     # division by 0.1 is inexact, but that must not make a multiple of it invalid
     _check(
-        _heat_setpoint_resolution(Case.VENDOR, {"setpointValueResolution": 0.1}),
+        _heat_setpoint_resolution_checker(
+            Case.VENDOR, {"setpointValueResolution": 0.1}
+        ),
         tuple(x / 10 for x in range(45, 351)),
         (20.15, 20.123),
     )

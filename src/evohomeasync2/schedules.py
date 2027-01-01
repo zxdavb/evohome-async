@@ -14,7 +14,7 @@ from _evohome.helpers import Case
 
 from .const import SZ_DAILY_SCHEDULES, SZ_DHW, SZ_DHW_ID, SZ_NAME, SZ_ZONE_ID, SZ_ZONES
 from .schemas.schedule import (
-    _days_of_week,
+    _days_of_week_checker,
     _factory_dhw_day_of_week,
     _factory_zon_day_of_week,
 )
@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 # a zone may have no schedule, and so an empty one in a backup
 _NO_DAYS_OR_ALL: Final = vol.Any(
     vol.Length(max=0),
-    _days_of_week(Case.PYTHONIC),
-    msg="expected no days, or each day of the week once",
+    _days_of_week_checker(Case.PYTHONIC),
+    msg="expected no days, or each day of the week exactly once",
 )
 
 # A zone must have an id or a name, but which of them is needed depends upon how the
