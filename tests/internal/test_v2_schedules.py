@@ -161,7 +161,7 @@ def test_find_switchpoints() -> None:
 
 def _schedule() -> list[EvoZonScheduleDayOfWeekT]:
     """Return SCHEDULE's days, as validated by the zone's schema (so typed)."""
-    return Zone.SCH_SCHEDULE(SCHEDULE)["daily_schedules"]
+    return Zone.SCH_GET_SCHEDULE(SCHEDULE)["daily_schedules"]
 
 
 def test_find_switchpoints_within_its_first_minute() -> None:

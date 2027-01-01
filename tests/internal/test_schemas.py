@@ -322,22 +322,13 @@ def test_v2_vendor_typeddicts(
 
 
 def test_v2_backup_typeddict() -> None:
-    """Test the schemas of a backup of schedules (not the vendor's) agree with its T.
+    """Test the schema of a backup of schedules (not the vendor's) agrees with its T."""
 
-    They differ only in that a backup has all its ids/names when made by get_schedules(),
-    but set_schedules() doesn't need them all.
-    """
-
-    typeddict = _typeddict_shape(evo2.EvoTcsSchedulesT, _NS_V2_EVO)
-
-    diffs = _differences(_schema_shape(schedules.SCH_SET_SCHEDULES), typeddict)
+    diffs = _differences(
+        _schema_shape(schedules.SCH_SCHEDULES_BACKUP),
+        _typeddict_shape(evo2.EvoTcsSchedulesT, _NS_V2_EVO),
+    )
     assert not diffs, "\n".join(diffs)
-
-    diffs = _differences(_schema_shape(schedules.SCH_GET_SCHEDULES), typeddict)
-    assert diffs == [
-        f"{key}: required=True in the schema, but required=False in the TypedDict"
-        for key in (".dhw.dhw_id", ".zones.name", ".zones.zone_id")
-    ]
 
 
 # the vendor's JSON (fixtures), the schema built from the TypedDict it should match, and

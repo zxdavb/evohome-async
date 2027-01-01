@@ -36,7 +36,7 @@ from .const import (
 )
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .hotwater import HotWater
-from .schedules import SCH_SET_SCHEDULES
+from .schedules import SCH_SCHEDULES_BACKUP
 from .schemas.const import TccEntityType
 from .schemas.status import factory_tcs_status
 from .typedefs import EvoTcsStatusT
@@ -82,7 +82,7 @@ def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     """
 
     try:
-        result = SCH_SET_SCHEDULES(schedules)
+        result = SCH_SCHEDULES_BACKUP(schedules)
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
 
@@ -666,7 +666,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
                 continue
 
             zon_sch = _validate_child(
-                zone, zone.SCH_SCHEDULE_PUT, sch[SZ_DAILY_SCHEDULES]
+                zone, zone.SCH_SET_SCHEDULE, sch[SZ_DAILY_SCHEDULES]
             )
             zon_schs.append((zone, zon_sch))
 
@@ -681,7 +681,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
                 success = False
             else:
                 valid_sch = _validate_child(
-                    dhw, dhw.SCH_SCHEDULE_PUT, dhw_sch[SZ_DAILY_SCHEDULES]
+                    dhw, dhw.SCH_SET_SCHEDULE, dhw_sch[SZ_DAILY_SCHEDULES]
                 )
                 dhw_schs.append((dhw, valid_sch))
 

@@ -233,7 +233,7 @@ async def test_get_schedule_not_the_users(
     mock.get(f"{URL_BASE_V2}/userAccount", payload=USR_ACCOUNT)  # and for the PUT
 
     with pytest.raises(ApiCallFailedError) as err:
-        await zone._auth.get(url, schema=zone.SCH_SCHEDULE)
+        await zone._auth.get(url, schema=zone.SCH_GET_SCHEDULE)
 
     assert err.value.status == HTTPStatus.UNAUTHORIZED
 
