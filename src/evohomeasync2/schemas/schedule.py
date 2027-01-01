@@ -122,15 +122,13 @@ class TccZonDailySchedulesT(TypedDict):
 # helper functions, schemas for schedule validation
 #
 def _cool_setpoint_range(  # WIP
-    case: Case,
+    fnc: Callable[[str], str],
     setpoint_capabilities: Mapping[str, Any],
 ) -> vol.Range:
     """Factory for a check of a switchpoint's cool setpoint (e.g. 10.0-37.0).
 
     Only some zones have these limits (i.e. non-evohome): if not, any value is valid.
     """
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
 
     return vol.Range(
         min=setpoint_capabilities.get(fnc(S2_MIN_COOL_SETPOINT)),
@@ -139,16 +137,14 @@ def _cool_setpoint_range(  # WIP
 
 
 def _days_of_week_checker(
-    case: Case,
+    fnc: Callable[[str], str],
 ) -> Callable[[list[Mapping[str, object]]], list[Mapping[str, object]]]:
     """Factory for a check that a schedule has each day of the week exactly once.
 
     The vendor rejects a schedule with a missing/repeated day.
     """
 
-    fnc = noop if case is Case.VENDOR else camel_to_snake
-
-    # each day is a Tcc*DayOfWeekT or an Evo*ScheduleDayOfWeekT, as per the case arg
+    # each day is a Tcc*DayOfWeekT or an Evo*ScheduleDayOfWeekT, as per the fnc arg
     def check_days_of_week(
         daily_schedules: list[Mapping[str, object]],
     ) -> list[Mapping[str, object]]:
@@ -169,23 +165,19 @@ def _days_of_week_checker(
 
 
 def _fan_modes(  # WIP
-    case: Case,
+    fnc: Callable[[str], str],
     allowed_fan_modes: Sequence[Mapping[str, Any]],
 ) -> vol.In:
     """Factory for a check of a switchpoint's fan mode (e.g. Auto, On; non-evohome)."""
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
 
     return vol.In([mode[fnc(S2_FAN_MODE)] for mode in allowed_fan_modes])
 
 
 def _heat_setpoint_range(
-    case: Case,
+    fnc: Callable[[str], str],
     setpoint_capabilities: Mapping[str, Any],
 ) -> vol.Range:
     """Factory for a check of a switchpoint's heat setpoint (e.g. 5.0-35.0)."""
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
 
     return vol.Range(
         min=setpoint_capabilities[fnc(S2_MIN_HEAT_SETPOINT)],
@@ -194,15 +186,13 @@ def _heat_setpoint_range(
 
 
 def _heat_setpoint_resolution_checker(
-    case: Case,
+    fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> Callable[[float], float]:
     """Factory for a check that a heat_setpoint is a multiple of its resolution.
 
     For example, if the resolution is 0.1, valid setpoints would be 5.0, 5.1, 5.2, etc.
     """
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
 
     resolution = schedule_capabilities[fnc(S2_SETPOINT_VALUE_RESOLUTION)]
 
@@ -222,12 +212,10 @@ def _heat_setpoint_resolution_checker(
 
 
 def _switchpoints_per_day(
-    case: Case,
+    fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> vol.Length:
     """Factory for a check of a day's number of switchpoints (e.g. 1-6, or 0-4)."""
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
 
     return vol.Length(
         min=schedule_capabilities[fnc(S2_MIN_SWITCHPOINTS_PER_DAY)],
@@ -236,7 +224,7 @@ def _switchpoints_per_day(
 
 
 def _time_of_day_resolution_checker(
-    case: Case,
+    fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> Callable[[str], str]:
     """Factory for a check that a time_of_day is a multiple of its resolution.
@@ -244,8 +232,6 @@ def _time_of_day_resolution_checker(
     For example, if the resolution is 00:10:00, valid times would be 00:00, 00:10,
     00:20, etc.
     """
-
-    fnc = noop if case is Case.VENDOR else camel_to_snake
 
     resolution = as_timedelta(schedule_capabilities[fnc(S2_TIMING_RESOLUTION)])
 
@@ -287,7 +273,7 @@ def _factory_dhw_day_of_week(
     switchpoints_ = (
         vol.Length(min=0)  # no limits
         if schedule_capabilities is None
-        else _switchpoints_per_day(case, schedule_capabilities)
+        else _switchpoints_per_day(fnc, schedule_capabilities)
     )
 
     return vol.Schema(
@@ -353,7 +339,7 @@ def factory_dhw_schedule(
     )
 
     daily_schedules_ = (
-        _days_of_week_checker(case)
+        _days_of_week_checker(fnc)
         if enforce_days_of_week
         else vol.Length(min=0)  # no limits
     )
@@ -385,7 +371,7 @@ def _factory_zon_day_of_week(
     heat_setpoint_ = (
         vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER)
         if setpoint_capabilities is None
-        else _heat_setpoint_range(case, setpoint_capabilities)
+        else _heat_setpoint_range(fnc, setpoint_capabilities)
     )
 
     SCH_GET_SWITCHPOINT_ZONE: Final = vol.Schema(
@@ -401,7 +387,7 @@ def _factory_zon_day_of_week(
     switchpoints_ = (
         vol.Length(min=0)  # no limits
         if schedule_capabilities is None
-        else _switchpoints_per_day(case, schedule_capabilities)
+        else _switchpoints_per_day(fnc, schedule_capabilities)
     )
 
     return vol.Schema(
@@ -478,7 +464,7 @@ def factory_zon_schedule(
     )
 
     daily_schedules_ = (
-        _days_of_week_checker(case)
+        _days_of_week_checker(fnc)
         if enforce_days_of_week
         else vol.Length(min=0)  # no limits
     )

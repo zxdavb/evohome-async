@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Final
 
 import probatio as vol
 
-from _evohome.helpers import Case
+from _evohome.helpers import Case, camel_to_snake
 
 from .const import SZ_DAILY_SCHEDULES, SZ_DHW, SZ_DHW_ID, SZ_NAME, SZ_ZONE_ID, SZ_ZONES
 from .schemas.schedule import (
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 # a zone may have no schedule, and so an empty one in a backup
 _NO_DAYS_OR_ALL: Final = vol.Any(
     vol.Length(max=0),
-    _days_of_week_checker(Case.PYTHONIC),
+    _days_of_week_checker(camel_to_snake),
     msg="expected no days, or each day of the week exactly once",
 )
 

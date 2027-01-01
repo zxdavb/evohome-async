@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime as dt
 from enum import StrEnum
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import probatio as vol
 import pytest
@@ -14,6 +14,7 @@ from _evohome.helpers import (
     Case,
     camel_to_snake,
     convert_keys_to_snake_case,
+    noop,
 )
 from evohomeasync2.const import SZ_FAULT_TYPE, SZ_SINCE, FaultType as EvoFaultType
 from evohomeasync2.schemas.account import factory_usr_account
@@ -39,6 +40,9 @@ from evohomeasync2.schemas.schedule import (
 )
 from evohomeasync2.schemas.status import factory_active_faults
 from tests.fakes import FIXTURES_V2, user_locations_config_fixture
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _KNOWN = "BoilerServiceRequired"
 _UNKNOWN = "NoSuchFaultType"
@@ -502,16 +506,18 @@ def test_factory_schedule_days(case: Case) -> None:
                 validate_put({fnc("dailySchedules"): invalid})
 
 
-def _zone_configs(fixture: str) -> list[tuple[Case, dict[str, Any]]]:
-    """Return the config of a fixture's first zone, in each casing."""
+def _zone_configs(
+    fixture: str,
+) -> list[tuple[Callable[[str], str], dict[str, Any]]]:
+    """Return the config of a fixture's first zone, in each casing (with its fnc)."""
 
     config: Any = user_locations_config_fixture(FIXTURES_V2 / fixture)
     vendor = config[0]["gateways"][0]["temperatureControlSystems"][0]["zones"][0]
     pythonic = factory_zon_config(Case.PYTHONIC)(_tcs_config(fixture)["zones"][0])
 
     return [
-        (Case.VENDOR, vendor),
-        (Case.PYTHONIC, dict(pythonic)),
+        (noop, vendor),
+        (camel_to_snake, dict(pythonic)),
     ]
 
 
@@ -541,27 +547,27 @@ def test_time_of_day_resolution(
 ) -> None:
     """A time of day should be a multiple of the timing resolution."""
 
-    for case, zone in _zone_configs(fixture):
-        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
-        _check(_time_of_day_resolution_checker(case, zone[key]), valid, invalid)
+    for fnc, zone in _zone_configs(fixture):
+        _check(
+            _time_of_day_resolution_checker(fnc, zone[fnc("scheduleCapabilities")]),
+            valid,
+            invalid,
+        )
 
 
 def test_heat_setpoint_resolution() -> None:
     """A heat setpoint should be a multiple of the setpoint value resolution."""
 
-    for case, zone in _zone_configs("default"):  # is 0.5
-        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
+    for fnc, zone in _zone_configs("default"):  # is 0.5
         _check(
-            _heat_setpoint_resolution_checker(case, zone[key]),
+            _heat_setpoint_resolution_checker(fnc, zone[fnc("scheduleCapabilities")]),
             (5.0, 20.5),
             (20.1, 20.25),
         )
 
     # division by 0.1 is inexact, but that must not make a multiple of it invalid
     _check(
-        _heat_setpoint_resolution_checker(
-            Case.VENDOR, {"setpointValueResolution": 0.1}
-        ),
+        _heat_setpoint_resolution_checker(noop, {"setpointValueResolution": 0.1}),
         tuple(x / 10 for x in range(45, 351)),
         (20.15, 20.123),
     )
@@ -570,25 +576,29 @@ def test_heat_setpoint_resolution() -> None:
 def test_cool_setpoint_range() -> None:
     """A cool setpoint should be within the zone's limits, if it has them."""
 
-    for case, zone in _zone_configs("hass_102815"):  # is 10.0 to 37.0
-        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
-        _check(_cool_setpoint_range(case, zone[key]), (10.0, 37.0), (9.5, 37.5))
+    for fnc, zone in _zone_configs("hass_102815"):  # is 10.0 to 37.0
+        _check(
+            _cool_setpoint_range(fnc, zone[fnc("setpointCapabilities")]),
+            (10.0, 37.0),
+            (9.5, 37.5),
+        )
 
-    for case, zone in _zone_configs("default"):  # has no such limits
-        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
-        _check(_cool_setpoint_range(case, zone[key]), (0.0, 99.0), ())
+    for fnc, zone in _zone_configs("default"):  # has no such limits
+        _check(
+            _cool_setpoint_range(fnc, zone[fnc("setpointCapabilities")]),
+            (0.0, 99.0),
+            (),
+        )
 
 
 def test_fan_modes() -> None:
     """A fan mode should be one of those that the zone allows."""
 
-    (vendor, zone_v), (pythonic, zone_p) = _zone_configs("hass_102815")  # Auto, On
+    (_, zone_v), (_, zone_p) = _zone_configs("hass_102815")  # Auto, On
 
+    _check(_fan_modes(noop, zone_v["allowedFanModes"]), ("Auto", "On"), ("Circulate",))
     _check(
-        _fan_modes(vendor, zone_v["allowedFanModes"]), ("Auto", "On"), ("Circulate",)
-    )
-    _check(
-        _fan_modes(pythonic, zone_p["allowed_fan_modes"]),
+        _fan_modes(camel_to_snake, zone_p["allowed_fan_modes"]),
         ("auto", "on"),
         ("circulate",),
     )
