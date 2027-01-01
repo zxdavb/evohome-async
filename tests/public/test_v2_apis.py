@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
 
     from evohomeasync2 import ControlSystem, HotWater, Location, Zone
-    from evohomeasync2.typedefs import EvoAllowedSystemModesT
+    from evohomeasync2.typedefs import EvoAllowedSystemModesT, EvoTcsSchedulesT
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
@@ -184,7 +184,7 @@ async def test_set_schedules_rejects_malformed(
         await tcs.set_schedules(backup, match_by_name=match_by_name)
 
     put_requests.assert_not_awaited()
-    assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
+    assert exc_info.value.reason is RequestErrorReason.SCHEDULES_WRAPPER_INVALID
     assert where in str(exc_info.value)
 
 
@@ -234,10 +234,11 @@ async def test_set_schedules_rejects_all_invalid(
     for sch in backup["zones"][:-1]:
         sch["daily_schedules"] = []
 
-    with pytest.raises(InvalidSetScheduleError, match="each day"):
+    with pytest.raises(InvalidSetScheduleError, match="each day") as exc_info:
         await tcs.set_schedules(backup)
 
     put_requests.assert_not_awaited()
+    assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
 
 
 @pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
@@ -255,11 +256,12 @@ async def test_set_schedules_rejects_none_matched(
         sch["zone_id"] = f"9{sch['zone_id']}"
         sch["name"] = f"Other {sch['name']}"
 
-    with pytest.raises(InvalidSetScheduleError, match="none match"):
-        await tcs.set_schedules(backup, match_by_name=match_by_name)
+    empty: EvoTcsSchedulesT = {"zones": []}
 
-    with pytest.raises(InvalidSetScheduleError, match="none match"):  # is empty
-        await tcs.set_schedules({"zones": []}, match_by_name=match_by_name)
+    for schedules in (backup, empty):
+        with pytest.raises(InvalidSetScheduleError, match="none match") as exc_info:
+            await tcs.set_schedules(schedules, match_by_name=match_by_name)
+        assert exc_info.value.reason is RequestErrorReason.SCHEDULE_UNMATCHED
 
     put_requests.assert_not_awaited()
 

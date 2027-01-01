@@ -71,7 +71,7 @@ _GHOST_ZONE_REASONS: Final = (
 )
 
 
-def _validate_backup(schedules: object, /) -> EvoTcsSchedulesT:
+def _validate_schedules_wrapper(schedules: object, /) -> EvoTcsSchedulesT:
     """Return a backup of a TCS's schedules, if its format is valid.
 
     The schedules within it are not checked here, but by their zones/DHW.
@@ -82,7 +82,10 @@ def _validate_backup(schedules: object, /) -> EvoTcsSchedulesT:
     try:
         return SCH_SCHEDULES_WRAPPER(schedules)
     except vol.Invalid as err:
-        raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
+        raise exc.InvalidSetScheduleError(
+            f"Invalid schedules wrapper: {err}",
+            reason=RequestErrorReason.SCHEDULES_WRAPPER_INVALID,
+        ) from err
 
 
 def _match_schedules(
@@ -118,7 +121,7 @@ def _match_schedules(
 
 
 def _prepare_restore(
-    child: HotWater | Zone, days: Sequence[object], /
+    child: HotWater | Zone, daily_schedules: Sequence[object], /
 ) -> Callable[[], Awaitable[CommTask]]:
     """Return a function that restores the schedule of a zone/DHW.
 
@@ -126,15 +129,15 @@ def _prepare_restore(
     config of its zone/DHW.
     """
 
-    schedule = {SZ_DAILY_SCHEDULES: days}
+    schedule = {SZ_DAILY_SCHEDULES: daily_schedules}
 
     try:
         if isinstance(child, HotWater):  # so that the types of each are known
-            dhw_days = child.SCH_SCHEDULE(schedule)[SZ_DAILY_SCHEDULES]
-            return partial(child.set_schedule, dhw_days)
+            daily_schedules = child.SCH_SCHEDULE(schedule)[SZ_DAILY_SCHEDULES]
+            return partial(child.set_schedule, daily_schedules)
 
-        zon_days = child.SCH_SCHEDULE(schedule)[SZ_DAILY_SCHEDULES]
-        return partial(child.set_schedule, zon_days)
+        daily_schedules = child.SCH_SCHEDULE(schedule)[SZ_DAILY_SCHEDULES]
+        return partial(child.set_schedule, daily_schedules)
 
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(
@@ -632,12 +635,12 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         they are invalid.
         """
 
-        schedules = _validate_backup(schedules)
-
         self._logger.info(
             f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"
             f" to {self.id} ({self.location.name})"
         )
+
+        schedules = _validate_schedules_wrapper(schedules)
 
         matched, unmatched = _match_schedules(
             self, schedules, match_by_name=bool(match_by_name)
@@ -647,7 +650,8 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
             raise exc.InvalidSetScheduleError(
                 f"Invalid schedules: none match a zone/DHW of {self.id} by"
                 f" {'name' if match_by_name else 'ID'}, consider matching by"
-                f" {'ID' if match_by_name else 'name'}"
+                f" {'ID' if match_by_name else 'name'}",
+                reason=RequestErrorReason.SCHEDULE_UNMATCHED,
             )
 
         for label in unmatched:
@@ -663,14 +667,14 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         restores: list[Callable[[], Awaitable[CommTask]]] = []
         invalid: list[str] = []
 
-        for child, days in matched:
-            if not days:
+        for child, daily_schedules in matched:
+            if not daily_schedules:
                 self._logger.warning(
                     f"Ignoring schedule of {child.id} ({child.name}): it is empty"
                 )
                 continue
             try:
-                restores.append(_prepare_restore(child, days))
+                restores.append(_prepare_restore(child, daily_schedules))
             except exc.InvalidSetScheduleError as err:
                 invalid.append(str(err))
 
