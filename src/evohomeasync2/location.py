@@ -37,13 +37,13 @@ from .const import (
     URL_LOC_CONFIG,
     URL_LOC_STATUS,
 )
+from .entity_base import EntityBase
 from .exceptions import ClientStateErrorReason
 from .gateway import Gateway
 from .schemas.config import factory_loc_config
 from .schemas.const import TccEntityType
 from .schemas.status import factory_loc_status
 from .typedefs import EvoLocStatusT
-from .zone import EntityBase
 
 if TYPE_CHECKING:
     from datetime import tzinfo
