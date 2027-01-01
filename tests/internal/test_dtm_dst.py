@@ -220,7 +220,7 @@ async def test_switchpoints_across_dst_sequential(
     """
 
     assert zone.location.tzinfo == LONDON  # the fixture's location is GMTStandardTime
-    zone._schedule = SCHEDULE
+    zone._daily_schedules = SCHEDULE
 
     # the same instants (and expected switchpoints) as test_switchpoints_across_dst()
     for now, this_start, this_val, next_start, next_val in [

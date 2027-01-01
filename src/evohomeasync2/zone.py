@@ -507,7 +507,7 @@ def _dt_to_dow_and_tod(dtm: dt, tzinfo: tzinfo) -> tuple[DayOfWeek, str]:
 
 
 def _switchpoints_by_day[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT)](
-    schedule: list[DayT],
+    daily_schedules: list[DayT],
 ) -> dict[DayOfWeek, list[_ScheduleSwitchpoint]]:
     """Return each day's switchpoints (in order of their time of day), by its day.
 
@@ -518,7 +518,7 @@ def _switchpoints_by_day[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWee
 
     by_day: dict[DayOfWeek, list[_ScheduleSwitchpoint]] = {d: [] for d in _DAYS}
 
-    for day in schedule:
+    for day in daily_schedules:
         if (name := camel_to_snake(str(day[SZ_DAY_OF_WEEK]))) in by_day:
             by_day[DayOfWeek(name)] = sorted(
                 day[SZ_SWITCHPOINTS],
@@ -557,7 +557,7 @@ def _wall_to_aware(wall: dt, tzinfo: tzinfo) -> tuple[dt, dt]:
 
 
 def _find_switchpoints[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT)](
-    schedule: list[DayT],
+    daily_schedules: list[DayT],
     day_of_week: DayOfWeek,
     time_of_day: str,
 ) -> tuple[_ScheduleSwitchpoint, int, _ScheduleSwitchpoint, int]:
@@ -568,13 +568,13 @@ def _find_switchpoints[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT
     more than one day (or of seven: the same switchpoint, a week ago or hence).
     """
 
-    if not schedule:
+    if not daily_schedules:
         raise exc.InvalidGetScheduleError(
             "No schedule (daily schedules are empty)",
             reason=ResponseErrorReason.SCHEDULE_MISSING,
         )
 
-    by_day = _switchpoints_by_day(schedule)
+    by_day = _switchpoints_by_day(daily_schedules)
 
     if not any(by_day.values()):
         raise exc.InvalidGetScheduleError(
@@ -609,7 +609,7 @@ def _find_switchpoints[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT
 
 
 def _find_switchpoint_dtms[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT)](
-    schedule: list[DayT], dtm: dt, tzinfo: tzinfo
+    daily_schedules: list[DayT], dtm: dt, tzinfo: tzinfo
 ) -> tuple[_SwitchPoint, _SwitchPoint]:
     """Find the current (this) and next switchpoints for a given datetime and TZ.
 
@@ -623,7 +623,7 @@ def _find_switchpoint_dtms[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfW
     dtm = as_local_dtm(dtm, tzinfo)
 
     this_sp, this_offset, next_sp, next_offset = _find_switchpoints(
-        schedule, *_dt_to_dow_and_tod(dtm, tzinfo)
+        daily_schedules, *_dt_to_dow_and_tod(dtm, tzinfo)
     )
 
     this_tod = tm.fromisoformat(this_sp[SZ_TIME_OF_DAY])
@@ -644,7 +644,7 @@ def _find_switchpoint_dtms[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfW
     # switchpoints skipped by the same DST gap all start at its end, when only the last
     # of them becomes active (this_sp is already the last, as it is found by wall-clock)
     next_day = dtm + td(days=next_offset)
-    for sp in _switchpoints_by_day(schedule)[_DAYS[next_day.weekday()]]:
+    for sp in _switchpoints_by_day(daily_schedules)[_DAYS[next_day.weekday()]]:
         if tm.fromisoformat(sp[SZ_TIME_OF_DAY]) <= next_tod:
             continue
         start, _ = _wall_to_aware(
@@ -677,7 +677,8 @@ class _ScheduleBase[
     _SCH_SET_SCHEDULE: Validator[_BareScheduleT[DayT]]  # must have all days
     SCH_SCHEDULE: Validator[_BareScheduleT[DayT]]  # an alias of _SCH_SET_SCHEDULE
 
-    _schedule: list[DayT] | None = None  # None: not fetched, []: there is no schedule
+    # None: not fetched, []: there is no schedule
+    _daily_schedules: list[DayT] | None = None
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
     _schedule_last_updated: dt | None = None  # when last set, by get_ or set_schedule()
 
@@ -692,13 +693,13 @@ class _ScheduleBase[
         The schedule is an empty list if the DHW/zone has no schedule.
         """
 
-        if self._schedule is None:  # never fetched (successfully)
+        if self._daily_schedules is None:  # never fetched (successfully)
             raise exc.NotFetchedError(
                 _ERR_NO_SCHEDULE.format(self),
                 reason=ClientStateErrorReason.SCHEDULE_NOT_FETCHED,
             )
 
-        return self._schedule
+        return self._daily_schedules
 
     @property
     def schedule_last_fetched(self) -> dt | None:
@@ -738,12 +739,12 @@ class _ScheduleBase[
         InvalidGetScheduleError if the switchpoints can't be found in the schedule.
         """
 
-        if not (schedule := self.schedule):
+        if not (daily_schedules := self.schedule):
             return None
 
         # not cached, as a cached pair can be stale after DST ends (as local time
         # repeats, an earlier switchpoint becomes this again)
-        return self._find_switchpoints(schedule, dt.now(tz=UTC))
+        return self._find_switchpoints(daily_schedules, dt.now(tz=UTC))
 
     async def get_schedule(self) -> list[DayT]:
         """Get the schedule for this DHW/zone object."""
@@ -772,18 +773,19 @@ class _ScheduleBase[
                 ) from err
             raise
 
-        schedule = response[SZ_DAILY_SCHEDULES]  # is [] if there is no schedule
+        # is [] if there is no schedule
+        daily_schedules = response[SZ_DAILY_SCHEDULES]
 
-        if schedule:  # check the switchpoints can be found, before storing it
-            self._find_switchpoints(schedule, dt.now(tz=UTC))
+        if daily_schedules:  # check the switchpoints can be found, before storing it
+            self._find_switchpoints(daily_schedules, dt.now(tz=UTC))
 
-        self._schedule = schedule
+        self._daily_schedules = daily_schedules
         self._schedule_last_fetched = self._schedule_last_updated = dt.now(tz=UTC)
 
-        return self._schedule
+        return self._daily_schedules
 
     def _find_switchpoints(
-        self, schedule: list[DayT], dtm: dt
+        self, daily_schedules: list[DayT], dtm: dt
     ) -> tuple[_SwitchPoint, _SwitchPoint]:
         """Find the current (this) and next switchpoints for a given datetime.
 
@@ -797,7 +799,7 @@ class _ScheduleBase[
         """
 
         try:
-            return _find_switchpoint_dtms(schedule, dtm, self.location.tzinfo)
+            return _find_switchpoint_dtms(daily_schedules, dtm, self.location.tzinfo)
         except exc.InvalidGetScheduleError as err:  # its message has no entity
             raise exc.InvalidGetScheduleError(
                 f"{self}: Schedule is invalid: {err}", reason=err.reason
@@ -837,7 +839,7 @@ class _ScheduleBase[
         )
 
         # NOTE: the comm task may yet fail
-        self._schedule = bare_schedule[SZ_DAILY_SCHEDULES]
+        self._daily_schedules = bare_schedule[SZ_DAILY_SCHEDULES]
         self._schedule_last_updated = dt.now(tz=UTC)
         return comm_task
 

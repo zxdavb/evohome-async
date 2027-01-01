@@ -251,6 +251,29 @@ Use a bare `ec` only:
 Elsewhere, i.e. in `src/_evohome`, `src/evohome_cli` and `tests/`, use `ec1` or `ec2`.
 Do not use `evo` for a client. In the CLI, the click context key is `_EC2` (`"ec2"`).
 
+### Naming values taken from JSON
+
+A name taken from a JSON key (an attribute, variable or parameter) holds that key's value,
+never the dict that contains it. If the containing dict is kept, it has its own name:
+
+```python
+# bare_schedule is {"daily_schedules": [...]}
+
+# ✅ Correct
+self._daily_schedules = bare_schedule[SZ_DAILY_SCHEDULES]
+
+# ❌ Wrong — would need self._daily_schedules[SZ_DAILY_SCHEDULES]
+self._daily_schedules = bare_schedule
+```
+
+A shorter name than the key's is fine if there is little risk of confusion, otherwise use
+the key's name in full:
+
+```python
+mode = setpoint_status[SZ_SETPOINT_MODE]  # OK, if there is no other mode nearby
+setpoint_mode = setpoint_status[SZ_SETPOINT_MODE]  # if there is, e.g. a system mode
+```
+
 ### Deprecations
 
 Deprecate a method with `@warnings.deprecated(...)`, and a module-level name with
