@@ -295,6 +295,7 @@ def factory_dhw_schedule(
     case: Case,
     *,
     check_days: bool = ...,
+    # no schedule_capabilities, as their casing can't be checked against case arg
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]: ...
 
 
@@ -407,6 +408,8 @@ def factory_zon_schedule(
     case: Case,
     *,
     check_days: bool = ...,
+    # no schedule_capabilities, as their casing can't be checked against case arg
+    # no setpoint_capabilities, as their casing can't be checked against case arg
 ) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]: ...
 
 
