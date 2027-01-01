@@ -406,7 +406,7 @@ async def get_schedules(
 
     click.echo("Retrieving TCS schedules...\n", err=True)
 
-    schedules = await tcs.get_schedules()
+    schedules = await tcs.backup_schedules()
 
     _write_json(output_file, schedules)
 
@@ -429,7 +429,7 @@ async def set_schedules(
 
     click.echo("Uploading TCS schedules...", err=True)
 
-    if not await tcs.set_schedules(json.loads(content)):
+    if not await tcs.restore_schedules(json.loads(content)):
         raise click.ClickException("Schedule restore completed with errors.")
 
 
