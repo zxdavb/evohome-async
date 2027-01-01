@@ -85,13 +85,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 # The raw config, and the attrs that vary by run
 _EXCLUDE: Final = frozenset(
-    {
-        "config",
-        "schedule_last_fetched",
-        "schedule_last_rcvd",
-        "schedule_last_sent",
-        "status_last_fetched",
-    }
+    {"config", "schedule_last_fetched", "schedule_last_sent", "status_last_fetched"}
 )
 
 
@@ -113,7 +107,7 @@ async def test_system_snapshot(
     """Snapshot the attrs of every entity (but not schedules, see test_system_schedules).
 
     The raw config is excluded, as its useful parts are already in the other attrs. So
-    are the last_fetched/rcvd/sent attrs, as they vary by run.
+    are the last_fetched/last_sent attrs, as they vary by run.
     """
 
     freezer.move_to("2025-01-01T00:00:00+00:00")

@@ -54,7 +54,7 @@ async def test_schedule_not_fetched(
 ) -> None:
     """Test the schedule attrs raise NotFetchedError until get_schedule() is called."""
 
-    assert zone._schedule_last_rcvd is None
+    assert zone._schedule_last_fetched is None
 
     with pytest.raises(exc.NotFetchedError) as exc_info:
         _ = zone.schedule
@@ -103,7 +103,7 @@ async def test_get_schedule_failures(
         await zone.get_schedule()
 
     assert type(err.value) is expected
-    assert zone._schedule_last_rcvd is None
+    assert zone._schedule_last_fetched is None
 
 
 async def test_empty_schedule(
@@ -119,7 +119,7 @@ async def test_empty_schedule(
     ):
         assert await zone.get_schedule() == []
 
-    assert zone._schedule_last_rcvd == dt(2025, 1, 1, tzinfo=UTC)
+    assert zone._schedule_last_fetched == dt(2025, 1, 1, tzinfo=UTC)
     assert zone.schedule == []
     assert zone.this_switchpoint is None
     assert zone.next_switchpoint is None
@@ -140,7 +140,7 @@ async def test_invalid_schedule_not_stored(
 
     schedule = await fetched.get_schedule()
     switchpoints = (fetched.this_switchpoint, fetched.next_switchpoint)
-    last_fetched = fetched._schedule_last_rcvd
+    last_fetched = fetched._schedule_last_fetched
     assert last_fetched is not None
 
     with (
@@ -160,9 +160,9 @@ async def test_invalid_schedule_not_stored(
 
     assert fetched.schedule == schedule
     assert (fetched.this_switchpoint, fetched.next_switchpoint) == switchpoints
-    assert fetched._schedule_last_rcvd == last_fetched
+    assert fetched._schedule_last_fetched == last_fetched
 
-    assert unfetched._schedule_last_rcvd is None
+    assert unfetched._schedule_last_fetched is None
     with pytest.raises(exc.NotFetchedError) as exc_info:
         _ = unfetched.schedule
     assert exc_info.value.reason is exc.ClientStateErrorReason.SCHEDULE_NOT_FETCHED
