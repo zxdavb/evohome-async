@@ -32,6 +32,7 @@ from evohomeasync2.schemas.const import (
 )
 from evohomeasync2.schemas.schedule import (
     _cool_setpoint_range,
+    _dhw_states,
     _fan_modes,
     _heat_setpoint_resolution_checker,
     _time_of_day_resolution_checker,
@@ -589,6 +590,36 @@ def test_cool_setpoint_range() -> None:
             (0.0, 99.0),
             (),
         )
+
+
+def test_dhw_states() -> None:
+    """A DHW state should be one of those that the DHW allows."""
+
+    config: Any = user_locations_config_fixture(FIXTURES_V2 / "default")
+    dhw = config[0]["gateways"][0]["temperatureControlSystems"][0]["dhw"]
+
+    _check(
+        _dhw_states(noop, dhw["dhwStateCapabilitiesResponse"]), ("On", "Off"), ("Auto",)
+    )
+
+    # all known systems allow both states, so this config is an invention
+    _check(_dhw_states(camel_to_snake, {"allowed_states": ["on"]}), ("on",), ("off",))
+
+
+def test_factory_dhw_schedule_states() -> None:
+    """A DHW schedule can only have the states that the DHW allows, if given these."""
+
+    dhw = _tcs_config("default")["dhw"]
+    only_on = dhw["dhw_state_capabilities_response"] | {"allowed_states": ["on"]}
+
+    validate = factory_dhw_schedule(Case.PYTHONIC, state_capabilities=only_on)
+    validate(_schedule(1, dhw_state="On"))
+
+    with pytest.raises(vol.MultipleInvalid) as exc_info:
+        validate(_schedule(1, dhw_state="Off"))
+    assert exc_info.value.path[-1] == "dhw_state"
+
+    factory_dhw_schedule(Case.PYTHONIC)(_schedule(1, dhw_state="Off"))
 
 
 def test_fan_modes() -> None:

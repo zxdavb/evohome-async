@@ -9,11 +9,15 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from _evohome.helpers import convert_keys_to_snake_case
+from _evohome.helpers import Case, convert_keys_to_snake_case
 from evohomeasync2 import exceptions as exc
 from evohomeasync2.const import DayOfWeek
-from evohomeasync2.schemas.schedule import TCC_GET_DHW_SCHEDULE, TCC_GET_ZON_SCHEDULE
-from evohomeasync2.zone import Zone, _dt_to_dow_and_tod, _find_switchpoints
+from evohomeasync2.schemas.schedule import (
+    TCC_GET_DHW_SCHEDULE,
+    TCC_GET_ZON_SCHEDULE,
+    factory_zon_schedule,
+)
+from evohomeasync2.zone import _dt_to_dow_and_tod, _find_switchpoints
 from tests.fakes import JsonObjectType, load_fixture
 
 if TYPE_CHECKING:
@@ -160,8 +164,9 @@ def test_find_switchpoints() -> None:
 
 
 def _schedule() -> list[EvoZonScheduleDayOfWeekT]:
-    """Return SCHEDULE's days, as validated by the zone's schema (so typed)."""
-    return Zone.SCH_SCHEDULE(SCHEDULE)["daily_schedules"]
+    """Return SCHEDULE's days, as validated by the schema of a zone (so typed)."""
+    validate = factory_zon_schedule(Case.PYTHONIC, enforce_days_of_week=True)
+    return validate(SCHEDULE)["daily_schedules"]
 
 
 def test_find_switchpoints_within_its_first_minute() -> None:

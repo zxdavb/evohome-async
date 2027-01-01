@@ -57,6 +57,7 @@ import json
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Final
 
+import probatio as vol
 import pytest
 
 from evohomeasync2 import (
@@ -90,6 +91,8 @@ if TYPE_CHECKING:
 
 
 TASK: Final[TccTaskResponseT] = {"id": "1668279943"}
+
+_SWITCHPOINT: Final = {"heatSetpoint": 20.0, "timeOfDay": "06:30:00"}
 
 URL_ZON_SCHEDULE: Final = f"{URL_BASE_V2}/temperatureZone/{ZON_ID}/schedule"
 URL_DHW_SCHEDULE: Final = f"{URL_BASE_V2}/domesticHotWater/{DHW_ID}/schedule"
@@ -203,6 +206,78 @@ async def test_schedule_days_missing(
 
     await check(zone, URL_ZON_SCHEDULE, ZON_SCHEDULE["dailySchedules"])
     await check(dhw, URL_DHW_SCHEDULE, DHW_SCHEDULE["dailySchedules"])
+
+
+@pytest.mark.parametrize(
+    ("switchpoints", "where"),
+    [
+        pytest.param([], "switchpoints", id="too_few"),  # the minimum is 1
+        pytest.param(
+            [{"heatSetpoint": 20.0, "timeOfDay": f"{h:02}:00:00"} for h in range(7)],
+            "switchpoints",  # the maximum is 6
+            id="too_many",
+        ),
+        pytest.param(
+            [{"heatSetpoint": 4.5, "timeOfDay": "06:30:00"}],
+            "heat_setpoint",  # the minimum is 5.0 (but for some other zones, is 4.5)
+            id="too_cold",
+        ),
+    ],
+)
+async def test_zone_schedule_limits(
+    zone: Zone,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+    switchpoints: list[object],
+    where: str,
+) -> None:
+    """A schedule beyond the zone's limits can be got, but there's a warning if set."""
+
+    days = [
+        {"dayOfWeek": day, "switchpoints": switchpoints if i == 0 else [_SWITCHPOINT]}
+        for i, day in enumerate(TccDayOfWeek)
+    ]
+    mock.get(URL_ZON_SCHEDULE, payload={"dailySchedules": days})
+    mock.put(URL_ZON_SCHEDULE, status=HTTPStatus.CREATED, payload=TASK)
+
+    schedule = await zone.get_schedule()
+    assert "failed validation" not in caplog.text
+
+    with pytest.raises(vol.Invalid, match=where):
+        zone.SCH_SCHEDULE({"daily_schedules": schedule})
+
+    await zone.set_schedule(schedule)
+    assert "payload failed validation" in caplog.text
+
+
+@pytest.mark.parametrize("num_switchpoints", [0, 7])  # the limits are 1-6
+async def test_dhw_schedule_limits(
+    dhw: HotWater,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+    num_switchpoints: int,
+) -> None:
+    """A schedule beyond the DHW's limits can be got, but there's a warning if set."""
+
+    switchpoints = [{"dhwState": "On", "timeOfDay": f"{h:02}:00:00"} for h in range(7)]
+    days = [
+        {
+            "dayOfWeek": day,
+            "switchpoints": switchpoints[: num_switchpoints if i == 0 else 1],
+        }
+        for i, day in enumerate(TccDayOfWeek)
+    ]
+    mock.get(URL_DHW_SCHEDULE, payload={"dailySchedules": days})
+    mock.put(URL_DHW_SCHEDULE, status=HTTPStatus.CREATED, payload=TASK)
+
+    schedule = await dhw.get_schedule()
+    assert "failed validation" not in caplog.text
+
+    with pytest.raises(vol.Invalid, match="switchpoints"):
+        dhw.SCH_SCHEDULE({"daily_schedules": schedule})
+
+    await dhw.set_schedule(schedule)
+    assert "payload failed validation" in caplog.text
 
 
 async def test_zone_get_schedule_not_found(
