@@ -106,7 +106,7 @@ asyncio.run(main("username@gmail.com", "password"))
 }
 ```
 
-A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as some older systems have these.
+A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as some zones have these (e.g. ghost zones).
 
 `ControlSystem.set_schedules()` restores them:
 
@@ -115,7 +115,7 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 
 The format is checked first, including that each schedule has every day of the week (or is empty): if any of it is invalid, `InvalidSetScheduleError` is raised, and nothing is restored.
 
-A schedule that doesn't match is skipped, and a zone/DHW without a schedule is left as it is, each with a warning. `set_schedules()` returns `True` only if every schedule was restored.
+A schedule that doesn't match is skipped, and a zone/DHW without a schedule is left as it is, each with a warning. An empty schedule is skipped too, as the vendor would reject it. `set_schedules()` returns `True` only if every schedule (other than any empty ones) was restored.
 
 > **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 

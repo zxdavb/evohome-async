@@ -63,6 +63,9 @@ class HotWater(_ZoneBase[EvoDhwStatusT, EvoDhwScheduleDayOfWeekT]):
     SCH_SCHEDULE: Validator[EvoDhwScheduleResponseT] = factory_dhw_schedule(
         Case.PYTHONIC
     )
+    SCH_SCHEDULE_PUT: Validator[EvoDhwScheduleResponseT] = factory_dhw_schedule(
+        Case.PYTHONIC, check_days=True
+    )
     SCH_STATUS: Validator[EvoDhwStatusResponseT] = factory_dhw_status(Case.PYTHONIC)
 
     def __init__(self, tcs: ControlSystem, config: EvoDhwConfigResponseT) -> None:

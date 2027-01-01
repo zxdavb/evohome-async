@@ -70,6 +70,32 @@ _GHOST_ZONE_REASONS: Final = (
 )
 
 
+def _skip_empty(schedules: object, /, *, logger: logging.Logger) -> object:
+    """Return a backup of a TCS's schedules, without any that are empty (i.e. no days).
+
+    A zone may have no schedule (e.g. a ghost zone), and so an empty one in a backup, but
+    the vendor would reject it. The backup is yet to be validated, so may be malformed.
+    """
+
+    def is_empty(sch: object) -> bool:
+        if not isinstance(sch, dict) or sch.get(SZ_DAILY_SCHEDULES) != []:
+            return False
+
+        id_ = sch.get(SZ_ZONE_ID) or sch.get(SZ_DHW_ID)
+        logger.warning(f"Ignoring schedule of {id_} ({sch.get(SZ_NAME)}): it is empty")
+        return True
+
+    if not isinstance(schedules, dict):
+        return schedules
+
+    result = {k: v for k, v in schedules.items() if k != SZ_DHW or not is_empty(v)}
+
+    if isinstance(zones := result.get(SZ_ZONES), list):
+        result[SZ_ZONES] = [z for z in zones if not is_empty(z)]
+
+    return result
+
+
 def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     """Return a backup of a TCS's schedules, coerced (e.g. its enums, if from JSON).
 
@@ -519,7 +545,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         """Backup all schedules from the TCS.
 
         A zone/DHW whose schedule can't be retrieved is left out (with a warning), but an
-        empty schedule (i.e. no days) is kept: some (older) systems have these.
+        empty schedule (i.e. no days) is kept: some zones have these (e.g. ghost zones).
         """
 
         @overload
@@ -576,14 +602,18 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         needs no matching (a TCS has 0-1 DHW).
 
         A schedule that has no match is skipped, and a zone/DHW that has no schedule is
-        left as it is (each with a warning).
+        left as it is (each with a warning). An empty schedule (i.e. no days) is treated
+        as no schedule, as the vendor would reject it: it doesn't make the result False.
 
         If any schedule is malformed, will raise an InvalidSetScheduleError before any
         are restored.
         """
 
         # check it all first, so that a malformed schedule can't cause a partial restore
-        schedules = _validate(schedules, match_by_name=bool(match_by_name))
+        schedules = _validate(
+            _skip_empty(schedules, logger=self._logger),
+            match_by_name=bool(match_by_name),
+        )
 
         self._logger.info(
             f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"

@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from .typedefs import EvoTcsSchedulesT
 
 
+# This is only for a backup that is to be restored, so each schedule must have all of
+# its days (an empty one can be in a backup, but is skipped before this is used).
+
 # A zone must have an id or a name, but which of them is needed depends upon how the
 # backup is to be matched, so that is not checked here. Nor is the lack of a DHW's id,
 # as it is needed only if matching by id (a TCS has 0-1 DHW).

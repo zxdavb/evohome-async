@@ -670,7 +670,8 @@ class _ScheduleBase[
 ](ActiveFaultsBase[StatusT]):
     """Provide the base for temperatureZone / domesticHotWater Zones."""
 
-    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]
+    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # to get: is lenient
+    SCH_SCHEDULE_PUT: Validator[_DailySchedulesT[DayT]]  # to set: must have all days
 
     _schedule: list[DayT] | None = None  # None: not fetched, []: there is no schedule
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
@@ -841,7 +842,7 @@ class _ScheduleBase[
             self._auth,
             URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
             json=schedule_,
-            schema=self.SCH_SCHEDULE,
+            schema=self.SCH_SCHEDULE_PUT,
         )
 
         self._schedule = schedule  # NOTE: the comm task may yet fail
@@ -1023,6 +1024,9 @@ class Zone(_ZoneBase[EvoZonStatusT, EvoZonScheduleDayOfWeekT]):
 
     SCH_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
         Case.PYTHONIC
+    )
+    SCH_SCHEDULE_PUT: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
+        Case.PYTHONIC, check_days=True
     )
     SCH_STATUS: Validator[EvoZonStatusResponseT] = factory_zon_status(Case.PYTHONIC)
 

@@ -467,14 +467,17 @@ def test_factory_dhw_schedule_limits() -> None:
 
 @pytest.mark.parametrize("case", Case)
 def test_factory_schedule_days(case: Case) -> None:
-    """A schedule must have each day of the week once, or no days."""
+    """A schedule to be sent must have each day of the week once; others needn't."""
 
     fnc = camel_to_snake if case is Case.PYTHONIC else str
 
-    for validate, switchpoint in (
-        (factory_dhw_schedule(case), {"dhwState": "On"}),
-        (factory_zon_schedule(case), {"heatSetpoint": 20.0}),
+    for factory, switchpoint in (
+        (factory_dhw_schedule, {"dhwState": "On"}),
+        (factory_zon_schedule, {"heatSetpoint": 20.0}),
     ):
+        validate_get = factory(case)
+        validate_put = factory(case, check_days=True)
+
         switchpoints = [
             {fnc(k): v for k, v in (switchpoint | {"timeOfDay": "06:00:00"}).items()}
         ]
@@ -483,17 +486,20 @@ def test_factory_schedule_days(case: Case) -> None:
             for day in TccDayOfWeek
         ]
 
-        for valid in ([], days, days[::-1]):  # the order isn't checked
-            validate({fnc("dailySchedules"): valid})
+        for valid in (days, days[::-1]):  # the order isn't checked
+            validate_get({fnc("dailySchedules"): valid})
+            validate_put({fnc("dailySchedules"): valid})
 
         for invalid in (
+            [],  # e.g. a ghost zone
             days[:1],
             days[:1] + days[2:],  # Mon, Wed-Sun
             [*days, days[0]],
             [*days[:-1], days[0]],  # seven, but Mon twice and no Sun
         ):
+            validate_get({fnc("dailySchedules"): invalid})
             with pytest.raises(vol.Invalid, match="each day of the week once"):
-                validate({fnc("dailySchedules"): invalid})
+                validate_put({fnc("dailySchedules"): invalid})
 
 
 def _zone_configs(fixture: str) -> list[tuple[Case, dict[str, Any]]]:
