@@ -111,7 +111,7 @@ if TYPE_CHECKING:
     _SwitchPoint = tuple[dt, float | str]
     type _ScheduleSwitchpoint = EvoDhwScheduleSwitchpointT | EvoZonScheduleSwitchpointT
 
-    class _DailySchedulesT[DayT](TypedDict):
+    class _BareScheduleT[DayT](TypedDict):
         daily_schedules: list[DayT]
 
     class _AllowedModesT(TypedDict):  # c.f. EvoAllowedSystemModesT, for zones/DHW
@@ -671,11 +671,11 @@ class _ScheduleBase[
 ](ActiveFaultsBase[StatusT]):
     """Provide the base for temperatureZone / domesticHotWater Zones."""
 
-    _SCH_GET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # is lenient
+    _SCH_GET_SCHEDULE: Validator[_BareScheduleT[DayT]]  # is lenient
 
     # these are per instance, as they have the limits from its config
-    _SCH_SET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # must have all days
-    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # an alias of _SCH_SET_SCHEDULE
+    _SCH_SET_SCHEDULE: Validator[_BareScheduleT[DayT]]  # must have all days
+    SCH_SCHEDULE: Validator[_BareScheduleT[DayT]]  # an alias of _SCH_SET_SCHEDULE
 
     _schedule: list[DayT] | None = None  # None: not fetched, []: there is no schedule
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
@@ -751,7 +751,7 @@ class _ScheduleBase[
         self._logger.debug(f"{self}: Getting schedule...")
 
         try:
-            response: _DailySchedulesT[DayT] = await self._auth.get(
+            response: _BareScheduleT[DayT] = await self._auth.get(
                 URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
                 schema=self._SCH_GET_SCHEDULE,
             )
@@ -819,8 +819,12 @@ class _ScheduleBase[
         self._logger.debug(f"{self}: Setting schedule...")
 
         try:
-            days = json.loads(schedule) if isinstance(schedule, str) else schedule
-            schedule_ = self._SCH_SET_SCHEDULE({SZ_DAILY_SCHEDULES: days})
+            daily_schedules = (
+                json.loads(schedule) if isinstance(schedule, str) else schedule
+            )
+            bare_schedule = self._SCH_SET_SCHEDULE(
+                {SZ_DAILY_SCHEDULES: daily_schedules}
+            )
         except (json.JSONDecodeError, vol.Invalid) as err:
             raise exc.InvalidSetScheduleError(
                 f"{self}: Invalid schedule: {err}",
@@ -829,10 +833,12 @@ class _ScheduleBase[
         comm_task = await CommTask.from_put(
             self._auth,
             URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
-            json=schedule_,
+            json=bare_schedule,
         )
 
-        self._schedule = schedule_[SZ_DAILY_SCHEDULES]  # NOTE: the task may yet fail
+        self._schedule = bare_schedule[
+            SZ_DAILY_SCHEDULES
+        ]  # NOTE: the task may yet fail
         self._schedule_last_updated = dt.now(tz=UTC)
         return comm_task
 
