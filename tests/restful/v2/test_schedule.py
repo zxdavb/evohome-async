@@ -53,6 +53,7 @@ SCHEDULE_MISSING), and any other error as is.
 
 from __future__ import annotations
 
+import json
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Final
 
@@ -80,6 +81,8 @@ from .vendor import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from evohomeasync2 import HotWater, Zone
     from evohomeasync2.schemas.account import TccFailureResponseT, TccTaskResponseT
     from evohomeasync2.schemas.schedule import TccZonDayOfWeekT
@@ -168,6 +171,40 @@ async def test_dhw_set_schedule(
     assert task.id == TASK["id"]
 
 
+@pytest.mark.parametrize("num_days", [0, 6])
+async def test_schedule_days_missing(
+    zone: Zone,
+    dhw: HotWater,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+    num_days: int,
+) -> None:
+    """A schedule without all its days can be got, but there's a warning if it is set.
+
+    It is PUT regardless, and is then for the vendor to reject (DayOfWeekMissing).
+    """
+
+    body: list[TccFailureResponseT] = [
+        {"code": TccFailureCode.DAY_OF_WEEK_MISSING, "message": "Day is missing."}
+    ]
+
+    async def check(child: Zone | HotWater, url: str, days: Sequence[object]) -> None:
+        mock.get(url, payload={"dailySchedules": days[:num_days]})
+        mock.put(url, status=HTTPStatus.BAD_REQUEST, payload=body)
+
+        caplog.clear()
+        assert len(await child.get_schedule()) == num_days
+        assert "failed validation" not in caplog.text
+
+        with pytest.raises(ApiCallRejectedError):  # so, it was sent
+            await child.set_schedule(json.dumps(child.schedule))
+
+        assert "payload failed validation" in caplog.text
+
+    await check(zone, URL_ZON_SCHEDULE, ZON_SCHEDULE["dailySchedules"])
+    await check(dhw, URL_DHW_SCHEDULE, DHW_SCHEDULE["dailySchedules"])
+
+
 async def test_zone_get_schedule_not_found(
     zone: Zone,
     mock: AioResponses,
@@ -233,7 +270,7 @@ async def test_get_schedule_not_the_users(
     mock.get(f"{URL_BASE_V2}/userAccount", payload=USR_ACCOUNT)  # and for the PUT
 
     with pytest.raises(ApiCallFailedError) as err:
-        await zone._auth.get(url, schema=zone.SCH_SCHEDULE)
+        await zone._auth.get(url, schema=zone._SCH_GET_SCHEDULE)
 
     assert err.value.status == HTTPStatus.UNAUTHORIZED
 
