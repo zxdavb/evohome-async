@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import UTC, datetime as dt, timedelta as td
 from pathlib import Path
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
@@ -21,6 +22,8 @@ from tests.fakes import FIXTURES_V2 as FIXTURES, PUT_RESPONSE_V2
 if TYPE_CHECKING:
     from collections.abc import Generator
     from unittest.mock import AsyncMock as AsyncMockT
+
+    from freezegun.api import FrozenDateTimeFactory
 
     from evohomeasync2 import Zone
     from evohomeasync2.auth import Auth
@@ -220,3 +223,36 @@ async def test_wait_fails(
         ": has failed"
     )
     assert exc_info.value.reason is ApiCallErrorReason.COMM_TASK_FAILED
+
+
+@pytest.mark.usefixtures("put_requests")
+async def test_put_dtm(
+    zone: Zone,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Check a comm task has the time of its PUT, and that a zone keeps its schedule's."""
+
+    now = dt(2025, 1, 1, tzinfo=UTC)
+    freezer.move_to(now)
+
+    schedule = await zone.get_schedule()
+    last_task = zone._schedule_comm_task
+    assert last_task is None
+
+    task = await zone.set_schedule(schedule)
+    assert zone._schedule_comm_task is task
+
+    freezer.tick(td(minutes=5))
+    assert task.put_dtm == now
+
+    other = await zone.set_temperature(19.5)  # isn't of a schedule
+    assert other.put_dtm == now + td(minutes=5)
+    assert zone._schedule_comm_task is task
+
+
+def test_put_dtm_unknown(
+    auth: Auth,
+) -> None:
+    """Check a comm task that is not from a PUT has no time."""
+
+    assert CommTask(auth, TASK_ID).put_dtm is None

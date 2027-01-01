@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC, abstractmethod
+from datetime import UTC, datetime as dt
 from typing import TYPE_CHECKING, ClassVar, Final, Self
 
 import probatio as vol
@@ -52,16 +53,22 @@ class AbstractCommTask(ABC):
     _STATE_FAILED: ClassVar[StrEnum]
 
     def __init__(
-        self, auth: AbstractAuth, task_id: str, *, put_url: str | None = None
+        self,
+        auth: AbstractAuth,
+        task_id: str,
+        *,
+        put_dtm: dt | None = None,
+        put_url: str | None = None,
     ) -> None:
         """Initialise the comm task (it must already exist).
 
-        The put_url is that of the PUT that created the task (if known), so that the
-        task's errors can say which request has failed.
+        The put_dtm and put_url are those of the PUT that created the task (if known). The
+        latter is so that the task's errors can say which request has failed.
         """
 
         self._auth: Final = auth
         self._id: Final = task_id
+        self._put_dtm: Final = put_dtm
         self._put_url: Final = put_url
 
     @classmethod
@@ -77,6 +84,7 @@ class AbstractCommTask(ABC):
         """Make the PUT (as for `AbstractAuth.put()`), and return its comm task."""
 
         response = await auth.put(url, json, schema=schema)
+        put_dtm = dt.now(tz=UTC)
 
         try:
             comm_task = cls._SCH_TASK(response)
@@ -87,7 +95,12 @@ class AbstractCommTask(ABC):
                 reason=ApiCallErrorReason.COMM_TASK_INVALID,
             ) from err
 
-        return cls(auth, str(comm_task[SZ_ID]), put_url=str(url))  # v1's id is an int
+        return cls(
+            auth,
+            str(comm_task[SZ_ID]),  # v1's id is an int
+            put_dtm=put_dtm,
+            put_url=str(url),
+        )
 
     def __str__(self) -> str:
         """Return a string representation of the comm task (e.g. for messages)."""
@@ -99,6 +112,14 @@ class AbstractCommTask(ABC):
     def id(self) -> str:
         """Return the id of the comm task."""
         return self._id
+
+    @property
+    def put_dtm(self) -> dt | None:
+        """Return when the vendor accepted the PUT (in UTC), or None if not known.
+
+        It is by the client's clock, as the vendor's response has no time.
+        """
+        return self._put_dtm
 
     @abstractmethod
     async def get_state(self) -> StrEnum | str:

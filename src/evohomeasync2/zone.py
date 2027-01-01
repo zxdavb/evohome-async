@@ -680,7 +680,7 @@ class _ScheduleBase[
     # None: not fetched, []: there is no schedule
     _daily_schedules: list[DayT] | None = None
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
-    _schedule_last_sent: dt | None = None  # None: not sent (nor attempted)
+    _schedule_comm_task: CommTask | None = None  # of the last set_schedule()
 
     location: Location  # used to get tzinfo
 
@@ -715,9 +715,8 @@ class _ScheduleBase[
     def schedule_last_sent(self) -> dt | None:
         """Return when a schedule was last sent (in UTC), or None if it never was.
 
-        It is the time of this DHW/zone's last set_schedule(), even if that failed (as the
-        vendor may have the schedule regardless), but not if the schedule was invalid (as
-        it wasn't sent).
+        It is the time of this DHW/zone's last successful set_schedule(): that is, when
+        the vendor accepted the schedule, although its comm task may yet fail.
 
         If it is later than schedule_last_fetched, then the schedule attr may not be what
         the vendor has (e.g. if the comm task failed), until the next get_schedule().
@@ -725,7 +724,9 @@ class _ScheduleBase[
         NOTE: wait for the comm task to end before that get_schedule(). Until then, the
         vendor returns the schedule it was sent, even if the task goes on to fail.
         """
-        return self._schedule_last_sent
+        if self._schedule_comm_task is None:
+            return None
+        return self._schedule_comm_task.put_dtm
 
     @property
     def this_switchpoint(self) -> _SwitchPoint | None:
@@ -852,16 +853,14 @@ class _ScheduleBase[
                 f"{self}: Invalid schedule: {err}",
             ) from err
 
-        try:
-            comm_task = await CommTask.from_put(
-                self._auth,
-                URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
-                json=bare_schedule,
-            )
-        finally:  # even if it fails (e.g. no response), the vendor may have the schedule
-            self._schedule_last_sent = dt.now(tz=UTC)
+        comm_task = await CommTask.from_put(
+            self._auth,
+            URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
+            json=bare_schedule,
+        )
 
         self._daily_schedules = bare_schedule[SZ_DAILY_SCHEDULES]
+        self._schedule_comm_task = comm_task
         return comm_task  # the comm task may yet fail
 
 

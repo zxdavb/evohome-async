@@ -337,16 +337,19 @@ async def test_schedule_last_sent(
     ],
     ids=["no_response", "bad_gateway", "not_a_comm_task"],
 )
+@pytest.mark.usefixtures("put_requests")
 async def test_schedule_last_sent_if_put_fails(
     entity: Zone | HotWater,
     freezer: FrozenDateTimeFactory,
     error: exc.EvohomeError,
 ) -> None:
-    """Test the time is set even if the PUT fails, as the vendor may have the schedule."""
+    """Test the time (and the schedule) is unchanged if the PUT fails."""
 
+    freezer.move_to(_T0)
     schedule = await entity.get_schedule()
+    await entity.set_schedule(json.dumps(schedule))
 
-    freezer.move_to(_T1)
+    freezer.tick(_INTERVAL)
     with (
         patch("evohomeasync2.CommTask.from_put", AsyncMock(side_effect=error)),
         pytest.raises(type(error)),
@@ -354,7 +357,7 @@ async def test_schedule_last_sent_if_put_fails(
         await entity.set_schedule(json.dumps(schedule))
 
     assert entity.schedule == schedule
-    assert entity.schedule_last_sent == _T1
+    assert entity.schedule_last_sent == _T0
 
 
 async def test_schedule_last_sent_if_invalid(
