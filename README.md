@@ -122,6 +122,11 @@ Each of these is skipped, with a warning, and the others are restored:
 
 A zone/DHW without a schedule in the backup is left as it is, also with a warning.
 
+There is also a warning for each of these, but the schedule is still restored:
+
+- a zone that is matched by id, but has another name in the backup (e.g. it has since been renamed)
+- times that are repeated in a day, or that are not a multiple of the timing resolution of the zone/DHW (usually 10 minutes)
+
 The schedules are restored one at a time, waiting for each to finish. This usually takes up to 20 seconds per zone, so it can take minutes. If one fails, there is a warning, and the others are still restored, but if one has no result after 2 minutes, the rest are not attempted. Any other error (e.g. no connection) is raised, and so stops the restore.
 
 `restore_schedules()` returns `True` only if every schedule (other than any empty ones) appears to have been restored. It raises `InvalidSetScheduleError`, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid.
