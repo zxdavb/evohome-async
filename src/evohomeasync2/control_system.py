@@ -70,7 +70,9 @@ _GHOST_ZONE_REASONS: Final = (
 )
 
 
-def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
+def _validate_schedules_wrapper(
+    schedules: object, /, *, match_by_name: bool
+) -> EvoTcsSchedulesT:
     """Return a backup of a TCS's schedules, coerced (e.g. its enums, if from JSON).
 
     Raise an InvalidSetScheduleError if it is malformed, or if any schedule lacks what
@@ -583,7 +585,9 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         """
 
         # check it all first, so that a malformed schedule can't cause a partial restore
-        schedules = _validate(schedules, match_by_name=bool(match_by_name))
+        schedules = _validate_schedules_wrapper(
+            schedules, match_by_name=bool(match_by_name)
+        )
 
         self._logger.info(
             f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"
