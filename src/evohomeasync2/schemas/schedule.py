@@ -34,6 +34,7 @@ from .config import (
     _MAX_HEAT_SETPOINT_UPPER,
     _MIN_HEAT_SETPOINT_LOWER,
     TccDhwScheduleCapabilitiesResponseT,
+    TccDhwStateCapabilitiesResponseT,
     TccZonScheduleCapabilitiesResponseT,
     TccZonSetpointCapabilitiesResponseT,
 )
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
     from evohomeasync2.typedefs import (
         EvoDhwScheduleCapabilitiesT,
         EvoDhwScheduleResponseT,
+        EvoDhwStateCapabilitiesT,
         EvoZonScheduleCapabilitiesT,
         EvoZonScheduleResponseT,
         EvoZonSetpointCapabilitiesT,
@@ -165,7 +167,7 @@ def _days_of_week_checker(
     return check_days_of_week
 
 
-def _dhw_states(  # WIP
+def _dhw_states(
     case_fnc: Callable[[str], str],
     state_capabilities: Mapping[str, Any],
 ) -> vol.In:
@@ -267,14 +269,25 @@ def _factory_dhw_day_of_week(
     schedule_capabilities: TccDhwScheduleCapabilitiesResponseT
     | EvoDhwScheduleCapabilitiesT
     | None = None,
+    state_capabilities: TccDhwStateCapabilitiesResponseT
+    | EvoDhwStateCapabilitiesT
+    | None = None,
 ) -> vol.Schema:
     """Factory for a day of the DHW schedule schema."""
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
 
+    dhw_state_ = (
+        noop  # no limits
+        if state_capabilities is None
+        else _dhw_states(fnc, state_capabilities)
+    )
+
     SCH_GET_SWITCHPOINT_DHW: Final = vol.Schema(
         {
-            vol.Required(fnc(S2_DHW_STATE)): factory_enum(case, TccDhwState),
+            vol.Required(fnc(S2_DHW_STATE)): vol.All(
+                factory_enum(case, TccDhwState), dhw_state_
+            ),
             vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
         },
         extra=vol.PREVENT_EXTRA,
@@ -303,6 +316,7 @@ def factory_dhw_schedule(
     *,
     enforce_days_of_week: bool = ...,
     schedule_capabilities: TccDhwScheduleCapabilitiesResponseT | None = ...,
+    state_capabilities: TccDhwStateCapabilitiesResponseT | None = ...,
 ) -> Validator[TccDhwDailySchedulesT]: ...
 
 
@@ -312,6 +326,7 @@ def factory_dhw_schedule(
     *,
     enforce_days_of_week: bool = ...,
     schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = ...,
+    state_capabilities: EvoDhwStateCapabilitiesT | None = ...,
 ) -> Validator[EvoDhwScheduleResponseT]: ...
 
 
@@ -321,6 +336,7 @@ def factory_dhw_schedule(
     *,
     enforce_days_of_week: bool = ...,
     # no schedule_capabilities, as its casing can't be checked against the case arg
+    # no state_capabilities, as its casing can't be checked against the case arg
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]: ...
 
 
@@ -331,6 +347,9 @@ def factory_dhw_schedule(
     schedule_capabilities: TccDhwScheduleCapabilitiesResponseT
     | EvoDhwScheduleCapabilitiesT
     | None = None,
+    state_capabilities: TccDhwStateCapabilitiesResponseT
+    | EvoDhwStateCapabilitiesT
+    | None = None,
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]:
     """Factory for the DHW schedule schema.
 
@@ -340,12 +359,16 @@ def factory_dhw_schedule(
     With its schedule_capabilities, each day must have a number of switchpoints that is
     valid for that DHW. Times that aren't a multiple of the timing_resolution are valid,
     as the vendor and the controller keep them.
+
+    With its state_capabilities, each DHW state must be one of those that the DHW allows.
     """
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
 
     SCH_DAY: Final = _factory_dhw_day_of_week(
-        case, schedule_capabilities=schedule_capabilities
+        case,
+        schedule_capabilities=schedule_capabilities,
+        state_capabilities=state_capabilities,
     )
 
     daily_schedules_ = (

@@ -75,6 +75,7 @@ class HotWater(_ZoneBase[EvoDhwStatusT, EvoDhwScheduleDayOfWeekT]):
             Case.PYTHONIC,
             enforce_days_of_week=True,
             schedule_capabilities=self.schedule_capabilities,
+            state_capabilities=self.state_capabilities,
         )
         self.SCH_SCHEDULE = self._SCH_SET_SCHEDULE
 

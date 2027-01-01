@@ -606,6 +606,22 @@ def test_dhw_states() -> None:
     _check(_dhw_states(camel_to_snake, {"allowed_states": ["on"]}), ("on",), ("off",))
 
 
+def test_factory_dhw_schedule_states() -> None:
+    """A DHW schedule can only have the states that the DHW allows, if given these."""
+
+    dhw = _tcs_config("default")["dhw"]
+    only_on = dhw["dhw_state_capabilities_response"] | {"allowed_states": ["on"]}
+
+    validate = factory_dhw_schedule(Case.PYTHONIC, state_capabilities=only_on)
+    validate(_schedule(1, dhw_state="On"))
+
+    with pytest.raises(vol.MultipleInvalid) as exc_info:
+        validate(_schedule(1, dhw_state="Off"))
+    assert exc_info.value.path[-1] == "dhw_state"
+
+    factory_dhw_schedule(Case.PYTHONIC)(_schedule(1, dhw_state="Off"))
+
+
 def test_fan_modes() -> None:
     """A fan mode should be one of those that the zone allows."""
 
