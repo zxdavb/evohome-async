@@ -1,4 +1,4 @@
-"""Test the times at which a v2 status/schedule was last fetched.
+"""Test the times at which a v2 status/schedule was last fetched (or submitted).
 
 See also tests/internal/test_v2_status.py, for the tests that need private names.
 """
@@ -295,3 +295,79 @@ async def test_schedule_if_set(
     freezer.tick(_INTERVAL)
     await entity.set_schedule(json.dumps(schedule))
     assert entity.schedule_last_fetched == _T0
+
+
+# Zone/HotWater.schedule_last_submitted...
+
+
+async def test_schedule_last_submitted(
+    put_requests: AsyncMock,
+    entity: Zone | HotWater,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Test the time is None until the first set_schedule(), and only that changes it."""
+
+    freezer.move_to(_T0)
+    schedule = await entity.get_schedule()
+    last_submitted = entity.schedule_last_submitted
+    assert last_submitted is None
+
+    freezer.tick(_INTERVAL)
+    await entity.set_schedule(json.dumps(schedule))
+    put_requests.assert_awaited_once()
+
+    last_submitted = entity.schedule_last_submitted
+    assert last_submitted is not None
+    assert last_submitted == _T1
+    assert last_submitted.tzinfo is UTC
+    assert entity.schedule_last_fetched == _T0
+
+    freezer.tick(_INTERVAL)
+    await entity.get_schedule()
+    assert entity.schedule_last_submitted == _T1
+    assert entity.schedule_last_fetched == _T1 + _INTERVAL
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        exc.ApiConnectionFailedError(_ERR_MSG),
+        exc.ApiCallFailedError(_ERR_MSG, status=HTTPStatus.BAD_GATEWAY),
+        exc.CommTaskFailedError(_ERR_MSG),
+    ],
+    ids=["no_response", "bad_gateway", "not_a_comm_task"],
+)
+@pytest.mark.usefixtures("put_requests")
+async def test_schedule_last_submitted_if_put_fails(
+    entity: Zone | HotWater,
+    freezer: FrozenDateTimeFactory,
+    error: exc.EvohomeError,
+) -> None:
+    """Test the time (and the schedule) is unchanged if the PUT fails."""
+
+    freezer.move_to(_T0)
+    schedule = await entity.get_schedule()
+    await entity.set_schedule(json.dumps(schedule))
+
+    freezer.tick(_INTERVAL)
+    with (
+        patch("evohomeasync2.CommTask.from_put", AsyncMock(side_effect=error)),
+        pytest.raises(type(error)),
+    ):
+        await entity.set_schedule(json.dumps(schedule))
+
+    assert entity.schedule == schedule
+    assert entity.schedule_last_submitted == _T0
+
+
+async def test_schedule_last_submitted_if_invalid(
+    put_requests: AsyncMock,
+    entity: Zone | HotWater,
+) -> None:
+    """Test the time is unchanged if the schedule is invalid, as it isn't sent."""
+
+    with pytest.raises(exc.InvalidSetScheduleError):
+        await entity.set_schedule([])
+
+    put_requests.assert_not_awaited()
+    assert entity.schedule_last_submitted is None

@@ -128,6 +128,8 @@ The schedules are restored one at a time, waiting for each to finish. This usual
 
 > **NOTE:** even `True` is not proof that the controller has the schedules. If it is off (but its gateway is on), the vendor accepts them, but they are lost, and it may take 15 minutes for the vendor to notice. To be sure, check a schedule on the controller's screen.
 
+> **NOTE:** the library doesn't get a schedule again after it is sent, so if its restore failed, the `schedule` attribute of that zone/DHW is not what the vendor has. If its `schedule_last_submitted` is later than its `schedule_last_fetched`, use `get_schedule()`, but only once the restore has finished.
+
 > **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 
 ## The vendor's rate limits
