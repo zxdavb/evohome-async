@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import UTC, datetime as dt
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Final, overload
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from .typedefs import (
         EvoAllowedSystemModesT,
         EvoDhwScheduleDayOfWeekT,
+        EvoScheduleZoneT,
         EvoSetSystemModeT,
         EvoSystemModeStatusT,
         EvoTcsConfigResponseT,
@@ -97,27 +99,40 @@ def _validate_schedules_wrapper(schedules: object, /) -> EvoTcsSchedulesT:
 def _match_schedules(
     tcs: ControlSystem, schedules: EvoTcsSchedulesT, /, *, match_by_name: bool
 ) -> tuple[list[tuple[HotWater | Zone, _RestoreFnc | None]], list[str]]:
-    """Return the zones/DHW of a TCS that have a schedule, and what has no match.
+    """Return the zones/DHW of a TCS that have a schedule, and why others don't match.
 
     With each zone/DHW is a function to restore its schedule, or None if it is empty.
 
-    A schedule without the ID/name that it is to be matched by has no match.
+    A schedule without the ID/name that it is to be matched by has no match. Nor does one
+    with an ID/name that isn't unique, as it can't be known which of them is wanted: the
+    vendor's IDs are unique, but zones can share a name, and a backup can be edited.
     """
 
     matched: list[tuple[HotWater | Zone, _RestoreFnc | None]] = []
     unmatched: list[str] = []
 
+    def sch_key(sch: EvoScheduleZoneT) -> str | None:
+        return sch.get(SZ_NAME) if match_by_name else sch.get(SZ_ZONE_ID)
+
     zones = tcs.zone_by_name if match_by_name else tcs.zone_by_id
 
-    for sch in schedules[SZ_ZONES]:
-        key = sch.get(SZ_NAME) if match_by_name else sch.get(SZ_ZONE_ID)
+    num_zones = Counter(zone.name if match_by_name else zone.id for zone in tcs.zones)
+    num_schs = Counter(sch_key(sch) for sch in schedules[SZ_ZONES])
 
-        if key is not None and (zone := zones.get(key)) is not None:
+    for sch in schedules[SZ_ZONES]:
+        key = sch_key(sch)
+        label = f"{sch.get(SZ_ZONE_ID)} ({sch.get(SZ_NAME)})"
+
+        if key is None or (zone := zones.get(key)) is None:
+            unmatched.append(f"{label}: it has no match")
+        elif num_zones[key] > 1:
+            unmatched.append(f"{label}: its name is that of {num_zones[key]} zones")
+        elif num_schs[key] > 1:
+            unmatched.append(f"{label}: its zone has {num_schs[key]} schedules")
+        else:
             zon_days = sch[SZ_DAILY_SCHEDULES]
             restore = partial(zone.set_schedule, zon_days) if zon_days else None
             matched.append((zone, restore))
-        else:
-            unmatched.append(f"{sch.get(SZ_ZONE_ID)} ({sch.get(SZ_NAME)})")
 
     if (dhw_sch := schedules.get(SZ_DHW)) is not None:
         dhw = tcs.hotwater
@@ -128,7 +143,7 @@ def _match_schedules(
                 (dhw, partial(dhw.set_schedule, dhw_days) if dhw_days else None)
             )
         else:
-            unmatched.append(f"DHW {dhw_sch.get(SZ_DHW_ID)}")
+            unmatched.append(f"DHW {dhw_sch.get(SZ_DHW_ID)}: it has no match")
 
     return matched, unmatched
 
@@ -676,6 +691,8 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         Each of these is skipped, with a warning, and the others are restored:
         - a schedule that has no match, or is invalid for its zone/DHW: the result will
           be False
+        - schedules with the same ID (or name, if matching by name), or with a name that
+          zones share, as their match is ambiguous: the result will be False
         - an empty schedule (i.e. no days), as the vendor would reject it: this doesn't
           affect the result, as a zone may have no schedule
 
@@ -712,20 +729,22 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
         if not matched:
             raise exc.InvalidSetScheduleError(
-                f"Invalid schedules: none match a zone/DHW of {self.id} by"
+                f"Invalid schedules: none match exactly one zone/DHW of {self.id} by"
                 f" {'name' if match_by_name else 'ID'}, consider matching by"
                 f" {'ID' if match_by_name else 'name'}",
                 reason=RequestErrorReason.SCHEDULE_UNMATCHED,
             )
 
-        for label in unmatched:
-            self._logger.warning(f"Ignoring schedule of {label}: it has no match")
+        for label_and_why in unmatched:
+            self._logger.warning(f"Ignoring schedule of {label_and_why}")
 
         matched_ids = {child.id for child, _ in matched}
         children: list[HotWater | Zone] = [*self.zones, *filter(None, [self.hotwater])]
 
         for child in [c for c in children if c.id not in matched_ids]:
-            self._logger.warning(f"No schedule for {child.id} ({child.name})")
+            self._logger.warning(
+                f"No schedule to restore for {child.id} ({child.name})"
+            )
 
         to_restore: list[tuple[HotWater | Zone, _RestoreFnc]] = []
 

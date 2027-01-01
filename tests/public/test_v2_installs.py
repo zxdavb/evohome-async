@@ -158,10 +158,13 @@ async def test_system_schedules(
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
 
+    names = [sch["name"] for sch in schedules["zones"]]
+    is_shared = len(set(names)) < len(names)  # the zones of system_004 share a name
+
     for match_by_name in (False, True):
-        if schedules["zones"] or "dhw" in schedules:
+        if (names or "dhw" in schedules) and not (match_by_name and is_shared):
             assert await tcs.restore_schedules(schedules, match_by_name=match_by_name)
-        else:  # none are valid, e.g. system_006
+        else:  # none are valid (e.g. system_006), or none can be matched
             with pytest.raises(exc.InvalidSetScheduleError):
                 await tcs.restore_schedules(schedules, match_by_name=match_by_name)
 

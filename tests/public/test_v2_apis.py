@@ -321,6 +321,54 @@ async def test_restore_schedules_unmatched(
     assert "Ignoring schedule of 1234567" in caplog.text
 
 
+@pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
+async def test_restore_schedules_repeated(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    match_by_name: bool,
+) -> None:
+    """If a zone has two schedules, neither is sent, and the result is False."""
+
+    backup = await tcs.backup_schedules()
+    backup["zones"].append(backup["zones"][0])
+
+    assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is False
+
+    assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
+    assert not any(tcs.zones[0].id in str(c) for c in put_requests.await_args_list)
+
+    msgs = [r.message for r in caplog.records if "2 schedules" in r.message]
+    label = f"{tcs.zones[0].id} ({tcs.zones[0].name})"
+    assert msgs == [f"Ignoring schedule of {label}: its zone has 2 schedules"] * 2
+
+
+async def test_restore_schedules_shared_name(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Zones that share a name can have schedules restored by ID, but not by name."""
+
+    first, second = tcs.zones[:2]
+    second.status["name"] = first.name
+
+    backup = await tcs.backup_schedules()
+
+    assert await tcs.restore_schedules(backup, match_by_name=True) is False
+
+    assert put_requests.await_count == len(tcs.zones) - 1  # all but two, and the DHW
+    for zone in (first, second):
+        assert not any(zone.id in str(c) for c in put_requests.await_args_list)
+        assert f"{zone.id} ({zone.name}): its name is that of 2 zones" in caplog.text
+
+    put_requests.reset_mock()
+
+    assert await tcs.restore_schedules(backup) is True
+    assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
+
+
 async def test_restore_schedules_unmatched_invalid(
     put_requests: AsyncMock,
     tcs: ControlSystem,
@@ -351,8 +399,8 @@ async def test_restore_schedules_partial(
     assert await tcs.restore_schedules(backup) is True
 
     put_requests.assert_awaited_once()
-    assert f"No schedule for {dhw.id}" in caplog.text
-    assert f"No schedule for {zone.id}" not in caplog.text
+    assert f"No schedule to restore for {dhw.id}" in caplog.text
+    assert f"No schedule to restore for {zone.id}" not in caplog.text
 
 
 async def test_get_schedules_omits_missing(

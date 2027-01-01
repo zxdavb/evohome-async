@@ -116,6 +116,7 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 Each of these is skipped, with a warning, and the others are restored:
 
 - a schedule that has no match
+- schedules with the same id (or name, if matching by name), or with a name that zones share, as their match is ambiguous
 - a schedule that is invalid for its zone/DHW: it must have every day of the week, and be within the limits of that zone/DHW (e.g. its minimum temperature)
 - an empty schedule, as the vendor would reject it
 
