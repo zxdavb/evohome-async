@@ -109,7 +109,7 @@ if TYPE_CHECKING:
     _SwitchPoint = tuple[dt, float | str]
     type _ScheduleSwitchpoint = EvoDhwScheduleSwitchpointT | EvoZonScheduleSwitchpointT
 
-    class _DailySchedulesT[DayT](TypedDict):
+    class _BareScheduleT[DayT](TypedDict):
         daily_schedules: list[DayT]
 
     class _AllowedModesT(TypedDict):  # c.f. EvoAllowedSystemModesT, for zones/DHW
@@ -670,11 +670,11 @@ class _ScheduleBase[
 ](ActiveFaultsBase[StatusT]):
     """Provide the base for temperatureZone / domesticHotWater Zones."""
 
-    _SCH_GET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # is lenient
+    _SCH_GET_SCHEDULE: Validator[_BareScheduleT[DayT]]  # is lenient
 
     # these are per instance, as they have the limits from its config
-    _SCH_SET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # must have all days
-    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # an alias of _SCH_SET_SCHEDULE
+    _SCH_SET_SCHEDULE: Validator[_BareScheduleT[DayT]]  # must have all days
+    SCH_SCHEDULE: Validator[_BareScheduleT[DayT]]  # an alias of _SCH_SET_SCHEDULE
 
     _schedule: list[DayT] | None = None  # None: not fetched, []: there is no schedule
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
@@ -750,7 +750,7 @@ class _ScheduleBase[
         self._logger.debug(f"{self}: Getting schedule...")
 
         try:
-            response: _DailySchedulesT[DayT] = await self._auth.get(
+            response: _BareScheduleT[DayT] = await self._auth.get(
                 URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
                 schema=self._SCH_GET_SCHEDULE,
             )
@@ -839,12 +839,12 @@ class _ScheduleBase[
                 f"{self}: Invalid schedule: {type(schedule)} is not JSON serializable",
             )
 
-        schedule_ = {SZ_DAILY_SCHEDULES: schedule}
+        bare_schedule = {SZ_DAILY_SCHEDULES: schedule}
 
         comm_task = await CommTask.from_put(
             self._auth,
             URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
-            json=schedule_,
+            json=bare_schedule,
             schema=self._SCH_SET_SCHEDULE,
         )
 
