@@ -223,6 +223,14 @@ def auth_get(
     return recording_get
 
 
+def _get_comm_task[T](url: str, schema: Validator[T]) -> T:
+    """Return the comm task of any PUT (see PUT_RESPONSE_V2), as having succeeded."""
+
+    # f"commTasks?commTaskId={task_id}"
+    task_id = url.rsplit("=", maxsplit=1)[-1]
+    return schema({"commtask_id": task_id, "state": "Succeeded"})
+
+
 def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
     """Return a mock of Auth.get() for both v1 and v2 API."""
 
@@ -275,7 +283,9 @@ def _auth_get(fixture: Path) -> Callable[[Any, str, Validator[Any]], Any]:
         schema: Validator[T],
     ) -> T:
         try:
-            return _get(url, schema)
+            return (
+                _get_comm_task(url, schema) if "commTasks" in url else _get(url, schema)
+            )
         except vol.Invalid as err:  # as does Auth.get()
             raise exc.BadApiResponseError(
                 f"GET {url}: response is invalid: {err}"

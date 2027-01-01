@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime as dt
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Final, overload
@@ -66,6 +67,9 @@ if TYPE_CHECKING:
     type _RestoreFnc = Callable[[], Awaitable[CommTask]]
 
 
+# a schedule usually takes up to 20 seconds, but it may be queued behind other comm tasks
+_RESTORE_TIMEOUT: Final = 120  # seconds, for each schedule
+
 # a zone with either of these is a ghost zone, and is ignored (with a warning)
 _GHOST_ZONE_REASONS: Final = (
     ResponseErrorReason.ZONE_MODEL_UNKNOWN,
@@ -127,6 +131,66 @@ def _match_schedules(
             unmatched.append(f"DHW {dhw_sch.get(SZ_DHW_ID)}")
 
     return matched, unmatched
+
+
+async def _restore_each(
+    to_restore: list[tuple[HotWater | Zone, _RestoreFnc]],
+    /,
+    *,
+    logger: logging.Logger,
+) -> tuple[int, int]:
+    """Restore each schedule in turn, waiting for its comm task to end.
+
+    Return how many were sent, and how many of those appear to have been restored.
+
+    Raise an InvalidSetScheduleError if none were sent, as all are invalid.
+    """
+
+    num_sent = num_restored = 0
+    invalid: list[str] = []
+
+    for i, (child, restore) in enumerate(to_restore, start=1):
+        label = f"{child.id} ({child.name})"
+
+        try:
+            comm_task = await restore()
+        except exc.InvalidSetScheduleError as err:  # so, it wasn't sent
+            logger.warning(f"Ignoring schedule of {label}: {err}")
+            invalid.append(str(err))
+            continue
+        except (exc.ApiCallRejectedError, exc.CommTaskFailedError) as err:
+            logger.warning(f"Failed to restore schedule of {label}: {err}")
+            num_sent += 1
+            continue
+
+        num_sent += 1
+
+        try:
+            async with asyncio.timeout(_RESTORE_TIMEOUT):
+                await comm_task.wait()
+        except exc.CommTaskFailedError as err:
+            logger.warning(f"Failed to restore schedule of {label}: {err}")
+        except exc.EvohomeError as err:
+            # if it would recur, the next PUT will raise
+            logger.warning(f"Unable to confirm restore of schedule of {label}: {err}")
+        except TimeoutError:  # the gateway does one task at a time
+            logger.warning(
+                f"Unable to confirm restore of schedule of {label}: no result after"
+                f" {_RESTORE_TIMEOUT} seconds"
+            )
+            for other, _ in to_restore[i:]:
+                logger.warning(
+                    f"Ignoring schedule of {other.id} ({other.name}): not attempted"
+                )
+            break
+        else:
+            logger.debug(f"Schedule of {label} appears to have been restored")
+            num_restored += 1
+
+    if invalid and not num_sent:
+        raise exc.InvalidSetScheduleError("; ".join(invalid))
+
+    return num_sent, num_restored
 
 
 class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
@@ -600,7 +664,10 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         *,
         match_by_name: bool | None = None,
     ) -> bool:
-        """Restore schedules to the TCS and return True if all of them were accepted.
+        """Restore schedules to the TCS and return True if all appear to have been restored.
+
+        The schedules are restored one at a time, each waiting for its comm task to end.
+        This usually takes up to 20 seconds per schedule, so it may take minutes.
 
         The default is to match a schedule to its zone/DHW by ID (names are ignored).
         With match_by_name, a zone is matched by name (IDs are ignored), and the DHW
@@ -614,12 +681,25 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
         A zone/DHW that has no schedule in the backup is left as it is, with a warning.
 
+        The result is also False, with a warning, if:
+        - a schedule is rejected by the vendor, or its comm task fails, or can't be
+          followed: the others are still restored
+        - a comm task has not ended after 2 minutes: the others are not attempted, as
+          their tasks would be queued behind it
+
+        Even True is not proof that the controller has the schedules: if it is off, they
+        are lost, although their comm tasks succeed, and the vendor may take 15 minutes
+        to notice.
+
+        Any other error (e.g. no connection, or a rate limit) is raised, and so stops the
+        restore.
+
         Raise an InvalidSetScheduleError, before any are restored, if the backup is
         malformed, if none of its schedules have a match, or if none can be restored as
         they are invalid.
         """
 
-        self._logger.info(
+        self._logger.debug(
             f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"
             f" to {self.id} ({self.location.name})"
         )
@@ -647,29 +727,25 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         for child in [c for c in children if c.id not in matched_ids]:
             self._logger.warning(f"No schedule for {child.id} ({child.name})")
 
-        num_restored = 0
-        invalid: list[str] = []
+        to_restore: list[tuple[HotWater | Zone, _RestoreFnc]] = []
 
         for child, restore in matched:
-            if restore is None:
-                self._logger.warning(
-                    f"Ignoring schedule of {child.id} ({child.name}): it is empty"
-                )
+            if restore is not None:
+                to_restore.append((child, restore))
                 continue
-            try:
-                await restore()
-            except exc.InvalidSetScheduleError as err:  # so, it wasn't sent
-                self._logger.warning(
-                    f"Ignoring schedule of {child.id} ({child.name}): {err}"
-                )
-                invalid.append(str(err))
-            else:
-                num_restored += 1
+            self._logger.warning(
+                f"Ignoring schedule of {child.id} ({child.name}): it is empty"
+            )
 
-        if invalid and not num_restored:
-            raise exc.InvalidSetScheduleError("; ".join(invalid))
+        num_sent, num_restored = await _restore_each(to_restore, logger=self._logger)
 
-        return not (unmatched or invalid)
+        if num_sent:
+            self._logger.debug(
+                f"Schedules: {num_restored} of {len(to_restore)} appear to have been"
+                f" restored to {self.id} ({self.location.name})"
+            )
+
+        return not unmatched and num_restored == len(to_restore)
 
     @deprecated("ControlSystem.get_schedules() is deprecated: use .backup_schedules()")
     async def get_schedules(self) -> EvoTcsSchedulesT:
@@ -686,7 +762,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         *,
         match_by_name: bool | None = None,
     ) -> bool:
-        """Restore schedules to the TCS and return True if all of them were accepted.
+        """Restore schedules to the TCS and return True if all appear to have been restored.
 
         Deprecated: use restore_schedules(), which takes the same arguments.
         """
