@@ -9,7 +9,12 @@ from typing import Any, Final
 import probatio as vol
 import pytest
 
-from _evohome.helpers import TCC_TIMESPAN_REGEX, Case, camel_to_snake
+from _evohome.helpers import (
+    TCC_TIMESPAN_REGEX,
+    Case,
+    camel_to_snake,
+    convert_keys_to_snake_case,
+)
 from evohomeasync2.const import SZ_FAULT_TYPE, SZ_SINCE, FaultType as EvoFaultType
 from evohomeasync2.schemas.account import factory_usr_account
 from evohomeasync2.schemas.config import factory_system_mode, factory_zon_config
@@ -21,9 +26,19 @@ from evohomeasync2.schemas.const import (
     REGEX_TASK_ID,
     REGEX_ZONE_ID,
     S2_FAULT_TYPE,
+    TccDayOfWeek,
     TccFaultType,
 )
+from evohomeasync2.schemas.schedule import (
+    _cool_setpoint_range,
+    _fan_modes,
+    _heat_setpoint_resolution,
+    _time_of_day_resolution,
+    factory_dhw_schedule,
+    factory_zon_schedule,
+)
 from evohomeasync2.schemas.status import factory_active_faults
+from tests.fakes import FIXTURES_V2, user_locations_config_fixture
 
 _KNOWN = "BoilerServiceRequired"
 _UNKNOWN = "NoSuchFaultType"
@@ -315,3 +330,248 @@ def test_factory_system_mode_rejects(
 
     with pytest.raises(vol.Invalid):
         schema(system_mode | timespans)
+
+
+def _schedule(num_switchpoints: int, **switchpoint: object) -> dict[str, Any]:
+    """Return a schedule with a number of switchpoints on Tuesday (and 1 on others)."""
+
+    return {
+        "daily_schedules": [
+            {
+                "day_of_week": camel_to_snake(day),
+                "switchpoints": [
+                    {"time_of_day": f"{6 + i:02}:03:00", **switchpoint}
+                    for i in range(
+                        num_switchpoints if day is TccDayOfWeek.TUESDAY else 1
+                    )
+                ],
+            }
+            for day in TccDayOfWeek
+        ]
+    }
+
+
+def _tcs_config(fixture: str) -> Any:
+    """Return the (pythonic) config of the first TCS of a fixture."""
+
+    config: Any = user_locations_config_fixture(FIXTURES_V2 / fixture)
+    return convert_keys_to_snake_case(config)[0]["gateways"][0][
+        "temperature_control_systems"
+    ][0]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "valid", "invalid"),
+    [
+        ("default", (1, 6), (0, 7)),  # evohome
+        ("system_004", (0, 6), (7,)),  # RoundWireless
+        ("hass_118169", (0, 4), (5,)),  # FocusProWifi
+        ("hass_102815", (0, 7), ()),  # FocusProWifi, without schedule capabilities
+    ],
+)
+def test_factory_zon_schedule_limits(
+    fixture: str,
+    valid: tuple[int, ...],
+    invalid: tuple[int, ...],
+) -> None:
+    """The number of switchpoints that is valid is as per the zone's config."""
+
+    zone = next(
+        z
+        for z in _tcs_config(fixture)["zones"]
+        if fixture != "system_004" or z["model_type"] == "RoundWireless"
+    )
+    validate = factory_zon_schedule(
+        Case.PYTHONIC, schedule_capabilities=zone.get("schedule_capabilities")
+    )
+
+    for num in valid:
+        validate(_schedule(num, heat_setpoint=20.0))
+
+    for num in invalid:
+        with pytest.raises(vol.MultipleInvalid) as exc_info:
+            validate(_schedule(num, heat_setpoint=20.0))
+        assert exc_info.value.path == ["daily_schedules", 1, "switchpoints"]
+
+
+def test_factory_zon_schedule_setpoints() -> None:
+    """The heat setpoints that are valid are as per the zone's config, if given."""
+
+    zone = _tcs_config("hass_118169")["zones"][0]  # 4.5 to 32.0, not evohome's 5.0-35.0
+    validate = factory_zon_schedule(
+        Case.PYTHONIC, setpoint_capabilities=zone["setpoint_capabilities"]
+    )
+
+    for setpoint in (4.5, 32.0):
+        validate(_schedule(1, heat_setpoint=setpoint))
+
+    for setpoint in (4.0, 32.5):
+        with pytest.raises(vol.MultipleInvalid) as exc_info:
+            validate(_schedule(1, heat_setpoint=setpoint))
+        assert exc_info.value.path[-1] == "heat_setpoint"
+
+    # it is only for a schedule that is to be sent: one received has a wider range
+    factory_zon_schedule(Case.PYTHONIC)(_schedule(1, heat_setpoint=32.5))
+
+
+def test_factory_schedule_limits_vendor_casing() -> None:
+    """The casing of the capabilities is as per the case of the schema."""
+
+    tcs: Any = user_locations_config_fixture(FIXTURES_V2 / "default")
+    tcs = tcs[0]["gateways"][0]["temperatureControlSystems"][0]
+
+    def schedule(num_switchpoints: int, **switchpoint: object) -> dict[str, Any]:
+        switchpoints = [{"timeOfDay": "06:00:00", **switchpoint}] * num_switchpoints
+        return {
+            "dailySchedules": [
+                {"dayOfWeek": day, "switchpoints": switchpoints} for day in TccDayOfWeek
+            ]
+        }
+
+    validate_dhw = factory_dhw_schedule(
+        schedule_capabilities=tcs["dhw"]["scheduleCapabilitiesResponse"]
+    )
+    validate_dhw(schedule(6, dhwState="On"))
+    with pytest.raises(vol.Invalid, match="at most 6"):
+        validate_dhw(schedule(7, dhwState="On"))
+
+    validate_zon = factory_zon_schedule(
+        schedule_capabilities=tcs["zones"][0]["scheduleCapabilities"],
+        setpoint_capabilities=tcs["zones"][0]["setpointCapabilities"],
+    )
+    validate_zon(schedule(6, heatSetpoint=5.0))
+    with pytest.raises(vol.Invalid, match="at most 6"):
+        validate_zon(schedule(7, heatSetpoint=5.0))
+    with pytest.raises(vol.Invalid, match="heatSetpoint"):
+        validate_zon(schedule(6, heatSetpoint=4.5))
+
+
+def test_factory_dhw_schedule_limits() -> None:
+    """The number of switchpoints that is valid is as per the DHW's config."""
+
+    schedule_capabilities = _tcs_config("default")["dhw"][
+        "schedule_capabilities_response"
+    ]
+    validate = factory_dhw_schedule(
+        Case.PYTHONIC, schedule_capabilities=schedule_capabilities
+    )
+
+    validate(_schedule(6, dhw_state="On"))
+
+    with pytest.raises(vol.Invalid, match="at most 6"):
+        validate(_schedule(7, dhw_state="On"))
+
+    # it is only for a schedule that is to be sent: any that is received is valid
+    factory_dhw_schedule(Case.PYTHONIC)(_schedule(7, dhw_state="On"))
+
+
+@pytest.mark.parametrize("case", Case)
+def test_factory_schedule_num_days(case: Case) -> None:
+    """A schedule must have all seven days, or none."""
+
+    fnc = camel_to_snake if case is Case.PYTHONIC else str
+
+    for validate, switchpoint in (
+        (factory_dhw_schedule(case), {"dhwState": "On"}),
+        (factory_zon_schedule(case), {"heatSetpoint": 20.0}),
+    ):
+        switchpoints = [
+            {fnc(k): v for k, v in (switchpoint | {"timeOfDay": "06:00:00"}).items()}
+        ]
+        days = [
+            {fnc("dayOfWeek"): fnc(day), "switchpoints": switchpoints}
+            for day in TccDayOfWeek
+        ]
+
+        for valid in ([], days, days[::-1]):  # the order isn't checked
+            validate({fnc("dailySchedules"): valid})
+
+        for invalid in (days[:1], days[:1] + days[2:], [*days, days[0]]):
+            with pytest.raises(vol.Invalid, match="no days, or all seven"):
+                validate({fnc("dailySchedules"): invalid})
+
+
+def _zone_configs(fixture: str) -> list[tuple[Case, dict[str, Any]]]:
+    """Return the config of a fixture's first zone, in each casing."""
+
+    config: Any = user_locations_config_fixture(FIXTURES_V2 / fixture)
+    vendor = config[0]["gateways"][0]["temperatureControlSystems"][0]["zones"][0]
+    pythonic = factory_zon_config(Case.PYTHONIC)(_tcs_config(fixture)["zones"][0])
+
+    return [
+        (Case.VENDOR, vendor),
+        (Case.PYTHONIC, dict(pythonic)),
+    ]
+
+
+def _check(
+    validate: Any, valid: tuple[object, ...], invalid: tuple[object, ...]
+) -> None:
+    """Check which values are valid, and that they're not altered."""
+
+    for value in valid:
+        assert validate(value) == value
+
+    for value in invalid:
+        with pytest.raises(vol.Invalid):
+            validate(value)
+
+
+@pytest.mark.parametrize(
+    ("fixture", "valid", "invalid"),
+    [
+        ("default", ("00:00:00", "06:10:00", "23:50:00"), ("06:15:00", "06:33:00")),
+        ("hass_118169", ("00:00:00", "06:15:00", "23:45:00"), ("06:10:00",)),
+    ],
+    ids=["10_minutes", "15_minutes"],
+)
+def test_time_of_day_resolution(
+    fixture: str, valid: tuple[object, ...], invalid: tuple[object, ...]
+) -> None:
+    """A time of day should be a multiple of the timing resolution."""
+
+    for case, zone in _zone_configs(fixture):
+        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
+        _check(_time_of_day_resolution(case, zone[key]), valid, invalid)
+
+
+def test_heat_setpoint_resolution() -> None:
+    """A heat setpoint should be a multiple of the setpoint value resolution."""
+
+    for case, zone in _zone_configs("default"):  # is 0.5
+        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
+        _check(_heat_setpoint_resolution(case, zone[key]), (5.0, 20.5), (20.1, 20.25))
+
+    # division by 0.1 is inexact, but that must not make a multiple of it invalid
+    _check(
+        _heat_setpoint_resolution(Case.VENDOR, {"setpointValueResolution": 0.1}),
+        tuple(x / 10 for x in range(45, 351)),
+        (20.15, 20.123),
+    )
+
+
+def test_cool_setpoint_range() -> None:
+    """A cool setpoint should be within the zone's limits, if it has them."""
+
+    for case, zone in _zone_configs("hass_102815"):  # is 10.0 to 37.0
+        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
+        _check(_cool_setpoint_range(case, zone[key]), (10.0, 37.0), (9.5, 37.5))
+
+    for case, zone in _zone_configs("default"):  # has no such limits
+        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
+        _check(_cool_setpoint_range(case, zone[key]), (0.0, 99.0), ())
+
+
+def test_fan_modes() -> None:
+    """A fan mode should be one of those that the zone allows."""
+
+    (vendor, zone_v), (pythonic, zone_p) = _zone_configs("hass_102815")  # Auto, On
+
+    _check(
+        _fan_modes(vendor, zone_v["allowedFanModes"]), ("Auto", "On"), ("Circulate",)
+    )
+    _check(
+        _fan_modes(pythonic, zone_p["allowed_fan_modes"]),
+        ("auto", "on"),
+        ("circulate",),
+    )
