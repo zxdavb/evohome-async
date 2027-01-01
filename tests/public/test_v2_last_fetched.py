@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from evohomeasync2 import EvohomeClient, exceptions as exc
+from evohomeasync2 import DayOfWeek, EvohomeClient, HotWater, exceptions as exc
 from evohomeasync2.const import (
     SZ_DAILY_SCHEDULES,
     SZ_DAY_OF_WEEK,
@@ -30,7 +30,7 @@ from tests.fakes import FIXTURES_V2 as FIXTURES, auth_get
 if TYPE_CHECKING:
     from freezegun.api import FrozenDateTimeFactory
 
-    from evohomeasync2 import ControlSystem, HotWater, Location, Zone
+    from evohomeasync2 import ControlSystem, Location, Zone
     from tests.managers import TokenManager
 
 
@@ -277,8 +277,16 @@ async def test_schedule_if_set(
 ) -> None:
     """Test the time is unchanged by set_schedule(), whether or not it was fetched."""
 
-    await entity.set_schedule([])
-    assert entity.schedule == []
+    value = (
+        {"dhw_state": "on"} if isinstance(entity, HotWater) else {"heat_setpoint": 20.0}
+    )
+    days = [
+        {"day_of_week": d, "switchpoints": [value | {"time_of_day": "06:30:00"}]}
+        for d in DayOfWeek
+    ]
+
+    await entity.set_schedule(json.dumps(days))
+    assert entity.schedule == days
     assert entity.schedule_last_fetched is None
 
     freezer.move_to(_T0)

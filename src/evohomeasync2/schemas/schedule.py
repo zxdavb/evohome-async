@@ -141,7 +141,7 @@ def _cool_setpoint_range(  # WIP
 
 def _days_of_week_checker(
     case_fnc: Callable[[str], str],
-) -> Callable[[list[Mapping[str, object]]], list[Mapping[str, object]]]:
+) -> Callable[[list[dict[str, object]]], list[dict[str, object]]]:
     """Factory for a check that a schedule has each day of the week exactly once.
 
     The vendor rejects a schedule with a missing/repeated day.
@@ -149,8 +149,8 @@ def _days_of_week_checker(
 
     # each day is a Tcc*DayOfWeekT or an Evo*ScheduleDayOfWeekT, as per the case_fnc arg
     def check_days_of_week(
-        daily_schedules: list[Mapping[str, object]],
-    ) -> list[Mapping[str, object]]:
+        daily_schedules: list[dict[str, object]],
+    ) -> list[dict[str, object]]:
         """Check that the schedule has each day of the week exactly once.
 
         Return the schedule unchanged, or raise vol.Invalid.
@@ -176,7 +176,7 @@ def _dhw_states(
     return vol.In(state_capabilities[case_fnc(S2_ALLOWED_STATES)])
 
 
-def _fan_modes(  # WIP
+def _fan_modes(
     case_fnc: Callable[[str], str],
     allowed_fan_modes: Sequence[Mapping[str, Any]],
 ) -> vol.In:

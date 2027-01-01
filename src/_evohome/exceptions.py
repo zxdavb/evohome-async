@@ -481,6 +481,8 @@ class RequestErrorReason(StrEnum):
     # other requests
     DATETIME_INVALID = "set_datetime_invalid"  # e.g. a string that is not a datetime
     SCHEDULE_INVALID = "set_schedule_invalid"  # e.g. not JSON (or not serializable)
+    SCHEDULE_UNMATCHED = "set_schedule_unmatched"  # no schedule is of a known zone/DHW
+    SCHEDULES_WRAPPER_INVALID = "set_schedules_wrapper_invalid"  # e.g. has no zones
     TIMEZONE_REQUIRED = "set_timezone_required"  # a datetime is naive (has no tzinfo)
 
 

@@ -48,7 +48,9 @@ With the controller on, it did get a schedule.
 That was an older EvoTouch, with a separate gateway (an RFG100): others may differ.
 
 The client raises an InvalidGetScheduleError for a 400 of the GET (its reason is
-SCHEDULE_MISSING), and any other error as is.
+SCHEDULE_MISSING), and any other error as is. It checks a schedule before it is PUT, and
+raises an InvalidSetScheduleError if the vendor would reject it, or if it is beyond the
+limits in the config of its zone/DHW.
 """
 
 from __future__ import annotations
@@ -66,6 +68,7 @@ from evohomeasync2 import (
     DayOfWeek,
     DhwState,
     InvalidGetScheduleError,
+    InvalidSetScheduleError,
     ResponseErrorReason,
 )
 from evohomeasync2.schemas.const import TccDayOfWeek, TccFailureCode
@@ -182,27 +185,16 @@ async def test_schedule_days_missing(
     caplog: pytest.LogCaptureFixture,
     num_days: int,
 ) -> None:
-    """A schedule without all its days can be got, but there's a warning if it is set.
-
-    It is PUT regardless, and is then for the vendor to reject (DayOfWeekMissing).
-    """
-
-    body: list[TccFailureResponseT] = [
-        {"code": TccFailureCode.DAY_OF_WEEK_MISSING, "message": "Day is missing."}
-    ]
+    """A schedule without all its days can be got, but not set (so there is no PUT)."""
 
     async def check(child: Zone | HotWater, url: str, days: Sequence[object]) -> None:
         mock.get(url, payload={"dailySchedules": days[:num_days]})
-        mock.put(url, status=HTTPStatus.BAD_REQUEST, payload=body)
 
-        caplog.clear()
         assert len(await child.get_schedule()) == num_days
         assert "failed validation" not in caplog.text
 
-        with pytest.raises(ApiCallRejectedError):  # so, it was sent
+        with pytest.raises(InvalidSetScheduleError, match="each day of the week"):
             await child.set_schedule(json.dumps(child.schedule))
-
-        assert "payload failed validation" in caplog.text
 
     await check(zone, URL_ZON_SCHEDULE, ZON_SCHEDULE["dailySchedules"])
     await check(dhw, URL_DHW_SCHEDULE, DHW_SCHEDULE["dailySchedules"])
@@ -231,14 +223,13 @@ async def test_zone_schedule_limits(
     switchpoints: list[object],
     where: str,
 ) -> None:
-    """A schedule beyond the zone's limits can be got, but there's a warning if set."""
+    """A schedule beyond the zone's limits can be got, but not set (so, no PUT)."""
 
     days = [
         {"dayOfWeek": day, "switchpoints": switchpoints if i == 0 else [_SWITCHPOINT]}
         for i, day in enumerate(TccDayOfWeek)
     ]
     mock.get(URL_ZON_SCHEDULE, payload={"dailySchedules": days})
-    mock.put(URL_ZON_SCHEDULE, status=HTTPStatus.CREATED, payload=TASK)
 
     schedule = await zone.get_schedule()
     assert "failed validation" not in caplog.text
@@ -246,8 +237,8 @@ async def test_zone_schedule_limits(
     with pytest.raises(vol.Invalid, match=where):
         zone.SCH_SCHEDULE({"daily_schedules": schedule})
 
-    await zone.set_schedule(schedule)
-    assert "payload failed validation" in caplog.text
+    with pytest.raises(InvalidSetScheduleError, match=where):
+        await zone.set_schedule(schedule)
 
 
 @pytest.mark.parametrize("num_switchpoints", [0, 7])  # the limits are 1-6
@@ -257,7 +248,7 @@ async def test_dhw_schedule_limits(
     caplog: pytest.LogCaptureFixture,
     num_switchpoints: int,
 ) -> None:
-    """A schedule beyond the DHW's limits can be got, but there's a warning if set."""
+    """A schedule beyond the DHW's limits can be got, but not set (so, no PUT)."""
 
     switchpoints = [{"dhwState": "On", "timeOfDay": f"{h:02}:00:00"} for h in range(7)]
     days = [
@@ -268,7 +259,6 @@ async def test_dhw_schedule_limits(
         for i, day in enumerate(TccDayOfWeek)
     ]
     mock.get(URL_DHW_SCHEDULE, payload={"dailySchedules": days})
-    mock.put(URL_DHW_SCHEDULE, status=HTTPStatus.CREATED, payload=TASK)
 
     schedule = await dhw.get_schedule()
     assert "failed validation" not in caplog.text
@@ -276,8 +266,8 @@ async def test_dhw_schedule_limits(
     with pytest.raises(vol.Invalid, match="switchpoints"):
         dhw.SCH_SCHEDULE({"daily_schedules": schedule})
 
-    await dhw.set_schedule(schedule)
-    assert "payload failed validation" in caplog.text
+    with pytest.raises(InvalidSetScheduleError, match="switchpoints"):
+        await dhw.set_schedule(schedule)
 
 
 async def test_zone_get_schedule_not_found(
