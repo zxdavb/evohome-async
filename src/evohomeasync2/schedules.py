@@ -2,7 +2,7 @@
 
 This format is the library's own, not the vendor's (so it isn't in the schemas folder),
 but each schedule within it is as per the vendor's (see: schemas/schedule.py), and is
-validated only by its zone/DHW (see: its SCH_SET_SCHEDULE), not here.
+validated only by its zone/DHW (see: its SCH_SCHEDULE), not here.
 """
 
 from __future__ import annotations

@@ -665,9 +665,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
                 success = False
                 continue
 
-            zon_sch = _validate_child(
-                zone, zone.SCH_SET_SCHEDULE, sch[SZ_DAILY_SCHEDULES]
-            )
+            zon_sch = _validate_child(zone, zone.SCH_SCHEDULE, sch[SZ_DAILY_SCHEDULES])
             zon_schs.append((zone, zon_sch))
 
         if (dhw_sch := schedules.get(SZ_DHW)) is not None:
@@ -681,7 +679,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
                 success = False
             else:
                 valid_sch = _validate_child(
-                    dhw, dhw.SCH_SET_SCHEDULE, dhw_sch[SZ_DAILY_SCHEDULES]
+                    dhw, dhw.SCH_SCHEDULE, dhw_sch[SZ_DAILY_SCHEDULES]
                 )
                 dhw_schs.append((dhw, valid_sch))
 

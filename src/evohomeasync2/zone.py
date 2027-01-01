@@ -670,9 +670,9 @@ class _ScheduleBase[
 ](ActiveFaultsBase[StatusT]):
     """Provide the base for temperatureZone / domesticHotWater Zones."""
 
-    SCH_GET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # is lenient
-    SCH_SET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # must have all days
-    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # an alias of SCH_SET_SCHEDULE
+    _SCH_GET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # is lenient
+    _SCH_SET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # must have all days
+    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # an alias of _SCH_SET_SCHEDULE
 
     _schedule: list[DayT] | None = None  # None: not fetched, []: there is no schedule
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
@@ -750,7 +750,7 @@ class _ScheduleBase[
         try:
             response: _DailySchedulesT[DayT] = await self._auth.get(
                 URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
-                schema=self.SCH_GET_SCHEDULE,
+                schema=self._SCH_GET_SCHEDULE,
             )
 
         except exc.BadApiResponseError as err:  # the schedule failed validation
@@ -843,7 +843,7 @@ class _ScheduleBase[
             self._auth,
             URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
             json=schedule_,
-            schema=self.SCH_SET_SCHEDULE,
+            schema=self._SCH_SET_SCHEDULE,
         )
 
         self._schedule = schedule  # NOTE: the comm task may yet fail
@@ -1023,13 +1023,13 @@ class Zone(_ZoneBase[EvoZonStatusT, EvoZonScheduleDayOfWeekT]):
 
     _TCC_TYPE = TccEntityType.ZON
 
-    SCH_GET_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
+    _SCH_GET_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
         Case.PYTHONIC
     )
-    SCH_SET_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
+    _SCH_SET_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
         Case.PYTHONIC, check_days=True
     )
-    SCH_SCHEDULE: Validator[EvoZonScheduleResponseT] = SCH_SET_SCHEDULE  # an alias
+    SCH_SCHEDULE: Validator[EvoZonScheduleResponseT] = _SCH_SET_SCHEDULE
     SCH_STATUS: Validator[EvoZonStatusResponseT] = factory_zon_status(Case.PYTHONIC)
 
     def __init__(self, tcs: ControlSystem, config: EvoZonConfigResponseT) -> None:
