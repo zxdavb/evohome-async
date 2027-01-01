@@ -476,7 +476,7 @@ def test_factory_schedule_days(case: Case) -> None:
         (factory_zon_schedule, {"heatSetpoint": 20.0}),
     ):
         validate_get = factory(case)
-        validate_put = factory(case, check_days=True)
+        validate_put = factory(case, enforce_days_of_week=True)
 
         switchpoints = [
             {fnc(k): v for k, v in (switchpoint | {"timeOfDay": "06:00:00"}).items()}

@@ -13,9 +13,9 @@ zone/DHW:
 - to get a schedule: the schema is fixed, and has no limits from the config, nor any
   check of its days (e.g. a zone may have no days: this has been seen)
 - to set a schedule: the schema has the same shape, but must have each day of the week
-  (see the check_days arg of the factories), plus the limits of that zone/DHW (see the
-  *_capabilities args), which differ between systems; the casing of these args has to
-  be as per the case arg
+  (see the enforce_days_of_week arg of the factories), plus the limits of that zone/DHW
+  (see the *_capabilities args), which differ between systems; the casing of these args
+  has to be as per the case arg
 
 The TypedDicts are the same for both, as they can't have such limits. The schemas have
 limits that must be met: any that merit only a warning have to be checked elsewhere.
@@ -276,7 +276,7 @@ def _factory_dhw_day_of_week(
 def factory_dhw_schedule(
     case: Literal[Case.VENDOR] = ...,
     *,
-    check_days: bool = ...,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: TccDhwScheduleCapabilitiesResponseT | None = ...,
 ) -> Validator[TccDhwDailySchedulesT]: ...
 
@@ -285,7 +285,7 @@ def factory_dhw_schedule(
 def factory_dhw_schedule(
     case: Literal[Case.PYTHONIC],
     *,
-    check_days: bool = ...,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = ...,
 ) -> Validator[EvoDhwScheduleResponseT]: ...
 
@@ -294,22 +294,23 @@ def factory_dhw_schedule(
 def factory_dhw_schedule(
     case: Case,
     *,
-    check_days: bool = ...,
-    # no schedule_capabilities, as their casing can't be checked against case arg
+    enforce_days_of_week: bool = ...,
+    # no schedule_capabilities, as its casing can't be checked against the case arg
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]: ...
 
 
 def factory_dhw_schedule(
     case: Case = Case.VENDOR,
     *,
-    check_days: bool = False,
+    enforce_days_of_week: bool = False,
     schedule_capabilities: TccDhwScheduleCapabilitiesResponseT
     | EvoDhwScheduleCapabilitiesT
     | None = None,
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]:
     """Factory for the DHW schedule schema.
 
-    With check_days (if it is to be sent), must have each day of the week once.
+    With enforce_days_of_week (if it is to be sent), must have each day of the week
+    once.
 
     With its schedule_capabilities, each day must have a number of switchpoints that is
     valid for that DHW. Times that aren't a multiple of the timing_resolution are valid,
@@ -323,7 +324,7 @@ def factory_dhw_schedule(
     )
 
     days_of_week = (
-        _days_of_week(case) if check_days else vol.Length(min=0)  # no limits
+        _days_of_week(case) if enforce_days_of_week else vol.Length(min=0)  # no limits
     )
 
     return vol.Schema(
@@ -387,7 +388,7 @@ def _factory_zon_day_of_week(
 def factory_zon_schedule(
     case: Literal[Case.VENDOR] = ...,
     *,
-    check_days: bool = ...,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: TccZonScheduleCapabilitiesResponseT | None = ...,
     setpoint_capabilities: TccZonSetpointCapabilitiesResponseT | None = ...,
 ) -> Validator[TccZonDailySchedulesT]: ...
@@ -397,7 +398,7 @@ def factory_zon_schedule(
 def factory_zon_schedule(
     case: Literal[Case.PYTHONIC],
     *,
-    check_days: bool = ...,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: EvoZonScheduleCapabilitiesT | None = ...,
     setpoint_capabilities: EvoZonSetpointCapabilitiesT | None = ...,
 ) -> Validator[EvoZonScheduleResponseT]: ...
@@ -407,16 +408,16 @@ def factory_zon_schedule(
 def factory_zon_schedule(
     case: Case,
     *,
-    check_days: bool = ...,
-    # no schedule_capabilities, as their casing can't be checked against case arg
-    # no setpoint_capabilities, as their casing can't be checked against case arg
+    enforce_days_of_week: bool = ...,
+    # no schedule_capabilities, as its casing can't be checked against the case arg
+    # no setpoint_capabilities, as its casing can't be checked against the case arg
 ) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]: ...
 
 
 def factory_zon_schedule(
     case: Case = Case.VENDOR,
     *,
-    check_days: bool = False,
+    enforce_days_of_week: bool = False,
     schedule_capabilities: TccZonScheduleCapabilitiesResponseT
     | EvoZonScheduleCapabilitiesT
     | None = None,
@@ -426,7 +427,8 @@ def factory_zon_schedule(
 ) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]:
     """Factory for the zone schedule schema.
 
-    With check_days (if it is to be sent), must have each day of the week once.
+    With enforce_days_of_week (if it is to be sent), must have each day of the week
+    once.
 
     With its schedule_capabilities, each day must have a number of switchpoints that is
     valid for that zone. Times that aren't a multiple of the timing_resolution are
@@ -445,7 +447,7 @@ def factory_zon_schedule(
     )
 
     days_of_week = (
-        _days_of_week(case) if check_days else vol.Length(min=0)  # no limits
+        _days_of_week(case) if enforce_days_of_week else vol.Length(min=0)  # no limits
     )
 
     return vol.Schema(
@@ -464,7 +466,7 @@ TCC_GET_DHW_SCHEDULE: Final[Validator[TccDhwDailySchedulesT]] = factory_dhw_sche
 
 # PUT /domesticHotWater/{dhw_id}/schedule
 TCC_PUT_DHW_SCHEDULE: Final[Validator[TccDhwDailySchedulesT]] = factory_dhw_schedule(
-    check_days=True
+    enforce_days_of_week=True
 )
 
 # GET /temperatureZone/{zone_id}/schedule
@@ -472,5 +474,5 @@ TCC_GET_ZON_SCHEDULE: Final[Validator[TccZonDailySchedulesT]] = factory_zon_sche
 
 # PUT /temperatureZone/{zone_id}/schedule
 TCC_PUT_ZON_SCHEDULE: Final[Validator[TccZonDailySchedulesT]] = factory_zon_schedule(
-    check_days=True
+    enforce_days_of_week=True
 )
