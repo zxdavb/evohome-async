@@ -132,6 +132,18 @@ def _repeat_day(backup: Any) -> None:
     days[-1] = days[0]
 
 
+def _too_cold(backup: Any) -> None:
+    day = backup["zones"][-1]["daily_schedules"][0]
+    day["switchpoints"][0]["heat_setpoint"] = 4.5  # some zones allow this, but not it
+
+
+def _too_many_switchpoints(backup: Any) -> None:
+    day = backup["dhw"]["daily_schedules"][0]
+    day["switchpoints"] = [
+        {"dhw_state": "on", "time_of_day": f"{h:02}:00:00"} for h in range(7)
+    ]
+
+
 def _too_hot(backup: Any) -> None:
     day = backup["zones"][-1]["daily_schedules"][0]
     day["switchpoints"][0]["heat_setpoint"] = 99.0
@@ -149,6 +161,8 @@ def _too_hot(backup: Any) -> None:
         (_drop_day, "each day"),
         (_repeat_day, "each day"),
         (_too_hot, "heat_setpoint"),
+        (_too_cold, "heat_setpoint"),
+        (_too_many_switchpoints, "switchpoints"),  # of the DHW, so after the zones
     ],
     ids=[
         "no_days",
@@ -159,6 +173,8 @@ def _too_hot(backup: Any) -> None:
         "missing_day",
         "repeated_day",
         "too_hot",
+        "too_cold",
+        "too_many_switchpoints",
     ],
 )
 async def test_set_schedules_rejects_malformed(
@@ -237,6 +253,20 @@ async def test_set_schedules_unmatched(
     assert "Ignoring schedule of 1234567" in caplog.text
 
 
+async def test_set_schedules_unmatched_invalid(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+) -> None:
+    """A schedule is validated only by its zone/DHW, so not if it has no match."""
+
+    backup = await tcs.get_schedules()
+    _drop_day(backup)
+    backup["zones"][-1]["zone_id"] = "1234567"
+
+    assert await tcs.set_schedules(backup) is False
+    assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
+
+
 async def test_set_schedules_partial(
     put_requests: AsyncMock,
     tcs: ControlSystem,
@@ -280,13 +310,14 @@ async def test_get_schedules_omits_missing(
     assert f"Ignoring {dhw.id}" in caplog.text
 
 
-async def test_schedules_keep_empty(
+async def test_schedules_skip_empty(
     put_requests: AsyncMock,
     tcs: ControlSystem,
     zone: Zone,
     dhw: HotWater,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """An empty schedule is backed up, and restored (some older systems have these)."""
+    """An empty schedule is backed up, but is not restored (the vendor rejects it)."""
 
     with (
         patch.object(zone, "get_schedule", return_value=[]),
@@ -299,7 +330,16 @@ async def test_schedules_keep_empty(
     assert backup["zones"][0]["daily_schedules"] == []
 
     assert await tcs.set_schedules(backup) is True
-    assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
+    assert put_requests.await_count == len(tcs.zones) - 1  # not the zone, nor the DHW
+
+    assert f"Ignoring schedule of {zone.id}" in caplog.text
+    assert f"Ignoring schedule of DHW {dhw.id}" in caplog.text
+
+    for child in (zone, dhw):
+        assert f"No schedule restored to {child.id}" in caplog.text
+
+    assert backup["zones"][0]["daily_schedules"] == []  # the backup is unchanged
+    assert "dhw" in backup
 
 
 # Most of the requests that set_mode() rejects are in test_v2_mode_request_reasons.py
