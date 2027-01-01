@@ -671,6 +671,8 @@ class _ScheduleBase[
     """Provide the base for temperatureZone / domesticHotWater Zones."""
 
     _SCH_GET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # is lenient
+
+    # these are per instance, as they have the limits from its config
     _SCH_SET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # must have all days
     SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # an alias of _SCH_SET_SCHEDULE
 
@@ -1026,10 +1028,6 @@ class Zone(_ZoneBase[EvoZonStatusT, EvoZonScheduleDayOfWeekT]):
     _SCH_GET_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
         Case.PYTHONIC
     )
-    _SCH_SET_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
-        Case.PYTHONIC, enforce_days_of_week=True
-    )
-    SCH_SCHEDULE: Validator[EvoZonScheduleResponseT] = _SCH_SET_SCHEDULE
     SCH_STATUS: Validator[EvoZonStatusResponseT] = factory_zon_status(Case.PYTHONIC)
 
     def __init__(self, tcs: ControlSystem, config: EvoZonConfigResponseT) -> None:
@@ -1047,6 +1045,15 @@ class Zone(_ZoneBase[EvoZonStatusT, EvoZonScheduleDayOfWeekT]):
                 f"{self}: Invalid Zone type '{self.type}' (is it a ghost zone?)",
                 reason=ResponseErrorReason.ZONE_TYPE_UNKNOWN,
             )
+
+        # a schedule that is to be set must also be within the limits of this zone
+        self._SCH_SET_SCHEDULE = factory_zon_schedule(
+            Case.PYTHONIC,
+            enforce_days_of_week=True,
+            schedule_capabilities=self.schedule_capabilities,
+            setpoint_capabilities=self.setpoint_capabilities,
+        )
+        self.SCH_SCHEDULE = self._SCH_SET_SCHEDULE
 
         if self.model not in ZoneModelType:
             self._logger.warning(

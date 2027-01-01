@@ -63,16 +63,20 @@ class HotWater(_ZoneBase[EvoDhwStatusT, EvoDhwScheduleDayOfWeekT]):
     _SCH_GET_SCHEDULE: Validator[EvoDhwScheduleResponseT] = factory_dhw_schedule(
         Case.PYTHONIC
     )
-    _SCH_SET_SCHEDULE: Validator[EvoDhwScheduleResponseT] = factory_dhw_schedule(
-        Case.PYTHONIC, enforce_days_of_week=True
-    )
-    SCH_SCHEDULE: Validator[EvoDhwScheduleResponseT] = _SCH_SET_SCHEDULE
     SCH_STATUS: Validator[EvoDhwStatusResponseT] = factory_dhw_status(Case.PYTHONIC)
 
     def __init__(self, tcs: ControlSystem, config: EvoDhwConfigResponseT) -> None:
         super().__init__(config[SZ_DHW_ID], tcs)
 
         self._config: Final = config
+
+        # a schedule that is to be set must also be within the limits of this DHW
+        self._SCH_SET_SCHEDULE = factory_dhw_schedule(
+            Case.PYTHONIC,
+            enforce_days_of_week=True,
+            schedule_capabilities=self.schedule_capabilities,
+        )
+        self.SCH_SCHEDULE = self._SCH_SET_SCHEDULE
 
     @property  # not strictly static, but library largely assumes so
     def config(self) -> EvoDhwConfigT:

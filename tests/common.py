@@ -157,7 +157,7 @@ def serializable_attrs(
 
     result = {}
     for k in get_property_methods(obj) + list(vars(obj).keys()):
-        if not k.startswith("_") and k not in exclude:
+        if not k.startswith(("_", "SCH_")) and k not in exclude:  # nor any schemas
             try:
                 result[k] = yaml.dump(getattr(obj, k))
             except TypeError:  # non-serializable, e.g. client, gateways, zone_by_name
