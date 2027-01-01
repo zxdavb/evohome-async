@@ -10,10 +10,12 @@ The vendor's convention for well-known strings:
 
 Be lenient with what is received, but check what is sent against the config of its
 zone/DHW:
-- to get a schedule: the schema is fixed, and has no limits from the config
-- to set a schedule: the schema has the same shape, plus the limits of that zone/DHW
-  (see the *_capabilities args of the factories), which differ between systems; the
-  casing of these args has to be as per the case arg
+- to get a schedule: the schema is fixed, and has no limits from the config, nor any
+  check of its days (e.g. a zone may have no days: this has been seen)
+- to set a schedule: the schema has the same shape, but must have each day of the week
+  (see the enforce_days_of_week arg of the factories), plus the limits of that zone/DHW
+  (see the *_capabilities args), which differ between systems; the casing of these args
+  has to be as per the case arg
 
 The TypedDicts are the same for both, as they can't have such limits. The schemas have
 limits that must be met: any that merit only a warning have to be checked elsewhere.
@@ -112,22 +114,15 @@ class TccZonDailySchedulesT(TypedDict):
 # Vendor-native schema factories for schedule URLs
 # - used to validate / coerce data at runtime
 
-
-# a schedule has all seven days, or none (seen for a zone of a non-evohome system)
-_NUM_DAYS: Final = vol.Any(
-    vol.Length(max=0), vol.Length(min=7, max=7), msg="expected no days, or all seven"
-)
-
-
-# checks against the config of a zone/DHW
+# checks of a schedule, most of them against the config of its zone/DHW
 # - only for a schedule that is to be sent (what is received is not checked)
 # - some are not used (yet), but they document what the vendor's config is for
 
 
-# helper functions for schedule validation
+# helper functions, schemas for schedule validation
 #
 def _cool_setpoint_range(  # WIP
-    case: Case,
+    case_fnc: Callable[[str], str],
     setpoint_capabilities: Mapping[str, Any],
 ) -> vol.Range:
     """Factory for a check of a switchpoint's cool setpoint (e.g. 10.0-37.0).
@@ -135,88 +130,123 @@ def _cool_setpoint_range(  # WIP
     Only some zones have these limits (i.e. non-evohome): if not, any value is valid.
     """
 
-    fnc = noop if case is Case.VENDOR else camel_to_snake
-
     return vol.Range(
-        min=setpoint_capabilities.get(fnc(S2_MIN_COOL_SETPOINT)),
-        max=setpoint_capabilities.get(fnc(S2_MAX_COOL_SETPOINT)),
+        min=setpoint_capabilities.get(case_fnc(S2_MIN_COOL_SETPOINT)),
+        max=setpoint_capabilities.get(case_fnc(S2_MAX_COOL_SETPOINT)),
     )
 
 
+def _days_of_week_checker(
+    case_fnc: Callable[[str], str],
+) -> Callable[[list[Mapping[str, object]]], list[Mapping[str, object]]]:
+    """Factory for a check that a schedule has each day of the week exactly once.
+
+    The vendor rejects a schedule with a missing/repeated day.
+    """
+
+    # each day is a Tcc*DayOfWeekT or an Evo*ScheduleDayOfWeekT, as per the case_fnc arg
+    def check_days_of_week(
+        daily_schedules: list[Mapping[str, object]],
+    ) -> list[Mapping[str, object]]:
+        """Check that the schedule has each day of the week exactly once.
+
+        Return the schedule unchanged, or raise vol.Invalid.
+        """
+
+        names = sorted(str(day[case_fnc(S2_DAY_OF_WEEK)]) for day in daily_schedules)
+        if names != sorted(case_fnc(day) for day in TccDayOfWeek):
+            raise vol.Invalid(
+                f"expected each day of the week exactly once, got {names}"
+            )
+
+        return daily_schedules
+
+    return check_days_of_week
+
+
 def _fan_modes(  # WIP
-    case: Case,
+    case_fnc: Callable[[str], str],
     allowed_fan_modes: Sequence[Mapping[str, Any]],
 ) -> vol.In:
     """Factory for a check of a switchpoint's fan mode (e.g. Auto, On; non-evohome)."""
 
-    fnc = noop if case is Case.VENDOR else camel_to_snake
-
-    return vol.In([mode[fnc(S2_FAN_MODE)] for mode in allowed_fan_modes])
+    return vol.In([mode[case_fnc(S2_FAN_MODE)] for mode in allowed_fan_modes])
 
 
 def _heat_setpoint_range(
-    case: Case,
+    case_fnc: Callable[[str], str],
     setpoint_capabilities: Mapping[str, Any],
 ) -> vol.Range:
     """Factory for a check of a switchpoint's heat setpoint (e.g. 5.0-35.0)."""
 
-    fnc = noop if case is Case.VENDOR else camel_to_snake
-
     return vol.Range(
-        min=setpoint_capabilities[fnc(S2_MIN_HEAT_SETPOINT)],
-        max=setpoint_capabilities[fnc(S2_MAX_HEAT_SETPOINT)],
+        min=setpoint_capabilities[case_fnc(S2_MIN_HEAT_SETPOINT)],
+        max=setpoint_capabilities[case_fnc(S2_MAX_HEAT_SETPOINT)],
     )
 
 
-def _heat_setpoint_resolution(
-    case: Case,
+def _heat_setpoint_resolution_checker(
+    case_fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> Callable[[float], float]:
-    """Factory for a check of a switchpoint's heat setpoint (e.g. steps of 0.5)."""
+    """Factory for a check that a heat_setpoint is a multiple of its resolution.
 
-    fnc = noop if case is Case.VENDOR else camel_to_snake
+    For example, if the resolution is 0.1, valid setpoints would be 5.0, 5.1, 5.2, etc.
+    """
 
-    resolution = schedule_capabilities[fnc(S2_SETPOINT_VALUE_RESOLUTION)]
+    resolution = schedule_capabilities[case_fnc(S2_SETPOINT_VALUE_RESOLUTION)]
 
-    def heat_setpoint_resolution(value: float) -> float:
-        steps = value / resolution  # may be inexact, e.g. 20.1 / 0.1
+    def check_heat_setpoint_resolution(val: float) -> float:
+        """Raise if the heat_setpoint is not a multiple of its resolution.
+
+        Return the heat_setpoint unchanged, or raise vol.Invalid.
+        """
+
+        steps = val / resolution  # may be inexact, e.g. 20.1 / 0.1
         if not isclose(steps, round(steps), abs_tol=1e-6):
-            raise vol.Invalid(f"expected a multiple of {resolution}")
-        return value
+            raise vol.Invalid(f"expected a multiple of {resolution}, got {val}")
 
-    return heat_setpoint_resolution
+        return val
+
+    return check_heat_setpoint_resolution
 
 
 def _switchpoints_per_day(
-    case: Case,
+    case_fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> vol.Length:
     """Factory for a check of a day's number of switchpoints (e.g. 1-6, or 0-4)."""
 
-    fnc = noop if case is Case.VENDOR else camel_to_snake
-
     return vol.Length(
-        min=schedule_capabilities[fnc(S2_MIN_SWITCHPOINTS_PER_DAY)],
-        max=schedule_capabilities[fnc(S2_MAX_SWITCHPOINTS_PER_DAY)],
+        min=schedule_capabilities[case_fnc(S2_MIN_SWITCHPOINTS_PER_DAY)],
+        max=schedule_capabilities[case_fnc(S2_MAX_SWITCHPOINTS_PER_DAY)],
     )
 
 
-def _time_of_day_resolution(
-    case: Case,
+def _time_of_day_resolution_checker(
+    case_fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> Callable[[str], str]:
-    """Factory for a check of a switchpoint's time of day (e.g. each 10 minutes)."""
+    """Factory for a check that a time_of_day is a multiple of its resolution.
 
-    fnc = noop if case is Case.VENDOR else camel_to_snake
+    For example, if the resolution is 00:10:00, valid times would be 00:00, 00:10,
+    00:20, etc.
+    """
 
-    resolution = as_timedelta(schedule_capabilities[fnc(S2_TIMING_RESOLUTION)])
+    resolution = as_timedelta(schedule_capabilities[case_fnc(S2_TIMING_RESOLUTION)])
 
-    def time_of_day_resolution(value: str) -> str:
-        if as_timedelta(value) % resolution:
-            raise vol.Invalid(f"expected a multiple of {resolution}")
-        return value
+    def check_time_of_day_resolution(val: str) -> str:
+        """Raise if the time_of_day is not a multiple of its resolution.
 
-    return time_of_day_resolution
+        Return the time_of_day unchanged, or raise vol.Invalid.
+        """
+
+        if as_timedelta(val) % resolution:
+            raise vol.Invalid(f"expected a multiple of {resolution}, got {val}")
+
+        return val
+
+    return check_time_of_day_resolution
 
 
 # domesticHotWater (DHW) schedule schema factories
@@ -240,17 +270,17 @@ def _factory_dhw_day_of_week(
         extra=vol.PREVENT_EXTRA,
     )
 
-    switchpoints_per_day = (
+    switchpoints_ = (
         vol.Length(min=0)  # no limits
         if schedule_capabilities is None
-        else _switchpoints_per_day(case, schedule_capabilities)
+        else _switchpoints_per_day(fnc, schedule_capabilities)
     )
 
     return vol.Schema(
         {
             vol.Required(fnc(S2_DAY_OF_WEEK)): factory_enum(case, TccDayOfWeek),
             vol.Required(fnc(S2_SWITCHPOINTS)): vol.All(
-                [SCH_GET_SWITCHPOINT_DHW], switchpoints_per_day
+                [SCH_GET_SWITCHPOINT_DHW], switchpoints_
             ),
         },
         extra=vol.PREVENT_EXTRA,
@@ -261,6 +291,7 @@ def _factory_dhw_day_of_week(
 def factory_dhw_schedule(
     case: Literal[Case.VENDOR] = ...,
     *,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: TccDhwScheduleCapabilitiesResponseT | None = ...,
 ) -> Validator[TccDhwDailySchedulesT]: ...
 
@@ -269,6 +300,7 @@ def factory_dhw_schedule(
 def factory_dhw_schedule(
     case: Literal[Case.PYTHONIC],
     *,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: EvoDhwScheduleCapabilitiesT | None = ...,
 ) -> Validator[EvoDhwScheduleResponseT]: ...
 
@@ -276,17 +308,24 @@ def factory_dhw_schedule(
 @overload
 def factory_dhw_schedule(
     case: Case,
+    *,
+    enforce_days_of_week: bool = ...,
+    # no schedule_capabilities, as its casing can't be checked against the case arg
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]: ...
 
 
 def factory_dhw_schedule(
     case: Case = Case.VENDOR,
     *,
+    enforce_days_of_week: bool = False,
     schedule_capabilities: TccDhwScheduleCapabilitiesResponseT
     | EvoDhwScheduleCapabilitiesT
     | None = None,
 ) -> Validator[TccDhwDailySchedulesT] | Validator[EvoDhwScheduleResponseT]:
     """Factory for the DHW schedule schema.
+
+    With enforce_days_of_week (if it is to be sent), must have each day of the week
+    once.
 
     With its schedule_capabilities, each day must have a number of switchpoints that is
     valid for that DHW. Times that aren't a multiple of the timing_resolution are valid,
@@ -299,9 +338,15 @@ def factory_dhw_schedule(
         case, schedule_capabilities=schedule_capabilities
     )
 
+    daily_schedules_ = (
+        _days_of_week_checker(fnc)
+        if enforce_days_of_week
+        else vol.Length(min=0)  # no limits
+    )
+
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], _NUM_DAYS),
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], daily_schedules_),
         },
         extra=vol.PREVENT_EXTRA,
     )
@@ -323,33 +368,33 @@ def _factory_zon_day_of_week(
 
     fnc = noop if case is Case.VENDOR else camel_to_snake
 
-    heat_setpoint_range = (
+    heat_setpoint_ = (
         vol.Range(min=_MIN_HEAT_SETPOINT_LOWER, max=_MAX_HEAT_SETPOINT_UPPER)
         if setpoint_capabilities is None
-        else _heat_setpoint_range(case, setpoint_capabilities)
+        else _heat_setpoint_range(fnc, setpoint_capabilities)
     )
 
     SCH_GET_SWITCHPOINT_ZONE: Final = vol.Schema(
         {
             vol.Optional(fnc(S2_COOL_SETPOINT)): float,  # an extrapolation
-            vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(float, heat_setpoint_range),
+            vol.Required(fnc(S2_HEAT_SETPOINT)): vol.All(float, heat_setpoint_),
             vol.Optional(fnc(S2_FAN_MODE)): factory_enum_or_str(case, TccFanMode),  # non-evohome
             vol.Required(fnc(S2_TIME_OF_DAY)): vol.Datetime(format="%H:%M:00"),
         },
         extra=vol.PREVENT_EXTRA,
     )  # fmt: skip
 
-    switchpoints_per_day = (
+    switchpoints_ = (
         vol.Length(min=0)  # no limits
         if schedule_capabilities is None
-        else _switchpoints_per_day(case, schedule_capabilities)
+        else _switchpoints_per_day(fnc, schedule_capabilities)
     )
 
     return vol.Schema(
         {
             vol.Required(fnc(S2_DAY_OF_WEEK)): factory_enum(case, TccDayOfWeek),
             vol.Required(fnc(S2_SWITCHPOINTS)): vol.All(
-                [SCH_GET_SWITCHPOINT_ZONE], switchpoints_per_day
+                [SCH_GET_SWITCHPOINT_ZONE], switchpoints_
             ),
         },
         extra=vol.PREVENT_EXTRA,
@@ -360,6 +405,7 @@ def _factory_zon_day_of_week(
 def factory_zon_schedule(
     case: Literal[Case.VENDOR] = ...,
     *,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: TccZonScheduleCapabilitiesResponseT | None = ...,
     setpoint_capabilities: TccZonSetpointCapabilitiesResponseT | None = ...,
 ) -> Validator[TccZonDailySchedulesT]: ...
@@ -369,6 +415,7 @@ def factory_zon_schedule(
 def factory_zon_schedule(
     case: Literal[Case.PYTHONIC],
     *,
+    enforce_days_of_week: bool = ...,
     schedule_capabilities: EvoZonScheduleCapabilitiesT | None = ...,
     setpoint_capabilities: EvoZonSetpointCapabilitiesT | None = ...,
 ) -> Validator[EvoZonScheduleResponseT]: ...
@@ -377,12 +424,17 @@ def factory_zon_schedule(
 @overload
 def factory_zon_schedule(
     case: Case,
+    *,
+    enforce_days_of_week: bool = ...,
+    # no schedule_capabilities, as its casing can't be checked against the case arg
+    # no setpoint_capabilities, as its casing can't be checked against the case arg
 ) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]: ...
 
 
 def factory_zon_schedule(
     case: Case = Case.VENDOR,
     *,
+    enforce_days_of_week: bool = False,
     schedule_capabilities: TccZonScheduleCapabilitiesResponseT
     | EvoZonScheduleCapabilitiesT
     | None = None,
@@ -391,6 +443,9 @@ def factory_zon_schedule(
     | None = None,
 ) -> Validator[TccZonDailySchedulesT] | Validator[EvoZonScheduleResponseT]:
     """Factory for the zone schedule schema.
+
+    With enforce_days_of_week (if it is to be sent), must have each day of the week
+    once.
 
     With its schedule_capabilities, each day must have a number of switchpoints that is
     valid for that zone. Times that aren't a multiple of the timing_resolution are
@@ -408,9 +463,15 @@ def factory_zon_schedule(
         setpoint_capabilities=setpoint_capabilities,
     )
 
+    daily_schedules_ = (
+        _days_of_week_checker(fnc)
+        if enforce_days_of_week
+        else vol.Length(min=0)  # no limits
+    )
+
     return vol.Schema(
         {
-            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], _NUM_DAYS),
+            vol.Required(fnc(S2_DAILY_SCHEDULES)): vol.All([SCH_DAY], daily_schedules_),
         },
         extra=vol.PREVENT_EXTRA,
     )
@@ -421,8 +482,16 @@ def factory_zon_schedule(
 
 # GET /domesticHotWater/{dhw_id}/schedule
 TCC_GET_DHW_SCHEDULE: Final[Validator[TccDhwDailySchedulesT]] = factory_dhw_schedule()
-TCC_PUT_DHW_SCHEDULE: Final = TCC_GET_DHW_SCHEDULE
+
+# PUT /domesticHotWater/{dhw_id}/schedule
+TCC_PUT_DHW_SCHEDULE: Final[Validator[TccDhwDailySchedulesT]] = factory_dhw_schedule(
+    enforce_days_of_week=True
+)
 
 # GET /temperatureZone/{zone_id}/schedule
 TCC_GET_ZON_SCHEDULE: Final[Validator[TccZonDailySchedulesT]] = factory_zon_schedule()
-TCC_PUT_ZON_SCHEDULE: Final = TCC_GET_ZON_SCHEDULE
+
+# PUT /temperatureZone/{zone_id}/schedule
+TCC_PUT_ZON_SCHEDULE: Final[Validator[TccZonDailySchedulesT]] = factory_zon_schedule(
+    enforce_days_of_week=True
+)

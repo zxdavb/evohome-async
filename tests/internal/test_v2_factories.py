@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime as dt
 from enum import StrEnum
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import probatio as vol
 import pytest
@@ -14,6 +14,7 @@ from _evohome.helpers import (
     Case,
     camel_to_snake,
     convert_keys_to_snake_case,
+    noop,
 )
 from evohomeasync2.const import SZ_FAULT_TYPE, SZ_SINCE, FaultType as EvoFaultType
 from evohomeasync2.schemas.account import factory_usr_account
@@ -32,13 +33,16 @@ from evohomeasync2.schemas.const import (
 from evohomeasync2.schemas.schedule import (
     _cool_setpoint_range,
     _fan_modes,
-    _heat_setpoint_resolution,
-    _time_of_day_resolution,
+    _heat_setpoint_resolution_checker,
+    _time_of_day_resolution_checker,
     factory_dhw_schedule,
     factory_zon_schedule,
 )
 from evohomeasync2.schemas.status import factory_active_faults
 from tests.fakes import FIXTURES_V2, user_locations_config_fixture
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _KNOWN = "BoilerServiceRequired"
 _UNKNOWN = "NoSuchFaultType"
@@ -466,15 +470,18 @@ def test_factory_dhw_schedule_limits() -> None:
 
 
 @pytest.mark.parametrize("case", Case)
-def test_factory_schedule_num_days(case: Case) -> None:
-    """A schedule must have all seven days, or none."""
+def test_factory_schedule_days(case: Case) -> None:
+    """A schedule to be sent must have each day of the week once; others needn't."""
 
     fnc = camel_to_snake if case is Case.PYTHONIC else str
 
-    for validate, switchpoint in (
-        (factory_dhw_schedule(case), {"dhwState": "On"}),
-        (factory_zon_schedule(case), {"heatSetpoint": 20.0}),
+    for factory, switchpoint in (
+        (factory_dhw_schedule, {"dhwState": "On"}),
+        (factory_zon_schedule, {"heatSetpoint": 20.0}),
     ):
+        validate_get = factory(case)
+        validate_put = factory(case, enforce_days_of_week=True)
+
         switchpoints = [
             {fnc(k): v for k, v in (switchpoint | {"timeOfDay": "06:00:00"}).items()}
         ]
@@ -483,24 +490,34 @@ def test_factory_schedule_num_days(case: Case) -> None:
             for day in TccDayOfWeek
         ]
 
-        for valid in ([], days, days[::-1]):  # the order isn't checked
-            validate({fnc("dailySchedules"): valid})
+        for valid in (days, days[::-1]):  # the order isn't checked
+            validate_get({fnc("dailySchedules"): valid})
+            validate_put({fnc("dailySchedules"): valid})
 
-        for invalid in (days[:1], days[:1] + days[2:], [*days, days[0]]):
-            with pytest.raises(vol.Invalid, match="no days, or all seven"):
-                validate({fnc("dailySchedules"): invalid})
+        for invalid in (
+            [],  # a zone may have no schedule
+            days[:1],
+            days[:1] + days[2:],  # Mon, Wed-Sun
+            [*days, days[0]],
+            [*days[:-1], days[0]],  # seven, but Mon twice and no Sun
+        ):
+            validate_get({fnc("dailySchedules"): invalid})
+            with pytest.raises(vol.Invalid, match="each day of the week exactly once"):
+                validate_put({fnc("dailySchedules"): invalid})
 
 
-def _zone_configs(fixture: str) -> list[tuple[Case, dict[str, Any]]]:
-    """Return the config of a fixture's first zone, in each casing."""
+def _zone_configs(
+    fixture: str,
+) -> list[tuple[Callable[[str], str], dict[str, Any]]]:
+    """Return the config of a fixture's first zone, in each casing (with its fnc)."""
 
     config: Any = user_locations_config_fixture(FIXTURES_V2 / fixture)
     vendor = config[0]["gateways"][0]["temperatureControlSystems"][0]["zones"][0]
     pythonic = factory_zon_config(Case.PYTHONIC)(_tcs_config(fixture)["zones"][0])
 
     return [
-        (Case.VENDOR, vendor),
-        (Case.PYTHONIC, dict(pythonic)),
+        (noop, vendor),
+        (camel_to_snake, dict(pythonic)),
     ]
 
 
@@ -530,21 +547,27 @@ def test_time_of_day_resolution(
 ) -> None:
     """A time of day should be a multiple of the timing resolution."""
 
-    for case, zone in _zone_configs(fixture):
-        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
-        _check(_time_of_day_resolution(case, zone[key]), valid, invalid)
+    for fnc, zone in _zone_configs(fixture):
+        _check(
+            _time_of_day_resolution_checker(fnc, zone[fnc("scheduleCapabilities")]),
+            valid,
+            invalid,
+        )
 
 
 def test_heat_setpoint_resolution() -> None:
     """A heat setpoint should be a multiple of the setpoint value resolution."""
 
-    for case, zone in _zone_configs("default"):  # is 0.5
-        key = "scheduleCapabilities" if case is Case.VENDOR else "schedule_capabilities"
-        _check(_heat_setpoint_resolution(case, zone[key]), (5.0, 20.5), (20.1, 20.25))
+    for fnc, zone in _zone_configs("default"):  # is 0.5
+        _check(
+            _heat_setpoint_resolution_checker(fnc, zone[fnc("scheduleCapabilities")]),
+            (5.0, 20.5),
+            (20.1, 20.25),
+        )
 
     # division by 0.1 is inexact, but that must not make a multiple of it invalid
     _check(
-        _heat_setpoint_resolution(Case.VENDOR, {"setpointValueResolution": 0.1}),
+        _heat_setpoint_resolution_checker(noop, {"setpointValueResolution": 0.1}),
         tuple(x / 10 for x in range(45, 351)),
         (20.15, 20.123),
     )
@@ -553,25 +576,29 @@ def test_heat_setpoint_resolution() -> None:
 def test_cool_setpoint_range() -> None:
     """A cool setpoint should be within the zone's limits, if it has them."""
 
-    for case, zone in _zone_configs("hass_102815"):  # is 10.0 to 37.0
-        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
-        _check(_cool_setpoint_range(case, zone[key]), (10.0, 37.0), (9.5, 37.5))
+    for fnc, zone in _zone_configs("hass_102815"):  # is 10.0 to 37.0
+        _check(
+            _cool_setpoint_range(fnc, zone[fnc("setpointCapabilities")]),
+            (10.0, 37.0),
+            (9.5, 37.5),
+        )
 
-    for case, zone in _zone_configs("default"):  # has no such limits
-        key = "setpointCapabilities" if case is Case.VENDOR else "setpoint_capabilities"
-        _check(_cool_setpoint_range(case, zone[key]), (0.0, 99.0), ())
+    for fnc, zone in _zone_configs("default"):  # has no such limits
+        _check(
+            _cool_setpoint_range(fnc, zone[fnc("setpointCapabilities")]),
+            (0.0, 99.0),
+            (),
+        )
 
 
 def test_fan_modes() -> None:
     """A fan mode should be one of those that the zone allows."""
 
-    (vendor, zone_v), (pythonic, zone_p) = _zone_configs("hass_102815")  # Auto, On
+    (_, zone_v), (_, zone_p) = _zone_configs("hass_102815")  # Auto, On
 
+    _check(_fan_modes(noop, zone_v["allowedFanModes"]), ("Auto", "On"), ("Circulate",))
     _check(
-        _fan_modes(vendor, zone_v["allowedFanModes"]), ("Auto", "On"), ("Circulate",)
-    )
-    _check(
-        _fan_modes(pythonic, zone_p["allowed_fan_modes"]),
+        _fan_modes(camel_to_snake, zone_p["allowed_fan_modes"]),
         ("auto", "on"),
         ("circulate",),
     )
