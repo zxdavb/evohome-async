@@ -36,7 +36,7 @@ from .const import (
 )
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .hotwater import HotWater
-from .schedules import SCH_TCS_SCHEDULES
+from .schedules import SCH_SCHEDULES_WRAPPER
 from .schemas.const import TccEntityType
 from .schemas.status import factory_tcs_status
 from .typedefs import EvoTcsStatusT
@@ -70,7 +70,9 @@ _GHOST_ZONE_REASONS: Final = (
 )
 
 
-def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
+def _validate_schedules_wrapper(
+    schedules: object, /, *, match_by_name: bool
+) -> EvoTcsSchedulesT:
     """Return a backup of a TCS's schedules, coerced (e.g. its enums, if from JSON).
 
     Raise an InvalidSetScheduleError if it is malformed, or if any schedule lacks what
@@ -78,7 +80,7 @@ def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     """
 
     try:
-        result = SCH_TCS_SCHEDULES(schedules)
+        result = SCH_SCHEDULES_WRAPPER(schedules)
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
 
@@ -515,7 +517,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
     # these are convenience methods
 
-    async def get_schedules(self) -> EvoTcsSchedulesT:
+    async def backup_schedules(self) -> EvoTcsSchedulesT:
         """Backup all schedules from the TCS.
 
         A zone/DHW whose schedule can't be retrieved is left out (with a warning), but an
@@ -563,7 +565,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
         return schedules
 
-    async def set_schedules(
+    async def restore_schedules(
         self,
         schedules: EvoTcsSchedulesT,
         *,
@@ -583,7 +585,9 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         """
 
         # check it all first, so that a malformed schedule can't cause a partial restore
-        schedules = _validate(schedules, match_by_name=bool(match_by_name))
+        schedules = _validate_schedules_wrapper(
+            schedules, match_by_name=bool(match_by_name)
+        )
 
         self._logger.info(
             f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"
@@ -636,3 +640,24 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
                 )
 
         return success
+
+    @deprecated("ControlSystem.get_schedules() is deprecated: use .backup_schedules()")
+    async def get_schedules(self) -> EvoTcsSchedulesT:
+        """Backup all schedules from the TCS.
+
+        Deprecated: use backup_schedules().
+        """
+        return await self.backup_schedules()
+
+    @deprecated("ControlSystem.set_schedules() is deprecated: use .restore_schedules()")
+    async def set_schedules(
+        self,
+        schedules: EvoTcsSchedulesT,
+        *,
+        match_by_name: bool | None = None,
+    ) -> bool:
+        """Restore schedules to the TCS and return True if all of them were accepted.
+
+        Deprecated: use restore_schedules(), which takes the same arguments.
+        """
+        return await self.restore_schedules(schedules, match_by_name=match_by_name)

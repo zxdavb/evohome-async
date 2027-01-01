@@ -161,7 +161,7 @@ def _too_hot(backup: Any) -> None:
         "too_hot",
     ],
 )
-async def test_set_schedules_rejects_malformed(
+async def test_restore_schedules_rejects_malformed(
     put_requests: AsyncMock,
     tcs: ControlSystem,
     spoil: Callable[[Any], object],
@@ -171,52 +171,52 @@ async def test_set_schedules_rejects_malformed(
 ) -> None:
     """If any schedule is malformed, none are restored (not even those before it)."""
 
-    backup = json.loads(json.dumps(await tcs.get_schedules()))
+    backup = json.loads(json.dumps(await tcs.backup_schedules()))
     spoil(backup)
 
     with pytest.raises(InvalidSetScheduleError) as exc_info:
-        await tcs.set_schedules(backup, match_by_name=match_by_name)
+        await tcs.restore_schedules(backup, match_by_name=match_by_name)
 
     put_requests.assert_not_awaited()
     assert exc_info.value.reason is RequestErrorReason.SCHEDULE_INVALID
     assert where in str(exc_info.value)
 
 
-async def test_set_schedules_rejects_list(
+async def test_restore_schedules_rejects_list(
     put_requests: AsyncMock,
     tcs: ControlSystem,
 ) -> None:
     """A list of schedules (the format until v3.6.0) is rejected."""
 
-    old_format: Any = (await tcs.get_schedules())["zones"]
+    old_format: Any = (await tcs.backup_schedules())["zones"]
 
     with pytest.raises(InvalidSetScheduleError):
-        await tcs.set_schedules(old_format)
+        await tcs.restore_schedules(old_format)
 
     put_requests.assert_not_awaited()
 
 
-async def test_set_schedules_without_ids(
+async def test_restore_schedules_without_ids(
     put_requests: AsyncMock,
     tcs: ControlSystem,
 ) -> None:
     """Schedules without ids can be restored by name, but not by id."""
 
-    backup = await tcs.get_schedules()
+    backup = await tcs.backup_schedules()
     for sch in backup["zones"]:
         del sch["zone_id"]
     del backup["dhw"]["dhw_id"]
 
     with pytest.raises(InvalidSetScheduleError, match=r"zones\[0\], .*dhw must each"):
-        await tcs.set_schedules(backup)
+        await tcs.restore_schedules(backup)
 
     put_requests.assert_not_awaited()
 
-    assert await tcs.set_schedules(backup, match_by_name=True) is True
+    assert await tcs.restore_schedules(backup, match_by_name=True) is True
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
 
 
-async def test_set_schedules_unmatched(
+async def test_restore_schedules_unmatched(
     put_requests: AsyncMock,
     tcs: ControlSystem,
     zone: Zone,
@@ -224,20 +224,20 @@ async def test_set_schedules_unmatched(
 ) -> None:
     """A schedule without a match is skipped, and makes the result False."""
 
-    backup = await tcs.get_schedules()
+    backup = await tcs.backup_schedules()
     del backup["dhw"]
     backup["zones"] = [
         sch | {"zone_id": id_}
         for sch, id_ in zip(backup["zones"][:2], (zone.id, "1234567"), strict=True)
     ]
 
-    assert await tcs.set_schedules(backup) is False
+    assert await tcs.restore_schedules(backup) is False
 
     put_requests.assert_awaited_once()  # the PUT of the zone
     assert "Ignoring schedule of 1234567" in caplog.text
 
 
-async def test_set_schedules_partial(
+async def test_restore_schedules_partial(
     put_requests: AsyncMock,
     tcs: ControlSystem,
     zone: Zone,
@@ -246,11 +246,11 @@ async def test_set_schedules_partial(
 ) -> None:
     """A zone/DHW that has no schedule in the backup is left alone, with a warning."""
 
-    backup = await tcs.get_schedules()
+    backup = await tcs.backup_schedules()
     del backup["dhw"]
     backup["zones"] = [s for s in backup["zones"] if s["zone_id"] == zone.id]
 
-    assert await tcs.set_schedules(backup) is True
+    assert await tcs.restore_schedules(backup) is True
 
     put_requests.assert_awaited_once()
     assert f"No schedule restored to {dhw.id}" in caplog.text
@@ -270,7 +270,7 @@ async def test_get_schedules_omits_missing(
         patch.object(zone, "get_schedule", side_effect=err),
         patch.object(dhw, "get_schedule", side_effect=err),
     ):
-        backup = await tcs.get_schedules()
+        backup = await tcs.backup_schedules()
 
     assert "dhw" not in backup
     assert [s["zone_id"] for s in backup["zones"]] == [
@@ -292,13 +292,13 @@ async def test_schedules_keep_empty(
         patch.object(zone, "get_schedule", return_value=[]),
         patch.object(dhw, "get_schedule", return_value=[]),
     ):
-        backup = await tcs.get_schedules()
+        backup = await tcs.backup_schedules()
 
     assert backup["dhw"]["daily_schedules"] == []
     assert backup["zones"][0]["zone_id"] == zone.id
     assert backup["zones"][0]["daily_schedules"] == []
 
-    assert await tcs.set_schedules(backup) is True
+    assert await tcs.restore_schedules(backup) is True
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
 
 
@@ -649,6 +649,27 @@ async def test_ctl_set_system_mode_permanent(
         await tcs.set_system_mode("away")  # ty: ignore[deprecated]
 
     put_requests.assert_awaited_once_with(HTTPMethod.PUT, url, json=mode)
+
+
+async def test_ctl_get_set_schedules_are_deprecated(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+) -> None:
+    """The old names of backup_schedules() and restore_schedules() still work."""
+
+    with pytest.warns(DeprecationWarning, match=r"use \.backup_schedules\(\)"):
+        backup = await tcs.get_schedules()  # ty: ignore[deprecated]
+
+    assert backup == await tcs.backup_schedules()
+
+    for sch in backup["zones"]:  # so match_by_name must be passed on
+        del sch["zone_id"]
+
+    with pytest.warns(DeprecationWarning, match=r"use \.restore_schedules\(\)"):
+        result = await tcs.set_schedules(backup, match_by_name=True)  # ty: ignore[deprecated]
+
+    assert result is True
+    assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
 
 
 async def test_ctl_set_system_mode_is_deprecated(

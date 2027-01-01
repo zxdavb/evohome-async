@@ -154,14 +154,14 @@ async def test_system_schedules(
 
     _, _, tcs = hierarchy
 
-    schedules = await tcs.get_schedules()
+    schedules = await tcs.backup_schedules()
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
 
-    result = await tcs.set_schedules(schedules)
+    result = await tcs.restore_schedules(schedules)
     assert result is True
 
-    result = await tcs.set_schedules(schedules, match_by_name=True)
+    result = await tcs.restore_schedules(schedules, match_by_name=True)
     assert result is True
 
     data = []
@@ -223,7 +223,7 @@ async def test_restore_schedules(
     _, _, tcs = hierarchy
 
     # via JSON, as a backup would be; then change whichever of ids/names isn't matched
-    backup: EvoTcsSchedulesT = json.loads(json.dumps(await tcs.get_schedules()))
+    backup: EvoTcsSchedulesT = json.loads(json.dumps(await tcs.backup_schedules()))
 
     for sch in backup[SZ_ZONES]:
         if match_by_name:
@@ -234,7 +234,7 @@ async def test_restore_schedules(
         backup[SZ_DHW][SZ_DHW_ID] = f"9{backup[SZ_DHW][SZ_DHW_ID]}"
 
     with patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock:
-        result = await tcs.set_schedules(backup, match_by_name=match_by_name)
+        result = await tcs.restore_schedules(backup, match_by_name=match_by_name)
 
     assert result is True
     mock.assert_awaited_once()
