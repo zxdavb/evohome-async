@@ -1,4 +1,4 @@
-"""Backup/restore of the schedules of a TCS (for the TCC v2 API).
+"""Schedules of zones/DHW, and their backup/restore by a TCS (for the TCC v2 API).
 
 The format of a backup is the library's own, not the vendor's (so it isn't in the schemas
 folder), but each schedule within it is as per the vendor's (see: schemas/schedule.py),
@@ -8,41 +8,438 @@ and is validated only by its zone/DHW (see: its SCH_SCHEDULE), not here.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import Counter
+from datetime import UTC, datetime as dt, time as tm, timedelta as td
 from functools import partial
+from http import HTTPStatus
 from typing import TYPE_CHECKING, Final, overload
 from warnings import deprecated
 
 import probatio as vol
 
+from _evohome.const import _ERR_NO_SCHEDULE
+from _evohome.helpers import as_local_dtm, camel_to_snake
+
 from . import exceptions as exc
-from .const import SZ_DAILY_SCHEDULES, SZ_DHW, SZ_DHW_ID, SZ_NAME, SZ_ZONE_ID, SZ_ZONES
-from .entity_base import EntityBase
-from .exceptions import RequestErrorReason
+from .comm_task import CommTask
+from .const import (
+    SZ_DAILY_SCHEDULES,
+    SZ_DAY_OF_WEEK,
+    SZ_DHW,
+    SZ_DHW_ID,
+    SZ_DHW_STATE,
+    SZ_HEAT_SETPOINT,
+    SZ_NAME,
+    SZ_SWITCHPOINTS,
+    SZ_TIME_OF_DAY,
+    SZ_ZONE_ID,
+    SZ_ZONES,
+    URL_SCHEDULE,
+    DayOfWeek,
+)
+from .entity_base import ActiveFaultsBase, EntityBase
+from .exceptions import ClientStateErrorReason, RequestErrorReason, ResponseErrorReason
 from .typedefs import EvoTcsStatusT
 
 if TYPE_CHECKING:
     import logging
     from collections.abc import Awaitable, Callable
+    from datetime import tzinfo
+    from typing import TypedDict
 
     from _evohome.helpers import Validator
 
     from . import Location
-    from .comm_task import CommTask
     from .hotwater import HotWater
     from .typedefs import (
         EvoDhwScheduleDayOfWeekT,
+        EvoDhwScheduleSwitchpointT,
         EvoScheduleZoneT,
         EvoTcsSchedulesT,
         EvoZonScheduleDayOfWeekT,
+        EvoZonScheduleSwitchpointT,
     )
     from .zone import Zone
 
     type _RestoreFnc = Callable[[], Awaitable[CommTask]]
 
+    _SwitchPoint = tuple[dt, float | str]
+    type _ScheduleSwitchpoint = EvoDhwScheduleSwitchpointT | EvoZonScheduleSwitchpointT
+
+    class _BareScheduleT[DayT](TypedDict):
+        daily_schedules: list[DayT]
+
+
+_DAYS: Final = tuple(DayOfWeek)  # 'monday' first (as is datetime.weekday())
 
 # a schedule usually takes up to 20 seconds, but it may be queued behind other comm tasks
 _RESTORE_TIMEOUT: Final = 120  # seconds, for each schedule
+
+
+def _dt_to_dow_and_tod(dtm: dt, tzinfo: tzinfo) -> tuple[DayOfWeek, str]:
+    """Return the local day of week and time of day (to the second, e.g. "06:30:15")."""
+
+    dtm = as_local_dtm(dtm, tzinfo)
+    return _DAYS[dtm.weekday()], dtm.strftime("%H:%M:%S")  # locale-independent
+
+
+def _switchpoints_by_day[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT)](
+    daily_schedules: list[DayT],
+) -> dict[DayOfWeek, list[_ScheduleSwitchpoint]]:
+    """Return each day's switchpoints (in order of their time of day), by its day.
+
+    The days are found by their day_of_week, not by their position in the schedule
+    (which may be of other than seven days, or not in order). A day may have none.
+    An unknown day name is ignored.
+    """
+
+    by_day: dict[DayOfWeek, list[_ScheduleSwitchpoint]] = {d: [] for d in _DAYS}
+
+    for day in daily_schedules:
+        if (name := camel_to_snake(str(day[SZ_DAY_OF_WEEK]))) in by_day:
+            by_day[DayOfWeek(name)] = sorted(
+                day[SZ_SWITCHPOINTS],
+                key=lambda sp: tm.fromisoformat(sp[SZ_TIME_OF_DAY]),
+            )
+
+    return by_day
+
+
+def _wall_to_aware(wall: dt, tzinfo: tzinfo) -> tuple[dt, dt]:
+    """Return the first and last instants at which a naive local time occurs in a TZ.
+
+    They differ only for a time in the hour that is repeated as DST ends (i.e. fold=0
+    and fold=1). A time in the hour that is skipped as DST starts never occurs, so both
+    are the end of that gap (when the local time first passes it).
+    """
+
+    first, last = (wall.replace(tzinfo=tzinfo, fold=f) for f in (0, 1))
+
+    if first.astimezone(UTC).astimezone(tzinfo).replace(tzinfo=None) == wall:
+        return first, (last if last.utcoffset() != first.utcoffset() else first)
+
+    # in a gap, fold=0 uses the offset before it (so is after the transition), and
+    # fold=1 the offset after it (so is before): bisect for the transition
+    lo, hi = int(last.timestamp()), int(first.timestamp())
+    offset = dt.fromtimestamp(hi, tzinfo).utcoffset()
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if dt.fromtimestamp(mid, tzinfo).utcoffset() == offset:
+            hi = mid
+        else:
+            lo = mid
+
+    end = dt.fromtimestamp(hi, tzinfo)
+    return end, end
+
+
+def _find_switchpoints[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT)](
+    daily_schedules: list[DayT],
+    day_of_week: DayOfWeek,
+    time_of_day: str,
+) -> tuple[_ScheduleSwitchpoint, int, _ScheduleSwitchpoint, int]:
+    """Find this/next switchpoints for a given day of week and time of day.
+
+    Return each with its offset in days from the given day (e.g. -1 if this switchpoint
+    began yesterday). A day without switchpoints is skipped, so an offset may be of
+    more than one day (or of seven: the same switchpoint, a week ago or hence).
+    """
+
+    if not daily_schedules:
+        raise exc.InvalidGetScheduleError(
+            "No schedule (daily schedules are empty)",
+            reason=ResponseErrorReason.SCHEDULE_MISSING,
+        )
+
+    by_day = _switchpoints_by_day(daily_schedules)
+
+    if not any(by_day.values()):
+        raise exc.InvalidGetScheduleError(
+            "No switchpoints for any day",
+            reason=ResponseErrorReason.SWITCHPOINTS_MISSING,
+        )
+
+    day_idx = _DAYS.index(day_of_week)
+    now = tm.fromisoformat(time_of_day)  # compare times, as "06:30:00" > "06:30"
+
+    def switchpoints(offset: int) -> list[_ScheduleSwitchpoint]:
+        return by_day[_DAYS[(day_idx + offset) % 7]]
+
+    # this is the latest that has started, today or on an earlier day
+    today = switchpoints(0)
+    earlier = [sp for sp in today if tm.fromisoformat(sp[SZ_TIME_OF_DAY]) <= now]
+    if earlier:
+        this_sp, this_offset = earlier[-1], 0
+    else:
+        this_offset = next(o for o in range(-1, -8, -1) if switchpoints(o))
+        this_sp = switchpoints(this_offset)[-1]
+
+    # next is the soonest that has yet to start, today or on a later day
+    later = [sp for sp in today if tm.fromisoformat(sp[SZ_TIME_OF_DAY]) > now]
+    if later:
+        next_sp, next_offset = later[0], 0
+    else:
+        next_offset = next(o for o in range(1, 8) if switchpoints(o))
+        next_sp = switchpoints(next_offset)[0]
+
+    return this_sp, this_offset, next_sp, next_offset
+
+
+def _find_switchpoint_dtms[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT)](
+    daily_schedules: list[DayT], dtm: dt, tzinfo: tzinfo
+) -> tuple[_SwitchPoint, _SwitchPoint]:
+    """Find the current (this) and next switchpoints for a given datetime and TZ.
+
+    Each switchpoint is its start (an aware datetime in the TZ) and its setpoint. Across
+    a DST transition, this is its most recent start, and next is its soonest one.
+    """
+
+    # get the instant first: converting a repeated time may lose its fold (e.g. as with
+    # freezegun's FakeDatetime), and so the instant, but not its wall-clock fields
+    now = (dtm if dtm.tzinfo else dtm.replace(tzinfo=tzinfo)).astimezone(UTC)
+    dtm = as_local_dtm(dtm, tzinfo)
+
+    this_sp, this_offset, next_sp, next_offset = _find_switchpoints(
+        daily_schedules, *_dt_to_dow_and_tod(dtm, tzinfo)
+    )
+
+    this_tod = tm.fromisoformat(this_sp[SZ_TIME_OF_DAY])
+    next_tod = tm.fromisoformat(next_sp[SZ_TIME_OF_DAY])
+
+    this_first, this_last = _wall_to_aware(
+        dt.combine(dtm + td(days=this_offset), this_tod), tzinfo
+    )
+    next_first, next_last = _wall_to_aware(
+        dt.combine(dtm + td(days=next_offset), next_tod), tzinfo
+    )
+
+    # compare with a UTC now: aware datetimes with the same tzinfo are compared by
+    # wall-clock (ignoring fold), so a repeated time would be mis-ordered
+    this_dtm = this_last if this_last <= now else this_first
+    next_dtm = next_first if next_first > now else next_last
+
+    # switchpoints skipped by the same DST gap all start at its end, when only the last
+    # of them becomes active (this_sp is already the last, as it is found by wall-clock)
+    next_day = dtm + td(days=next_offset)
+    for sp in _switchpoints_by_day(daily_schedules)[_DAYS[next_day.weekday()]]:
+        if tm.fromisoformat(sp[SZ_TIME_OF_DAY]) <= next_tod:
+            continue
+        start, _ = _wall_to_aware(
+            dt.combine(next_day, tm.fromisoformat(sp[SZ_TIME_OF_DAY])), tzinfo
+        )
+        if start != next_dtm:  # NB: same tzinfo, so compared by wall-clock
+            break
+        next_sp = sp
+
+    # exactly one of "dhw_state" (str) or "heat_setpoint" (float) will be present
+    this_val = (
+        this_sp[SZ_DHW_STATE] if SZ_DHW_STATE in this_sp else this_sp[SZ_HEAT_SETPOINT]
+    )
+    next_val = (
+        next_sp[SZ_DHW_STATE] if SZ_DHW_STATE in next_sp else next_sp[SZ_HEAT_SETPOINT]
+    )
+
+    return (this_dtm, this_val), (next_dtm, next_val)
+
+
+class _ScheduleBase[
+    StatusT,
+    DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWeekT),
+](ActiveFaultsBase[StatusT]):
+    """Provide the base for temperatureZone / domesticHotWater Zones."""
+
+    _SCH_GET_SCHEDULE: Validator[_BareScheduleT[DayT]]  # is lenient
+
+    # these are per instance, as they have the limits from its config
+    _SCH_SET_SCHEDULE: Validator[_BareScheduleT[DayT]]  # must have all days
+    SCH_SCHEDULE: Validator[_BareScheduleT[DayT]]  # an alias of _SCH_SET_SCHEDULE
+
+    # None: not fetched, []: there is no schedule
+    _daily_schedules: list[DayT] | None = None
+    _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
+    _schedule_comm_task: CommTask | None = None  # of the last set_schedule()
+
+    location: Location  # used to get tzinfo
+
+    # Status (state) attrs & methods...
+
+    @property
+    def schedule(self) -> list[DayT]:
+        """Return the schedule (assumes it is current).
+
+        The schedule is an empty list if the DHW/zone has no schedule.
+        """
+
+        if self._daily_schedules is None:  # never fetched (successfully)
+            raise exc.NotFetchedError(
+                _ERR_NO_SCHEDULE.format(self),
+                reason=ClientStateErrorReason.SCHEDULE_NOT_FETCHED,
+            )
+
+        return self._daily_schedules
+
+    @property
+    def schedule_last_fetched(self) -> dt | None:
+        """Return when the schedule was last fetched (in UTC), or None if it never was.
+
+        It is the time of this DHW/zone's last successful get_schedule(). It is not
+        changed by set_schedule(), although that does change the schedule attr (see
+        schedule_last_submitted).
+        """
+        return self._schedule_last_fetched
+
+    @property
+    def schedule_last_submitted(self) -> dt | None:
+        """Return when a schedule was last submitted (in UTC), or None if it never was.
+
+        It is the time of this DHW/zone's last successful set_schedule(): that is, when
+        the vendor accepted the schedule, although its comm task may yet fail.
+
+        If it is later than schedule_last_fetched, then the schedule attr may not be what
+        the vendor has (e.g. if the comm task failed), until the next get_schedule().
+
+        NOTE: wait for the comm task to end before that get_schedule(). Until then, the
+        vendor returns the schedule it was sent, even if the task goes on to fail.
+        """
+        if self._schedule_comm_task is None:
+            return None
+        return self._schedule_comm_task.put_dtm
+
+    @property
+    def this_switchpoint(self) -> _SwitchPoint | None:
+        """Return the start datetime and setpoint of the current switchpoint.
+
+        Return None if the DHW/zone has no schedule.
+        """
+
+        if (switchpoints := self._current_switchpoints()) is None:
+            return None
+        return switchpoints[0]
+
+    @property
+    def next_switchpoint(self) -> _SwitchPoint | None:
+        """Return the start datetime and setpoint of the next switchpoint.
+
+        Return None if the DHW/zone has no schedule.
+        """
+
+        if (switchpoints := self._current_switchpoints()) is None:
+            return None
+        return switchpoints[1]
+
+    def _current_switchpoints(self) -> tuple[_SwitchPoint, _SwitchPoint] | None:
+        """Return the this/next switchpoints, or None if there is no schedule.
+
+        Raise NotFetchedError if the schedule has not been fetched, and
+        InvalidGetScheduleError if the switchpoints can't be found in the schedule.
+        """
+
+        if not (daily_schedules := self.schedule):
+            return None
+
+        # not cached, as a cached pair can be stale after DST ends (as local time
+        # repeats, an earlier switchpoint becomes this again)
+        return self._find_switchpoints(daily_schedules, dt.now(tz=UTC))
+
+    async def get_schedule(self) -> list[DayT]:
+        """Get the schedule for this DHW/zone object."""
+
+        self._logger.debug(f"{self}: Getting schedule...")
+
+        try:
+            response: _BareScheduleT[DayT] = await self._auth.get(
+                URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
+                schema=self._SCH_GET_SCHEDULE,
+            )
+
+        except exc.BadApiResponseError as err:  # the schedule failed validation
+            raise exc.InvalidGetScheduleError(
+                f"{self}: Schedule is invalid: {err}",
+            ) from err
+
+        except exc.AuthenticationFailedError:  # e.g. bad credentials are a 400 too
+            raise
+
+        except exc.ApiCallFailedError as err:
+            if err.status == HTTPStatus.BAD_REQUEST:  # 400
+                raise exc.InvalidGetScheduleError(
+                    f"{self}: No Schedule, or is invalid",
+                    reason=ResponseErrorReason.SCHEDULE_MISSING,
+                ) from err
+            raise
+
+        # is [] if there is no schedule
+        daily_schedules = response[SZ_DAILY_SCHEDULES]
+
+        if daily_schedules:  # check the switchpoints can be found, before storing it
+            self._find_switchpoints(daily_schedules, dt.now(tz=UTC))
+
+        self._daily_schedules = daily_schedules
+        self._schedule_last_fetched = dt.now(tz=UTC)
+
+        return self._daily_schedules
+
+    def _find_switchpoints(
+        self, daily_schedules: list[DayT], dtm: dt
+    ) -> tuple[_SwitchPoint, _SwitchPoint]:
+        """Find the current (this) and next switchpoints for a given datetime.
+
+        FYI: HA has traditionally exposed (as an extended_state_attr):
+        {
+            "this_sp_from": "2024-07-10T08:00:00+01:00",
+            "this_sp_temp": 16.0,
+            "next_sp_from": "2024-07-10T22:10:00+01:00",
+            "next_sp_temp": 18.6,
+        }
+        """
+
+        try:
+            return _find_switchpoint_dtms(daily_schedules, dtm, self.location.tzinfo)
+        except exc.InvalidGetScheduleError as err:  # its message has no entity
+            raise exc.InvalidGetScheduleError(
+                f"{self}: Schedule is invalid: {err}", reason=err.reason
+            ) from err
+
+    async def set_schedule(
+        self,
+        schedule: list[DayT] | str,
+    ) -> CommTask:
+        """Set the schedule for this DHW/zone object.
+
+        Return the vendor's comm task, which can be awaited (see CommTask.wait()).
+
+        The schedule attr is then the schedule that was sent. It isn't changed back if the
+        comm task fails: for that, use get_schedule() (see schedule_last_submitted).
+
+        Raise an InvalidSetScheduleError, without sending the schedule, if it is invalid:
+        it must have each day of the week exactly once, and be within the limits in the
+        config of this DHW/zone.
+        """
+
+        self._logger.debug(f"{self}: Setting schedule...")
+
+        try:
+            daily_schedules = (
+                json.loads(schedule) if isinstance(schedule, str) else schedule
+            )
+            bare_schedule = self._SCH_SET_SCHEDULE(
+                {SZ_DAILY_SCHEDULES: daily_schedules}
+            )
+        except (json.JSONDecodeError, vol.Invalid) as err:
+            raise exc.InvalidSetScheduleError(
+                f"{self}: Invalid schedule: {err}",
+            ) from err
+
+        comm_task = await CommTask.from_put(
+            self._auth,
+            URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
+            json=bare_schedule,
+        )
+
+        self._daily_schedules = bare_schedule[SZ_DAILY_SCHEDULES]
+        self._schedule_comm_task = comm_task
+        return comm_task  # the comm task may yet fail
 
 
 # This validates only the wrapper of each schedule, not the schedule itself
