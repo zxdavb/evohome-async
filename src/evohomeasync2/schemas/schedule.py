@@ -122,7 +122,7 @@ class TccZonDailySchedulesT(TypedDict):
 # helper functions, schemas for schedule validation
 #
 def _cool_setpoint_range(  # WIP
-    fnc: Callable[[str], str],
+    case_fnc: Callable[[str], str],
     setpoint_capabilities: Mapping[str, Any],
 ) -> vol.Range:
     """Factory for a check of a switchpoint's cool setpoint (e.g. 10.0-37.0).
@@ -131,20 +131,20 @@ def _cool_setpoint_range(  # WIP
     """
 
     return vol.Range(
-        min=setpoint_capabilities.get(fnc(S2_MIN_COOL_SETPOINT)),
-        max=setpoint_capabilities.get(fnc(S2_MAX_COOL_SETPOINT)),
+        min=setpoint_capabilities.get(case_fnc(S2_MIN_COOL_SETPOINT)),
+        max=setpoint_capabilities.get(case_fnc(S2_MAX_COOL_SETPOINT)),
     )
 
 
 def _days_of_week_checker(
-    fnc: Callable[[str], str],
+    case_fnc: Callable[[str], str],
 ) -> Callable[[list[Mapping[str, object]]], list[Mapping[str, object]]]:
     """Factory for a check that a schedule has each day of the week exactly once.
 
     The vendor rejects a schedule with a missing/repeated day.
     """
 
-    # each day is a Tcc*DayOfWeekT or an Evo*ScheduleDayOfWeekT, as per the fnc arg
+    # each day is a Tcc*DayOfWeekT or an Evo*ScheduleDayOfWeekT, as per the case_fnc arg
     def check_days_of_week(
         daily_schedules: list[Mapping[str, object]],
     ) -> list[Mapping[str, object]]:
@@ -153,8 +153,8 @@ def _days_of_week_checker(
         Return the schedule unchanged, or raise vol.Invalid.
         """
 
-        names = sorted(str(day[fnc(S2_DAY_OF_WEEK)]) for day in daily_schedules)
-        if names != sorted(fnc(day) for day in TccDayOfWeek):
+        names = sorted(str(day[case_fnc(S2_DAY_OF_WEEK)]) for day in daily_schedules)
+        if names != sorted(case_fnc(day) for day in TccDayOfWeek):
             raise vol.Invalid(
                 f"expected each day of the week exactly once, got {names}"
             )
@@ -165,28 +165,28 @@ def _days_of_week_checker(
 
 
 def _fan_modes(  # WIP
-    fnc: Callable[[str], str],
+    case_fnc: Callable[[str], str],
     allowed_fan_modes: Sequence[Mapping[str, Any]],
 ) -> vol.In:
     """Factory for a check of a switchpoint's fan mode (e.g. Auto, On; non-evohome)."""
 
-    return vol.In([mode[fnc(S2_FAN_MODE)] for mode in allowed_fan_modes])
+    return vol.In([mode[case_fnc(S2_FAN_MODE)] for mode in allowed_fan_modes])
 
 
 def _heat_setpoint_range(
-    fnc: Callable[[str], str],
+    case_fnc: Callable[[str], str],
     setpoint_capabilities: Mapping[str, Any],
 ) -> vol.Range:
     """Factory for a check of a switchpoint's heat setpoint (e.g. 5.0-35.0)."""
 
     return vol.Range(
-        min=setpoint_capabilities[fnc(S2_MIN_HEAT_SETPOINT)],
-        max=setpoint_capabilities[fnc(S2_MAX_HEAT_SETPOINT)],
+        min=setpoint_capabilities[case_fnc(S2_MIN_HEAT_SETPOINT)],
+        max=setpoint_capabilities[case_fnc(S2_MAX_HEAT_SETPOINT)],
     )
 
 
 def _heat_setpoint_resolution_checker(
-    fnc: Callable[[str], str],
+    case_fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> Callable[[float], float]:
     """Factory for a check that a heat_setpoint is a multiple of its resolution.
@@ -194,7 +194,7 @@ def _heat_setpoint_resolution_checker(
     For example, if the resolution is 0.1, valid setpoints would be 5.0, 5.1, 5.2, etc.
     """
 
-    resolution = schedule_capabilities[fnc(S2_SETPOINT_VALUE_RESOLUTION)]
+    resolution = schedule_capabilities[case_fnc(S2_SETPOINT_VALUE_RESOLUTION)]
 
     def check_heat_setpoint_resolution(val: float) -> float:
         """Raise if the heat_setpoint is not a multiple of its resolution.
@@ -212,19 +212,19 @@ def _heat_setpoint_resolution_checker(
 
 
 def _switchpoints_per_day(
-    fnc: Callable[[str], str],
+    case_fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> vol.Length:
     """Factory for a check of a day's number of switchpoints (e.g. 1-6, or 0-4)."""
 
     return vol.Length(
-        min=schedule_capabilities[fnc(S2_MIN_SWITCHPOINTS_PER_DAY)],
-        max=schedule_capabilities[fnc(S2_MAX_SWITCHPOINTS_PER_DAY)],
+        min=schedule_capabilities[case_fnc(S2_MIN_SWITCHPOINTS_PER_DAY)],
+        max=schedule_capabilities[case_fnc(S2_MAX_SWITCHPOINTS_PER_DAY)],
     )
 
 
 def _time_of_day_resolution_checker(
-    fnc: Callable[[str], str],
+    case_fnc: Callable[[str], str],
     schedule_capabilities: Mapping[str, Any],
 ) -> Callable[[str], str]:
     """Factory for a check that a time_of_day is a multiple of its resolution.
@@ -233,7 +233,7 @@ def _time_of_day_resolution_checker(
     00:20, etc.
     """
 
-    resolution = as_timedelta(schedule_capabilities[fnc(S2_TIMING_RESOLUTION)])
+    resolution = as_timedelta(schedule_capabilities[case_fnc(S2_TIMING_RESOLUTION)])
 
     def check_time_of_day_resolution(val: str) -> str:
         """Raise if the time_of_day is not a multiple of its resolution.
