@@ -1046,15 +1046,6 @@ class Zone(_ZoneBase[EvoZonStatusT, EvoZonScheduleDayOfWeekT]):
                 reason=ResponseErrorReason.ZONE_TYPE_UNKNOWN,
             )
 
-        # a schedule that is to be set must also be within the limits of this zone
-        self._SCH_SET_SCHEDULE = factory_zon_schedule(
-            Case.PYTHONIC,
-            enforce_days_of_week=True,
-            schedule_capabilities=self.schedule_capabilities,
-            setpoint_capabilities=self.setpoint_capabilities,
-        )
-        self.SCH_SCHEDULE = self._SCH_SET_SCHEDULE
-
         if self.model not in ZoneModelType:
             self._logger.warning(
                 "%s: Unexpected Zone model '%s' (YMMV)", self, self.model
@@ -1063,6 +1054,15 @@ class Zone(_ZoneBase[EvoZonStatusT, EvoZonScheduleDayOfWeekT]):
             self._logger.warning(
                 "%s: Unexpected Zone type '%s' (YMMV)", self, self.type
             )
+
+        # a schedule that is to be set must also be within the limits of this zone
+        self._SCH_SET_SCHEDULE = factory_zon_schedule(
+            Case.PYTHONIC,
+            enforce_days_of_week=True,
+            schedule_capabilities=self.schedule_capabilities,
+            setpoint_capabilities=self.setpoint_capabilities,
+        )
+        self.SCH_SCHEDULE = self._SCH_SET_SCHEDULE
 
         # Ask for unknown fan modes to be reported, so they can be added to the enum
         for fan_mode in config.get(SZ_ALLOWED_FAN_MODES, []):
