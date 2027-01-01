@@ -138,7 +138,7 @@ async def test_system_snapshot(
                 assert yaml.dump(zones, indent=4) == snapshot(name=f"loc_{loc.id}_zon")
 
 
-@pytest.mark.usefixtures("put_requests")
+@pytest.mark.usefixtures("no_faults", "put_requests")
 async def test_system_schedules(
     ec2: EvohomeClientV2,
     freezer: FrozenDateTimeFactory,
@@ -205,7 +205,7 @@ async def test_entity_config(
     assert all(z.config[SZ_ZONE_ID] == z.id for z in tcs.zones)
 
 
-@pytest.mark.usefixtures("put_requests")
+@pytest.mark.usefixtures("no_faults", "put_requests")
 @pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
 async def test_restore_schedules(
     ec2: EvohomeClientV2,
