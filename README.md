@@ -94,7 +94,7 @@ asyncio.run(main("username@gmail.com", "password"))
 
 ## Backing up and restoring schedules (currently WIP)
 
-`ControlSystem.backup_schedules()` returns the schedules of a TCS's zones and its DHW (if any):
+`ControlSystem.get_schedules()` returns the schedules of a TCS's zones and its DHW (if any):
 
 ```json
 {
@@ -108,7 +108,7 @@ asyncio.run(main("username@gmail.com", "password"))
 
 A zone/DHW whose schedule can't be retrieved is left out, with a warning. An empty schedule (`[]`) is kept, as a zone may have no schedule.
 
-`ControlSystem.restore_schedules()` restores them:
+`ControlSystem.set_schedules()` restores them:
 
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
@@ -121,7 +121,7 @@ Each of these is skipped, with a warning, and the others are restored:
 
 A zone/DHW without a schedule in the backup is left as it is, also with a warning.
 
-`restore_schedules()` returns `True` only if every schedule (other than any empty ones) was accepted by the vendor. It raises `InvalidSetScheduleError`, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid.
+`set_schedules()` returns `True` only if every schedule (other than any empty ones) was accepted by the vendor. It raises `InvalidSetScheduleError`, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid.
 
 > **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 

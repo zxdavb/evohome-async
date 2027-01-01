@@ -546,7 +546,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
     # these are convenience methods
 
-    async def backup_schedules(self) -> EvoTcsSchedulesT:
+    async def get_schedules(self) -> EvoTcsSchedulesT:
         """Backup all schedules from the TCS.
 
         A zone/DHW whose schedule can't be retrieved is left out (with a warning), but an
@@ -594,7 +594,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
 
         return schedules
 
-    async def restore_schedules(
+    async def set_schedules(
         self,
         schedules: EvoTcsSchedulesT,
         *,
@@ -670,24 +670,3 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
             raise exc.InvalidSetScheduleError("; ".join(invalid))
 
         return not (unmatched or invalid)
-
-    @deprecated("ControlSystem.get_schedules() is deprecated: use .backup_schedules()")
-    async def get_schedules(self) -> EvoTcsSchedulesT:
-        """Backup all schedules from the TCS.
-
-        Deprecated: use backup_schedules().
-        """
-        return await self.backup_schedules()
-
-    @deprecated("ControlSystem.set_schedules() is deprecated: use .restore_schedules()")
-    async def set_schedules(
-        self,
-        schedules: EvoTcsSchedulesT,
-        *,
-        match_by_name: bool | None = None,
-    ) -> bool:
-        """Restore schedules to the TCS and return True if all of them were accepted.
-
-        Deprecated: use restore_schedules(), which takes the same arguments.
-        """
-        return await self.restore_schedules(schedules, match_by_name=match_by_name)
