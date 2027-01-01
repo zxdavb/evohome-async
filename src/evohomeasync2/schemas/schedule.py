@@ -38,6 +38,7 @@ from .config import (
     TccZonSetpointCapabilitiesResponseT,
 )
 from .const import (
+    S2_ALLOWED_STATES,
     S2_COOL_SETPOINT,
     S2_DAILY_SCHEDULES,
     S2_DAY_OF_WEEK,
@@ -162,6 +163,15 @@ def _days_of_week_checker(
         return daily_schedules
 
     return check_days_of_week
+
+
+def _dhw_states(  # WIP
+    case_fnc: Callable[[str], str],
+    state_capabilities: Mapping[str, Any],
+) -> vol.In:
+    """Factory for a check of a switchpoint's DHW state (e.g. On, Off)."""
+
+    return vol.In(state_capabilities[case_fnc(S2_ALLOWED_STATES)])
 
 
 def _fan_modes(  # WIP

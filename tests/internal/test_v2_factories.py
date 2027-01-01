@@ -32,6 +32,7 @@ from evohomeasync2.schemas.const import (
 )
 from evohomeasync2.schemas.schedule import (
     _cool_setpoint_range,
+    _dhw_states,
     _fan_modes,
     _heat_setpoint_resolution_checker,
     _time_of_day_resolution_checker,
@@ -589,6 +590,20 @@ def test_cool_setpoint_range() -> None:
             (0.0, 99.0),
             (),
         )
+
+
+def test_dhw_states() -> None:
+    """A DHW state should be one of those that the DHW allows."""
+
+    config: Any = user_locations_config_fixture(FIXTURES_V2 / "default")
+    dhw = config[0]["gateways"][0]["temperatureControlSystems"][0]["dhw"]
+
+    _check(
+        _dhw_states(noop, dhw["dhwStateCapabilitiesResponse"]), ("On", "Off"), ("Auto",)
+    )
+
+    # all known systems allow both states, so this config is an invention
+    _check(_dhw_states(camel_to_snake, {"allowed_states": ["on"]}), ("on",), ("off",))
 
 
 def test_fan_modes() -> None:
