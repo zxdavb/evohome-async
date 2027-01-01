@@ -672,7 +672,7 @@ class _ScheduleBase[
 
     SCH_GET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # is lenient
     SCH_SET_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # must have all days
-    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # an alias of SCH_GET_SCHEDULE
+    SCH_SCHEDULE: Validator[_DailySchedulesT[DayT]]  # an alias of SCH_SET_SCHEDULE
 
     _schedule: list[DayT] | None = None  # None: not fetched, []: there is no schedule
     _schedule_last_fetched: dt | None = None  # None: not fetched (successfully)
@@ -1029,7 +1029,7 @@ class Zone(_ZoneBase[EvoZonStatusT, EvoZonScheduleDayOfWeekT]):
     SCH_SET_SCHEDULE: Validator[EvoZonScheduleResponseT] = factory_zon_schedule(
         Case.PYTHONIC, check_days=True
     )
-    SCH_SCHEDULE: Validator[EvoZonScheduleResponseT] = SCH_GET_SCHEDULE  # an alias
+    SCH_SCHEDULE: Validator[EvoZonScheduleResponseT] = SCH_SET_SCHEDULE  # an alias
     SCH_STATUS: Validator[EvoZonStatusResponseT] = factory_zon_status(Case.PYTHONIC)
 
     def __init__(self, tcs: ControlSystem, config: EvoZonConfigResponseT) -> None:
