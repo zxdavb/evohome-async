@@ -25,18 +25,13 @@ if TYPE_CHECKING:
     from .typedefs import EvoTcsSchedulesT
 
 
-def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
-    """Factory for the schema of a backup of a TCS's schedules.
+# A zone must have an id or a name, but which of them is needed depends upon how the
+# backup is to be matched, so that is not checked here. Nor is the lack of a DHW's id,
+# as it is needed only if matching by id (a TCS has 0-1 DHW).
 
-    Has only the pythonic casing, as it is not a schema of the vendor's. A zone must
-    have an id or a name, but which of them is needed depends upon how the backup is to
-    be matched, so that is not checked here. Nor is the lack of a DHW's id, as it is
-    needed only if matching by id (a TCS has 0-1 DHW).
-    """
-
-    SCH_ZONE: Final = vol.Schema(
+_SCH_ZONE: Final = vol.All(
+    vol.Schema(
         {
-            # at least one of these is required, see SCH_ZONE_ID_OR_NAME
             vol.Optional(SZ_ZONE_ID): str,
             vol.Optional(SZ_NAME): str,
             vol.Required(SZ_DAILY_SCHEDULES): vol.All(
@@ -44,24 +39,24 @@ def factory_tcs_schedules() -> Validator[EvoTcsSchedulesT]:
             ),
         },
         extra=vol.PREVENT_EXTRA,
-    )
+    ),
+    vol.AtLeastOne(SZ_ZONE_ID, SZ_NAME),
+)
 
-    SCH_ZONE_ID_OR_NAME: Final = vol.All(SCH_ZONE, vol.AtLeastOne(SZ_ZONE_ID, SZ_NAME))
+_SCH_DHW: Final = vol.Schema(
+    {
+        vol.Optional(SZ_DHW_ID): str,
+        vol.Required(SZ_DAILY_SCHEDULES): vol.All(
+            [_factory_dhw_day_of_week(Case.PYTHONIC)], _NUM_DAYS
+        ),
+    },
+    extra=vol.PREVENT_EXTRA,
+)
 
-    SCH_DHW: Final = vol.Schema(
-        {
-            vol.Optional(SZ_DHW_ID): str,
-            vol.Required(SZ_DAILY_SCHEDULES): vol.All(
-                [_factory_dhw_day_of_week(Case.PYTHONIC)], _NUM_DAYS
-            ),
-        },
-        extra=vol.PREVENT_EXTRA,
-    )
-
-    return vol.Schema(
-        {
-            vol.Required(SZ_ZONES): [SCH_ZONE_ID_OR_NAME],
-            vol.Optional(SZ_DHW): SCH_DHW,
-        },
-        extra=vol.PREVENT_EXTRA,
-    )
+SCH_TCS_SCHEDULES: Final[Validator[EvoTcsSchedulesT]] = vol.Schema(
+    {
+        vol.Required(SZ_ZONES): [_SCH_ZONE],
+        vol.Optional(SZ_DHW): _SCH_DHW,
+    },
+    extra=vol.PREVENT_EXTRA,
+)

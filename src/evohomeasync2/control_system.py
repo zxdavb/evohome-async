@@ -36,7 +36,7 @@ from .const import (
 )
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .hotwater import HotWater
-from .schedules import factory_tcs_schedules
+from .schedules import SCH_TCS_SCHEDULES
 from .schemas.const import TccEntityType
 from .schemas.status import factory_tcs_status
 from .typedefs import EvoTcsStatusT
@@ -63,8 +63,6 @@ if TYPE_CHECKING:
     )
 
 
-_SCH_TCS_SCHEDULES: Final[Validator[EvoTcsSchedulesT]] = factory_tcs_schedules()
-
 # a zone with either of these is a ghost zone, and is ignored (with a warning)
 _GHOST_ZONE_REASONS: Final = (
     ResponseErrorReason.ZONE_MODEL_UNKNOWN,
@@ -80,7 +78,7 @@ def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     """
 
     try:
-        result = _SCH_TCS_SCHEDULES(schedules)
+        result = SCH_TCS_SCHEDULES(schedules)
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
 

@@ -325,7 +325,7 @@ def test_v2_backup_typeddict() -> None:
     """Test the schema of a backup of schedules (not the vendor's) agrees with its T."""
 
     diffs = _differences(
-        _schema_shape(schedules.factory_tcs_schedules()),
+        _schema_shape(schedules.SCH_TCS_SCHEDULES),
         _typeddict_shape(evo2.EvoTcsSchedulesT, _NS_V2_EVO),
     )
     assert not diffs, "\n".join(diffs)
