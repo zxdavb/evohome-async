@@ -21,6 +21,7 @@ from evohomeasync2.const import (
     SZ_ZONE_ID,
     SZ_ZONES,
 )
+from evohomeasync2.schedules import SCH_GET_SCHEDULES
 from tests.common import has_status, serializable_attrs
 from tests.fakes import FIXTURES_V2 as FIXTURES
 
@@ -157,6 +158,7 @@ async def test_system_schedules(
     schedules = await tcs.get_schedules()
 
     assert schedules == snapshot(name=f"{tcs.id}_schedules")  # needs freezer
+    assert schedules == SCH_GET_SCHEDULES(schedules)
 
     result = await tcs.set_schedules(schedules)
     assert result is True

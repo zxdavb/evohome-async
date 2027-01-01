@@ -237,6 +237,20 @@ async def test_set_schedules_unmatched(
     assert "Ignoring schedule of 1234567" in caplog.text
 
 
+async def test_set_schedules_unmatched_invalid(
+    put_requests: AsyncMock,
+    tcs: ControlSystem,
+) -> None:
+    """A schedule is validated only by its zone/DHW, so not if it has no match."""
+
+    backup = await tcs.get_schedules()
+    _drop_day(backup)
+    backup["zones"][-1]["zone_id"] = "1234567"
+
+    assert await tcs.set_schedules(backup) is False
+    assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
+
+
 async def test_set_schedules_partial(
     put_requests: AsyncMock,
     tcs: ControlSystem,
@@ -302,8 +316,10 @@ async def test_schedules_skip_empty(
     assert await tcs.set_schedules(backup) is True
     assert put_requests.await_count == len(tcs.zones) - 1  # not the zone, nor the DHW
 
+    assert f"Ignoring schedule of {zone.id}" in caplog.text
+    assert f"Ignoring schedule of DHW {dhw.id}" in caplog.text
+
     for child in (zone, dhw):
-        assert f"Ignoring schedule of {child.id}" in caplog.text
         assert f"No schedule restored to {child.id}" in caplog.text
 
     assert backup["zones"][0]["daily_schedules"] == []  # the backup is unchanged

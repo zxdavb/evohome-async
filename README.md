@@ -113,7 +113,7 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-The format is checked first, including that each schedule has every day of the week (or is empty): if any of it is invalid, `InvalidSetScheduleError` is raised, and nothing is restored.
+The format is checked first, and then each schedule (by its zone/DHW), including that it has every day of the week (or is empty): if any of it is invalid, `InvalidSetScheduleError` is raised, and nothing is restored.
 
 A schedule that doesn't match is skipped, and a zone/DHW without a schedule is left as it is, each with a warning. An empty schedule is skipped too, as the vendor would reject it. `set_schedules()` returns `True` only if every schedule (other than any empty ones) was restored.
 
