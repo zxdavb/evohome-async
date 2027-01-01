@@ -30,13 +30,14 @@ from .const import (
     SystemMode,
     TcsModelType,
 )
+from .entity_base import ActiveFaultsBase, _TccModeMixin
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .hotwater import HotWater
 from .schedules import _TcsSchedulesBase
 from .schemas.const import TccEntityType
 from .schemas.status import factory_tcs_status
 from .typedefs import EvoTcsStatusT
-from .zone import ActiveFaultsBase, Zone, _TccModeMixin
+from .zone import Zone
 
 if TYPE_CHECKING:
     import logging

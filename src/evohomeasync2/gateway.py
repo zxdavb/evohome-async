@@ -17,10 +17,10 @@ from .const import (
     SZ_TEMPERATURE_CONTROL_SYSTEMS,
 )
 from .control_system import ControlSystem
+from .entity_base import ActiveFaultsBase
 from .schemas.const import TccEntityType
 from .schemas.status import factory_gwy_status
 from .typedefs import EvoGwyStatusT
-from .zone import ActiveFaultsBase
 
 if TYPE_CHECKING:
     import logging

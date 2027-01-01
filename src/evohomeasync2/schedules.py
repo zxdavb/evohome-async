@@ -17,9 +17,9 @@ import probatio as vol
 
 from . import exceptions as exc
 from .const import SZ_DAILY_SCHEDULES, SZ_DHW, SZ_DHW_ID, SZ_NAME, SZ_ZONE_ID, SZ_ZONES
+from .entity_base import EntityBase
 from .exceptions import RequestErrorReason
 from .typedefs import EvoTcsStatusT
-from .zone import EntityBase
 
 if TYPE_CHECKING:
     import logging

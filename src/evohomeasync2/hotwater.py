@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from _evohome.helpers import Validator
 
     from . import ControlSystem
+    from .entity_base import _AllowedModesT
     from .typedefs import (
         EvoDhwConfigResponseT,
         EvoDhwConfigT,
@@ -52,7 +53,6 @@ if TYPE_CHECKING:
         EvoDhwStatusResponseT,
         EvoSetDhwStateT,
     )
-    from .zone import _AllowedModesT
 
 
 class HotWater(_ZoneBase[EvoDhwStatusT, EvoDhwScheduleDayOfWeekT]):
