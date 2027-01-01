@@ -113,7 +113,7 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-Each of these is skipped (and logged), and the others are restored:
+Each of these is skipped, with a warning, and the others are restored:
 
 - a schedule that has no match
 - a schedule that is invalid for its zone/DHW: it must have every day of the week, and be within the limits of that zone/DHW (e.g. its minimum temperature)

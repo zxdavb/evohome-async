@@ -673,7 +673,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         With match_by_name, a zone is matched by name (IDs are ignored), and the DHW
         needs no matching (a TCS has 0-1 DHW).
 
-        Each of these is skipped (and logged), and the others are restored:
+        Each of these is skipped, with a warning, and the others are restored:
         - a schedule that has no match, or is invalid for its zone/DHW: the result will
           be False
         - an empty schedule (i.e. no days), as the vendor would reject it: this doesn't
@@ -719,7 +719,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
             )
 
         for label in unmatched:
-            self._logger.debug(f"Ignoring schedule of {label}: it has no match")
+            self._logger.warning(f"Ignoring schedule of {label}: it has no match")
 
         matched_ids = {child.id for child, _ in matched}
         children: list[HotWater | Zone] = [*self.zones, *filter(None, [self.hotwater])]

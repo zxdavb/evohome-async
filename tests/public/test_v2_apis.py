@@ -315,8 +315,7 @@ async def test_restore_schedules_unmatched(
         for sch, id_ in zip(backup["zones"][:2], (zone.id, "1234567"), strict=True)
     ]
 
-    with caplog.at_level(logging.DEBUG):
-        assert await tcs.restore_schedules(backup) is False
+    assert await tcs.restore_schedules(backup) is False
 
     put_requests.assert_awaited_once()  # the PUT of the zone
     assert "Ignoring schedule of 1234567" in caplog.text
