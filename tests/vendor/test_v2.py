@@ -31,6 +31,7 @@ from evohomeasync2.schemas.config import (
     TCC_GET_USR_LOCATIONS,
     TCC_GET_ZON_CONFIG,
 )
+from evohomeasync2.schemas.const import TccDayOfWeek
 from evohomeasync2.schemas.schedule import TCC_GET_DHW_SCHEDULE, TCC_GET_ZON_SCHEDULE
 from evohomeasync2.schemas.status import (
     TCC_GET_DHW_STATUS,
@@ -744,6 +745,33 @@ async def test_put_schedule_is_shown_at_once(
 
     assert shown == changed
     assert task["state"] in ("Created", "Running")
+
+
+async def test_put_schedule_days_in_any_order(
+    auth: Auth,
+    ids: dict[str, object],
+) -> None:
+    """A schedule's days can be PUT in any order, and a GET returns them as Mon-Sun.
+
+    So the vendor goes by each day's dayOfWeek, not by its position in the list.
+    """
+
+    call = Call(M.GET, "temperatureZone/{zon}/schedule")
+    original = TCC_GET_ZON_SCHEDULE((await replay(auth, call, ids)).body)
+
+    days = original["dailySchedules"]
+    assert [d["dayOfWeek"] for d in days] == list(TccDayOfWeek)  # Mon-Sun
+
+    put = Call(M.PUT, "temperatureZone/{zon}/schedule", "{schedule}")
+    try:
+        reverse = {"dailySchedules": days[::-1]}  # Sun-Mon
+        check(await replay(auth, put, ids | {"schedule": reverse}), TASK)
+
+        shown = (await replay(auth, call, ids)).body
+    finally:
+        check(await replay(auth, put, ids | {"schedule": original}), TASK)
+
+    assert shown == original  # so each day kept its own switchpoints
 
 
 async def test_comm_task_id_normalised(
