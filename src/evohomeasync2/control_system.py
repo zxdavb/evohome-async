@@ -20,13 +20,11 @@ from .const import (
     SZ_DAILY_SCHEDULES,
     SZ_DHW,
     SZ_DHW_ID,
-    SZ_FAULT_TYPE,
     SZ_IS_PERMANENT,
     SZ_MODE,
     SZ_MODEL_TYPE,
     SZ_NAME,
     SZ_PERMANENT,
-    SZ_SINCE,
     SZ_SYSTEM_ID,
     SZ_SYSTEM_MODE,
     SZ_SYSTEM_MODE_STATUS,
@@ -34,7 +32,6 @@ from .const import (
     SZ_ZONE_ID,
     SZ_ZONES,
     URL_TCS_MODE,
-    FaultType,
     SystemMode,
     TcsModelType,
 )
@@ -72,9 +69,6 @@ if TYPE_CHECKING:
 
 # a schedule usually takes up to 20 seconds, but it may be queued behind other comm tasks
 _RESTORE_TIMEOUT: Final = 120  # seconds, for each schedule
-
-# with either of these, a schedule won't reach the controller (its task may yet succeed)
-_COMMS_LOST_FAULTS: Final = (FaultType.GWY_X_CL, FaultType.TCS_X_CL)
 
 # a zone with either of these is a ghost zone, and is ignored (with a warning)
 _GHOST_ZONE_REASONS: Final = (
@@ -197,19 +191,6 @@ async def _restore_each(
         raise exc.InvalidSetScheduleError("; ".join(invalid))
 
     return num_sent, num_restored
-
-
-def _comms_lost_faults(tcs: ControlSystem) -> list[str]:
-    """Return any active faults that mean a schedule won't reach the controller.
-
-    They are as of the latest status: it isn't fetched here.
-    """
-
-    return [
-        f"{fault[SZ_FAULT_TYPE]} since {fault[SZ_SINCE].isoformat()}"
-        for fault in (*tcs.gateway.active_faults, *tcs.active_faults)
-        if fault[SZ_FAULT_TYPE] in _COMMS_LOST_FAULTS
-    ]
 
 
 class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
@@ -692,7 +673,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         With match_by_name, a zone is matched by name (IDs are ignored), and the DHW
         needs no matching (a TCS has 0-1 DHW).
 
-        Each of these is skipped, with a warning, and the others are restored:
+        Each of these is skipped (and logged), and the others are restored:
         - a schedule that has no match, or is invalid for its zone/DHW: the result will
           be False
         - an empty schedule (i.e. no days), as the vendor would reject it: this doesn't
@@ -705,8 +686,6 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
           followed: the others are still restored
         - a comm task has not ended after 2 minutes: the others are not attempted, as
           their tasks would be queued behind it
-        - the latest status (it isn't fetched here) has the fault that the gateway or the
-          controller has lost communications
 
         Even True is not proof that the controller has the schedules: if it is off, they
         are lost, although their comm tasks succeed, and the vendor may take 15 minutes
@@ -740,7 +719,7 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
             )
 
         for label in unmatched:
-            self._logger.warning(f"Ignoring schedule of {label}: it has no match")
+            self._logger.debug(f"Ignoring schedule of {label}: it has no match")
 
         matched_ids = {child.id for child, _ in matched}
         children: list[HotWater | Zone] = [*self.zones, *filter(None, [self.hotwater])]
@@ -761,17 +740,10 @@ class ControlSystem(_TccModeMixin, ActiveFaultsBase[EvoTcsStatusT]):
         num_sent, num_restored = await _restore_each(to_restore, logger=self._logger)
 
         if num_sent:
-            self._logger.info(
+            self._logger.debug(
                 f"Schedules: {num_restored} of {len(to_restore)} appear to have been"
                 f" restored to {self.id} ({self.location.name})"
             )
-
-        if num_restored and (faults := _comms_lost_faults(self)):
-            self._logger.warning(
-                f"The schedules restored to {self.id} ({self.location.name}) may be"
-                f" lost, as it has lost communications: {', '.join(faults)}"
-            )
-            return False
 
         return not unmatched and num_restored == len(to_restore)
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime as dt
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
@@ -18,17 +17,14 @@ from evohomeasync2 import (
     AuthenticationFailedError,
     CommTask,
     CommTaskFailedError,
-    ControlSystem,
     EvohomeError,
-    Gateway,
 )
-from evohomeasync2.const import FaultType
 from tests.fakes import FIXTURES_V2, PUT_RESPONSE_V2
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from evohomeasync2 import Location
+    from evohomeasync2 import ControlSystem
     from evohomeasync2.typedefs import EvoTcsSchedulesT
 
 
@@ -66,15 +62,13 @@ async def test_one_at_a_time(
     async def wait(*_: object, **__: object) -> None:
         puts_so_far.append(put_requests.await_count)
 
-    with caplog.at_level(logging.INFO), patch.object(CommTask, "wait", wait):
+    with caplog.at_level(logging.DEBUG), patch.object(CommTask, "wait", wait):
         assert await tcs.restore_schedules(backup) is True
 
     num = len(_ids(tcs))
     assert puts_so_far == list(range(1, num + 1))
 
-    infos = [r.message for r in caplog.records if r.levelno == logging.INFO]
-    assert len(infos) == 1  # only a summary
-    assert f"{num} of {num} appear to have been restored" in infos[0]
+    assert f"{num} of {num} appear to have been restored" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -185,44 +179,3 @@ async def test_stops_if_no_result(
     not_attempted = [m for m in caplog.messages if "not attempted" in m]
     assert len(not_attempted) == len(ids[2:])
     assert all(i in m for i, m in zip(ids[2:], not_attempted, strict=True))
-
-
-@pytest.mark.parametrize(
-    ("entity", "fault_type"),
-    [
-        (Gateway, FaultType.GWY_X_CL),
-        (ControlSystem, FaultType.TCS_X_CL),
-    ],
-    ids=["gateway", "controller"],
-)
-async def test_comms_lost(
-    put_requests: AsyncMock,
-    tcs: ControlSystem,
-    backup: EvoTcsSchedulesT,
-    caplog: pytest.LogCaptureFixture,
-    *,
-    entity: type[ControlSystem | Gateway],
-    fault_type: FaultType,
-) -> None:
-    """If the controller is out of reach, all are sent, but the result is False."""
-
-    fault = {"fault_type": fault_type, "since": dt(2026, 1, 1, tzinfo=UTC)}
-
-    with patch.object(entity, "active_faults", (fault,)):
-        assert await tcs.restore_schedules(backup) is False
-
-    assert put_requests.await_count == len(_ids(tcs))
-    assert f"lost communications: {fault_type}" in caplog.text
-
-
-@pytest.mark.usefixtures("put_requests")
-async def test_status_not_fetched(
-    tcs: ControlSystem,
-    loc: Location,
-) -> None:
-    """Neither a backup nor a restore fetches the status (it is for the caller to)."""
-
-    with patch.object(loc, "get_status") as mock:
-        await tcs.restore_schedules(await tcs.backup_schedules())
-
-    mock.assert_not_called()

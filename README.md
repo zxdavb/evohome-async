@@ -113,7 +113,7 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-Each of these is skipped, with a warning, and the others are restored:
+Each of these is skipped (and logged), and the others are restored:
 
 - a schedule that has no match
 - a schedule that is invalid for its zone/DHW: it must have every day of the week, and be within the limits of that zone/DHW (e.g. its minimum temperature)
@@ -125,7 +125,7 @@ The schedules are restored one at a time, waiting for each to finish. This usual
 
 `restore_schedules()` returns `True` only if every schedule (other than any empty ones) appears to have been restored. It raises `InvalidSetScheduleError`, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid.
 
-> **NOTE:** even `True` is not proof that the controller has the schedules. If it is off (but its gateway is on), the vendor accepts them, but they are lost, and it may take 15 minutes for the vendor to notice. If the latest status you fetched has that fault, the result is `False`, with a warning (a restore doesn't fetch the status itself). To be sure, check a schedule on the controller's screen.
+> **NOTE:** even `True` is not proof that the controller has the schedules. If it is off (but its gateway is on), the vendor accepts them, but they are lost, and it may take 15 minutes for the vendor to notice. To be sure, check a schedule on the controller's screen.
 
 > **NOTE:** the format changed after v3.6.0: backups made by earlier versions (a list of schedules) can't be restored.
 
