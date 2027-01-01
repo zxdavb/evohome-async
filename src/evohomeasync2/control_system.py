@@ -36,7 +36,7 @@ from .const import (
 )
 from .exceptions import RequestErrorReason, ResponseErrorReason
 from .hotwater import HotWater
-from .schedules import SCH_TCS_SCHEDULES
+from .schedules import SCH_SCHEDULES
 from .schemas.const import TccEntityType
 from .schemas.status import factory_tcs_status
 from .typedefs import EvoTcsStatusT
@@ -82,7 +82,7 @@ def _validate(schedules: object, /, *, match_by_name: bool) -> EvoTcsSchedulesT:
     """
 
     try:
-        result = SCH_TCS_SCHEDULES(schedules)
+        result = SCH_SCHEDULES(schedules)
     except vol.Invalid as err:
         raise exc.InvalidSetScheduleError(f"Invalid schedules: {err}") from err
 
