@@ -707,13 +707,13 @@ class _ScheduleBase[
 
         It is the time of this DHW/zone's last successful get_schedule(). It is not
         changed by set_schedule(), although that does change the schedule attr (see
-        schedule_last_sent).
+        schedule_last_submitted).
         """
         return self._schedule_last_fetched
 
     @property
-    def schedule_last_sent(self) -> dt | None:
-        """Return when a schedule was last sent (in UTC), or None if it never was.
+    def schedule_last_submitted(self) -> dt | None:
+        """Return when a schedule was last submitted (in UTC), or None if it never was.
 
         It is the time of this DHW/zone's last successful set_schedule(): that is, when
         the vendor accepted the schedule, although its comm task may yet fail.
@@ -832,7 +832,7 @@ class _ScheduleBase[
         Return the vendor's comm task, which can be awaited (see CommTask.wait()).
 
         The schedule attr is then the schedule that was sent. It isn't changed back if the
-        comm task fails: for that, use get_schedule() (see schedule_last_sent).
+        comm task fails: for that, use get_schedule() (see schedule_last_submitted).
 
         Raise an InvalidSetScheduleError, without sending the schedule, if it is invalid:
         it must have each day of the week exactly once, and be within the limits in the

@@ -1,4 +1,4 @@
-"""Test the times at which a v2 status/schedule was last fetched (or sent).
+"""Test the times at which a v2 status/schedule was last fetched (or submitted).
 
 See also tests/internal/test_v2_status.py, for the tests that need private names.
 """
@@ -297,10 +297,10 @@ async def test_schedule_if_set(
     assert entity.schedule_last_fetched == _T0
 
 
-# Zone/HotWater.schedule_last_sent...
+# Zone/HotWater.schedule_last_submitted...
 
 
-async def test_schedule_last_sent(
+async def test_schedule_last_submitted(
     put_requests: AsyncMock,
     entity: Zone | HotWater,
     freezer: FrozenDateTimeFactory,
@@ -309,22 +309,22 @@ async def test_schedule_last_sent(
 
     freezer.move_to(_T0)
     schedule = await entity.get_schedule()
-    last_sent = entity.schedule_last_sent
-    assert last_sent is None
+    last_submitted = entity.schedule_last_submitted
+    assert last_submitted is None
 
     freezer.tick(_INTERVAL)
     await entity.set_schedule(json.dumps(schedule))
     put_requests.assert_awaited_once()
 
-    last_sent = entity.schedule_last_sent
-    assert last_sent is not None
-    assert last_sent == _T1
-    assert last_sent.tzinfo is UTC
+    last_submitted = entity.schedule_last_submitted
+    assert last_submitted is not None
+    assert last_submitted == _T1
+    assert last_submitted.tzinfo is UTC
     assert entity.schedule_last_fetched == _T0
 
     freezer.tick(_INTERVAL)
     await entity.get_schedule()
-    assert entity.schedule_last_sent == _T1
+    assert entity.schedule_last_submitted == _T1
     assert entity.schedule_last_fetched == _T1 + _INTERVAL
 
 
@@ -338,7 +338,7 @@ async def test_schedule_last_sent(
     ids=["no_response", "bad_gateway", "not_a_comm_task"],
 )
 @pytest.mark.usefixtures("put_requests")
-async def test_schedule_last_sent_if_put_fails(
+async def test_schedule_last_submitted_if_put_fails(
     entity: Zone | HotWater,
     freezer: FrozenDateTimeFactory,
     error: exc.EvohomeError,
@@ -357,10 +357,10 @@ async def test_schedule_last_sent_if_put_fails(
         await entity.set_schedule(json.dumps(schedule))
 
     assert entity.schedule == schedule
-    assert entity.schedule_last_sent == _T0
+    assert entity.schedule_last_submitted == _T0
 
 
-async def test_schedule_last_sent_if_invalid(
+async def test_schedule_last_submitted_if_invalid(
     put_requests: AsyncMock,
     entity: Zone | HotWater,
 ) -> None:
@@ -370,4 +370,4 @@ async def test_schedule_last_sent_if_invalid(
         await entity.set_schedule([])
 
     put_requests.assert_not_awaited()
-    assert entity.schedule_last_sent is None
+    assert entity.schedule_last_submitted is None
