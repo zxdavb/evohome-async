@@ -10,6 +10,8 @@ from functools import cached_property
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any, Final, NoReturn, overload
 
+import probatio as vol
+
 from _evohome.const import _ERR_NO_SCHEDULE, _ERR_NO_STATUS
 from _evohome.helpers import (
     Case,
@@ -511,8 +513,7 @@ def _switchpoints_by_day[DayT: (EvoZonScheduleDayOfWeekT, EvoDhwScheduleDayOfWee
 
     The days are found by their day_of_week, not by their position in the schedule
     (which may be of other than seven days, or not in order). A day may have none.
-    A schedule that was set via set_schedule() is as given, so its day names may be
-    of another case (e.g. "Monday"): an unknown name is ignored.
+    An unknown day name is ignored.
     """
 
     by_day: dict[DayOfWeek, list[_ScheduleSwitchpoint]] = {d: [] for d in _DAYS}
@@ -809,46 +810,29 @@ class _ScheduleBase[
         """Set the schedule for this DHW/zone object.
 
         Return the vendor's comm task, which can be awaited (see CommTask.wait()).
+
+        Raise an InvalidSetScheduleError, without sending the schedule, if it is invalid:
+        it must have each day of the week exactly once, and be within the limits in the
+        config of this DHW/zone.
         """
 
         self._logger.debug(f"{self}: Setting schedule...")
 
-        if isinstance(schedule, list):
-            try:
-                json.dumps(schedule)
-            except (OverflowError, TypeError, ValueError) as err:
-                raise exc.InvalidSetScheduleError(
-                    f"{self}: Invalid schedule: {err}",
-                ) from err
-
-        elif isinstance(schedule, str):
-            try:
-                schedule = json.loads(schedule)
-            except json.JSONDecodeError as err:
-                raise exc.InvalidSetScheduleError(
-                    f"{self}: Invalid schedule: {err}",
-                ) from err
-
-            if not isinstance(schedule, list):  # is valid JSON, but e.g. {} or null
-                raise exc.InvalidSetScheduleError(
-                    f"{self}: Invalid schedule: is not a list of days",
-                )
-
-        else:
+        try:
+            days = json.loads(schedule) if isinstance(schedule, str) else schedule
+            schedule_ = self._SCH_SET_SCHEDULE({SZ_DAILY_SCHEDULES: days})
+        except (json.JSONDecodeError, vol.Invalid) as err:
             raise exc.InvalidSetScheduleError(
-                f"{self}: Invalid schedule: {type(schedule)} is not JSON serializable",
-            )
-
-        schedule_ = {SZ_DAILY_SCHEDULES: schedule}
+                f"{self}: Invalid schedule: {err}",
+            ) from err
 
         comm_task = await CommTask.from_put(
             self._auth,
             URL_SCHEDULE.format(type=self._TCC_TYPE, id=self.id),
             json=schedule_,
-            schema=self._SCH_SET_SCHEDULE,
         )
 
-        self._schedule = schedule  # NOTE: the comm task may yet fail
+        self._schedule = schedule_[SZ_DAILY_SCHEDULES]  # NOTE: the task may yet fail
         self._schedule_last_updated = dt.now(tz=UTC)
         return comm_task
 

@@ -218,7 +218,7 @@ async def test_set_schedules_skips_invalid(
     assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
 
     (msg,) = (r.message for r in caplog.records if "Invalid schedule" in r.message)
-    assert msg.startswith("Ignoring schedule: ")
+    assert msg.startswith("Ignoring schedule of ")
     assert where in msg
 
 
