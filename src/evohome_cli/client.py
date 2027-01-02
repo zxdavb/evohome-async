@@ -14,7 +14,7 @@ import aiohttp
 import asyncclick as click
 
 from _evohome.helpers import redact_secrets
-from evohomeasync2 import ControlSystem, EvohomeClient, HotWater, Zone
+from evohomeasync2 import ControlSystem, EvohomeClient, EvohomeError, HotWater, Zone
 from evohomeasync2.const import (
     SZ_LOCATION_ID,
     SZ_LOCATION_INFO,
@@ -50,6 +50,10 @@ DEBUG_ADDR: Final = "127.0.0.1"
 DEBUG_PORT: Final = 5679
 
 _EC2: Final = "ec2"
+
+_DHW: Final = "HW"  # in lieu of the ID of the DHW, as a TCS has at most one
+
+_LOGGER: Final = logging.getLogger(__name__)
 
 
 class _ApiCtxObjT(TypedDict):
@@ -96,18 +100,15 @@ if _DBG_DEBUG_CLI:
 
 
 def _check_zone_id(ctx: click.Context, param: click.Option, value: str) -> str:
-    """Validate the zone_id argument (any non-empty string, or 'HW' for DHW)."""
+    """Validate the zone_id argument (the vendor's ID of a zone, or 'HW' for DHW)."""
 
-    if not value:
-        raise click.BadParameter("must be a non-empty zone ID, or 'HW' for DHW")
+    if value.upper() == _DHW:
+        return _DHW
 
-    if value.upper() == "HW":
-        return "HW"
+    if not value.isdecimal():
+        raise click.BadParameter("must be the ID of a zone (e.g. 3432521), or 'HW'")
 
-    if not value.isdigit() or int(value) not in range(12):
-        raise click.BadParameter("must be '00' to '11', or 'HW'")
-
-    return f"{int(value):02X}"
+    return value
 
 
 def _check_positive_int(ctx: click.Context, param: click.Option, value: int) -> int:
@@ -364,7 +365,11 @@ async def dump_location(
 async def get_schedule(
     ctx: click.Context, zone_id: str, loc_idx: int, output_file: TextIOWrapper
 ) -> None:
-    """Download the schedule of a zone of a TCS (WIP)."""
+    """Download the schedule of a zone of a TCS, or of its DHW (WIP).
+
+    ZONE_ID is the vendor's ID of the zone (e.g. 3432521), or HW for the DHW. If there
+    is no such zone, those of the TCS are listed.
+    """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
@@ -374,13 +379,16 @@ async def get_schedule(
     tcs = _get_tcs(ec2, loc_idx)
 
     zon: HotWater | Zone
-    if zone_id.upper() == "HW":
+    if zone_id == _DHW:
         if tcs.hotwater is None:
             raise click.ClickException("This TCS has no DHW")
         zon = tcs.hotwater
     elif zone_id not in tcs.zone_by_id:
+        available = [f"{z.id} ({z.name})" for z in tcs.zones]
+        if tcs.hotwater:
+            available.append(_DHW)
         raise click.ClickException(
-            f"Zone '{zone_id}' not found (available: {list(tcs.zone_by_id)})"
+            f"Zone '{zone_id}' not found (available: {', '.join(available)})"
         )
     else:
         zon = tcs.zone_by_id[zone_id]
@@ -414,9 +422,14 @@ async def get_schedules(
 @cli.command()
 @_loc_idx_option
 @_input_file_option
+@click.option(
+    "--match-by-name",
+    is_flag=True,
+    help="Match schedules to zones by name, rather than by ID.",
+)
 @click.pass_context
 async def set_schedules(
-    ctx: click.Context, loc_idx: int, input_file: TextIOWrapper
+    ctx: click.Context, loc_idx: int, input_file: TextIOWrapper, *, match_by_name: bool
 ) -> None:
     """Upload schedules to a TCS."""
 
@@ -425,12 +438,17 @@ async def set_schedules(
 
     tcs = _get_tcs(ec2, loc_idx)
 
-    content = input_file.read()
+    try:
+        schedules = json.loads(input_file.read())
+    except ValueError as err:  # incl. JSONDecodeError, UnicodeDecodeError
+        raise click.ClickException(f"The input file is not valid JSON: {err}") from err
 
-    click.echo("Uploading TCS schedules...", err=True)
+    click.echo("Uploading TCS schedules (this may take several minutes)...", err=True)
 
-    if not await tcs.restore_schedules(json.loads(content)):
-        raise click.ClickException("Schedule restore completed with errors.")
+    if not await tcs.restore_schedules(schedules, match_by_name=match_by_name):
+        raise click.ClickException(
+            "Some schedules may not have been restored (see the warnings, above)."
+        )
 
 
 @cli.command()
@@ -471,6 +489,13 @@ def main() -> None:
     except click.ClickException as err:
         click.echo(f"Error: {err}", err=True)
         sys.exit(-1)
+
+    except (
+        EvohomeError
+    ) as err:  # e.g. bad credentials, no connection, invalid schedules
+        _LOGGER.debug("The command has failed", exc_info=True)  # if --debug
+        click.echo(f"Error: {err}", err=True)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
