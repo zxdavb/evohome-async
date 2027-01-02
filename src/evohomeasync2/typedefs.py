@@ -244,7 +244,9 @@ class _EvoScheduleCapabilitiesT(TypedDict):  # shared by Zone and DHW
     timing_resolution: str
 
 
-class EvoZonScheduleCapabilitiesT(_EvoScheduleCapabilitiesT):
+# @final and closed, so that a union of these can be narrowed by key (as below)
+@final
+class EvoZonScheduleCapabilitiesT(_EvoScheduleCapabilitiesT, closed=True):
     setpoint_value_resolution: float
 
 
@@ -262,7 +264,8 @@ class EvoDhwConfigResponseT(TypedDict):
     dhw_state_capabilities_response: EvoDhwStateCapabilitiesT  # not EvoDhw*ResponseT
 
 
-class EvoDhwScheduleCapabilitiesT(_EvoScheduleCapabilitiesT):
+@final
+class EvoDhwScheduleCapabilitiesT(_EvoScheduleCapabilitiesT, closed=True):
     pass
 
 

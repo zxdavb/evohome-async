@@ -14,6 +14,7 @@ from collections import Counter
 from datetime import UTC, datetime as dt, time as tm, timedelta as td
 from functools import partial
 from http import HTTPStatus
+from math import isclose
 from typing import TYPE_CHECKING, Final, overload
 from warnings import deprecated
 
@@ -34,6 +35,7 @@ from .const import (
     SZ_ID,
     SZ_MATCHED_BY,
     SZ_NAME,
+    SZ_SETPOINT_VALUE_RESOLUTION,
     SZ_SOURCE,
     SZ_STATUS,
     SZ_SWITCHPOINTS,
@@ -645,17 +647,24 @@ def _why(err: exc.EvohomeError, child: HotWater | Zone, /) -> str:
     return str(err).removeprefix(f"{child}: ")
 
 
-def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: _TcsLogger) -> None:
-    """Warn if the schedule just sent to a zone/DHW has any times that may be a mistake.
+def _log_odd_switchpoints(child: HotWater | Zone, /, *, logger: _TcsLogger) -> None:
+    """Log if the schedule just sent to a zone/DHW has switchpoints that may be a mistake.
 
-    These are times that are repeated in a day, or that are not a multiple of the timing
-    resolution (usually 10 minutes). The vendor accepts both.
+    There is a warning for times that are repeated in a day. Times/temperatures that are
+    not a multiple of the resolution (usually 10 minutes, and 0.5 degrees) are only
+    logged at debug. The vendor accepts all of these.
     """
 
     label = _label(child)
     times: set[str] = set()
+    temps: set[float] = set()
 
     for day in child.schedule:
+        temps.update(
+            sp[SZ_HEAT_SETPOINT]
+            for sp in day[SZ_SWITCHPOINTS]
+            if SZ_HEAT_SETPOINT in sp  # i.e. not a DHW
+        )
         counts = Counter(sp[SZ_TIME_OF_DAY] for sp in day[SZ_SWITCHPOINTS])
         times.update(counts)
 
@@ -672,9 +681,23 @@ def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: _TcsLogger) -> None
 
     if off := sorted(t for t in times if resolution and as_timedelta(t) % resolution):
         minutes = resolution.total_seconds() / 60
-        logger.warning(
+        logger.debug(
             f"Schedule of {label} has times that are not a multiple of {minutes:g}"
             f" minutes: {', '.join(off)}"
+        )
+
+    if SZ_SETPOINT_VALUE_RESOLUTION not in limits:  # a DHW
+        return
+
+    degrees = limits[SZ_SETPOINT_VALUE_RESOLUTION]
+
+    # not by modulo, as (e.g.) 0.3 % 0.1 isn't 0
+    if odd := sorted(
+        t for t in temps if degrees and not isclose(t / degrees, round(t / degrees))
+    ):
+        logger.debug(
+            f"Schedule of {label} has temperatures that are not a multiple of"
+            f" {degrees:g} degrees: {', '.join(map(str, odd))}"
         )
 
 
@@ -705,7 +728,7 @@ async def _restore_one(
         logger.warning(f"Unable to confirm restore of schedule of {label}: {err}")
         return RestoreStatus.UNCONFIRMED
 
-    _warn_of_odd_times(child, logger=logger)
+    _log_odd_switchpoints(child, logger=logger)
 
     try:
         async with asyncio.timeout(_RESTORE_TIMEOUT):
@@ -934,8 +957,10 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
 
         There is also a warning, but the schedule is restored, if:
         - a zone matched by ID has another name in the backup (e.g. it was renamed)
-        - any times are repeated in a day, or are not a multiple of the timing resolution
-          of the zone/DHW (usually 10 minutes)
+        - any times are repeated in a day
+
+        Times/temperatures that are not a multiple of the resolution of the zone/DHW
+        (usually 10 minutes, and 0.5 degrees) are also restored, and logged at debug.
 
         If a schedule is rejected by the vendor, or its comm task fails, or can't be
         followed (is unconfirmed), there is a warning, and the others are still restored.

@@ -357,34 +357,42 @@ async def test_stops_if_no_result(
         (("06:30:00", "22:00:00"), []),
         (
             ("06:30:00", "06:30:00"),
-            ["has repeated times on monday: 06:30:00"],
+            [(logging.WARNING, "has repeated times on monday: 06:30:00")],
         ),
         (
             ("06:33:00", "22:05:00"),
-            ["has times that are not a multiple of 10 minutes: 06:33:00, 22:05:00"],
+            [
+                (
+                    logging.DEBUG,
+                    "has times that are not a multiple of 10 minutes: 06:33:00, 22:05:00",
+                )
+            ],
         ),
         (
             ("06:33:00", "06:33:00"),
             [
-                "has repeated times on monday: 06:33:00",
-                "has times that are not a multiple of 10 minutes: 06:33:00",
+                (logging.WARNING, "has repeated times on monday: 06:33:00"),
+                (
+                    logging.DEBUG,
+                    "has times that are not a multiple of 10 minutes: 06:33:00",
+                ),
             ],
         ),
     ],
     ids=["valid", "repeated", "off_resolution", "both"],
 )
 @pytest.mark.parametrize("is_dhw", [False, True], ids=["zone", "dhw"])
-async def test_warns_of_odd_times(
+async def test_logs_odd_times(
     put_requests: AsyncMock,
     tcs: ControlSystem,
     backup: EvoTcsSchedulesT,
     caplog: pytest.LogCaptureFixture,
     *,
     times: tuple[str, ...],
-    expected: list[str],
+    expected: list[tuple[int, str]],
     is_dhw: bool,
 ) -> None:
-    """Schedules with times that may be a mistake are restored, with a warning."""
+    """Schedules with times that may be a mistake are restored, and that is logged."""
 
     child = tcs.hotwater if is_dhw else tcs.zones[0]
     assert child is not None
@@ -395,7 +403,7 @@ async def test_warns_of_odd_times(
         switchpoint["time_of_day"] = time_of_day
     del monday["switchpoints"][len(times) :]
 
-    with patch.object(CommTask, "wait"):
+    with caplog.at_level(logging.DEBUG), patch.object(CommTask, "wait"):
         result = await tcs.restore_schedules(backup)
 
     assert set(restore_statuses(result)) == {"restored"}
@@ -403,9 +411,57 @@ async def test_warns_of_odd_times(
 
     label = f"Schedule of {_labels(tcs)[-1 if is_dhw else 0]}"
     prefix = f"{tcs} ({tcs.location.name}): {label}"
-    assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
-        f"{prefix} {text}" for text in expected
+    assert [
+        (r.levelno, r.message) for r in caplog.records if " times " in r.message
+    ] == [(level, f"{prefix} {text}") for level, text in expected]
+
+
+@pytest.mark.usefixtures("put_requests")
+@pytest.mark.parametrize(
+    ("resolution", "temps", "expected"),
+    [
+        (0.5, (18.5, 21), None),
+        (0.5, (18.1, 21.3), "0.5 degrees: 18.1, 21.3"),
+        (0.1, (18.1, 21.3), None),  # despite being floats
+        (0.1, (18.15, 21.3), "0.1 degrees: 18.15"),
+    ],
+)
+async def test_logs_odd_temperatures(
+    tcs: ControlSystem,
+    backup: EvoTcsSchedulesT,
+    caplog: pytest.LogCaptureFixture,
+    *,
+    resolution: float,
+    temps: tuple[float, ...],
+    expected: str | None,
+) -> None:
+    """Temperatures that are off resolution are restored, and that is logged at debug."""
+
+    zone = tcs.zones[0]
+    assert zone.schedule_capabilities is not None
+    zone.schedule_capabilities["setpoint_value_resolution"] = resolution
+
+    monday = backup["zones"][0]["daily_schedules"][0]
+    for switchpoint, temp in zip(monday["switchpoints"], temps, strict=False):
+        switchpoint["heat_setpoint"] = temp
+    del monday["switchpoints"][len(temps) :]
+    backup["zones"][0]["daily_schedules"] = [
+        {**monday, "day_of_week": day["day_of_week"]}
+        for day in backup["zones"][0]["daily_schedules"]
     ]
+
+    with caplog.at_level(logging.DEBUG), patch.object(CommTask, "wait"):
+        result = await tcs.restore_schedules(backup)
+
+    assert set(restore_statuses(result)) == {"restored"}
+
+    prefix = f"{tcs} ({tcs.location.name}): Schedule of {zone} ({zone.name})"
+    msg = f"{prefix} has temperatures that are not a multiple of {expected}"
+    assert [
+        (r.levelno, r.message)
+        for r in caplog.records
+        if "has temperatures" in r.message and str(zone) in r.message
+    ] == ([(logging.DEBUG, msg)] if expected else [])
 
 
 @pytest.mark.usefixtures("put_requests")

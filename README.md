@@ -134,7 +134,9 @@ A zone/DHW without a schedule in the backup is left as it is, also with a warnin
 There is also a warning for each of these, but the schedule is still restored:
 
 - a zone that is matched by id, but has another name in the backup (e.g. it has since been renamed)
-- times that are repeated in a day, or that are not a multiple of the timing resolution of the zone/DHW (usually 10 minutes)
+- times that are repeated in a day
+
+Times or temperatures that are not a multiple of the resolution of the zone/DHW (usually 10 minutes, and 0.5 degrees) are also restored, and are logged only at `DEBUG`.
 
 The schedules are restored one at a time, waiting for each to finish. This usually takes up to 20 seconds per zone, so it can take minutes. If one fails, there is a warning, and the others are still restored, but if one has no result after 2 minutes, or there is an error that would affect the others too (e.g. no connection), the rest are not attempted.
 
