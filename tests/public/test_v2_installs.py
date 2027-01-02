@@ -20,7 +20,7 @@ from evohomeasync2.const import (
     SZ_ZONE_ID,
     SZ_ZONES,
 )
-from tests.common import has_status, serializable_attrs
+from tests.common import has_status, restore_statuses, serializable_attrs
 from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
@@ -174,7 +174,8 @@ async def test_system_schedules(
 
     for match_by_name in (False, True):
         if not (match_by_name and is_shared):
-            assert await tcs.restore_schedules(schedules, match_by_name=match_by_name)
+            result = await tcs.restore_schedules(schedules, match_by_name=match_by_name)
+            assert set(restore_statuses(result)) <= {"restored", "empty"}
         else:  # none can be matched
             with pytest.raises(exc.InvalidSetScheduleError):
                 await tcs.restore_schedules(schedules, match_by_name=match_by_name)
@@ -248,5 +249,5 @@ async def test_restore_schedules(
     with patch.object(dhw, "set_schedule", wraps=dhw.set_schedule) as mock:
         result = await tcs.restore_schedules(backup, match_by_name=match_by_name)
 
-    assert result is True
+    assert set(restore_statuses(result)) == {"restored"}
     mock.assert_awaited_once()

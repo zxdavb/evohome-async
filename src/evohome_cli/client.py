@@ -20,11 +20,15 @@ from evohomeasync2.const import (
     SZ_DHW,
     SZ_LOCATION_ID,
     SZ_LOCATION_INFO,
+    SZ_MATCHED_BY,
     SZ_NAME,
     SZ_SCHEDULE,
+    SZ_SOURCE,
+    SZ_STATUS,
     SZ_USERNAME,
     SZ_ZONES,
     URL_USR_LOCATIONS,
+    RestoreStatus,
 )
 from evohomeasync2.main import SCH_USR_LOCATIONS
 
@@ -44,7 +48,7 @@ if TYPE_CHECKING:
     from io import TextIOWrapper
 
     from evohomeasync2 import Location
-    from evohomeasync2.typedefs import EvoLocConfigResponseT
+    from evohomeasync2.typedefs import EvoLocConfigResponseT, EvoTcsRestoreResultT
 
 # all _DBG_* flags are only for dev/test and should be False for published code
 _DBG_DEBUG_CLI = False  # for debugging of click
@@ -507,6 +511,22 @@ async def get_schedules(
     _write_json(output_file, schedules, f"{num_schedules} schedule(s)")
 
 
+def _not_restored(result: EvoTcsRestoreResultT) -> list[str]:
+    """Return the schedules that may not have been restored, with the status of each."""
+
+    no_source = f"(no {result[SZ_MATCHED_BY]})"
+
+    by_label = [(r[SZ_SOURCE] or no_source, r[SZ_STATUS]) for r in result[SZ_ZONES]]
+    if SZ_DHW in result:
+        by_label.append(("DHW", result[SZ_DHW][SZ_STATUS]))
+
+    return [
+        f"{label}: {status.replace('_', ' ')}"
+        for label, status in by_label
+        if status not in (RestoreStatus.RESTORED, RestoreStatus.EMPTY)
+    ]
+
+
 @cli.command()
 @_loc_idx_option
 @_input_file_argument
@@ -545,13 +565,12 @@ async def set_schedules(
     )
 
     with _show_progress(ec2.logger):
-        is_restored = await tcs.restore_schedules(
-            schedules, match_by_name=match_by_name
-        )
+        result = await tcs.restore_schedules(schedules, match_by_name=match_by_name)
 
-    if not is_restored:
+    if not_restored := _not_restored(result):
         raise click.ClickException(
-            "Some schedules may not have been restored (see the warnings, above)."
+            "Some schedules may not have been restored (see the warnings, above):\n"
+            + "\n".join(f"- {line}" for line in not_restored)
         )
 
     click.echo("The schedules appear to have been restored.", err=True)

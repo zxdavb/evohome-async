@@ -20,6 +20,7 @@ from tests.const import TEST_LOC_IDX
 if TYPE_CHECKING:
     import evohomeasync as evo1
     import evohomeasync2 as evo2
+    from evohomeasync2.typedefs import EvoTcsRestoreResultT
 
 
 @overload
@@ -168,3 +169,9 @@ def serializable_attrs(
                 continue
 
     return result
+
+
+def restore_statuses(result: EvoTcsRestoreResultT) -> list[str]:
+    """Return the status of each schedule in a restore: the zones, then any DHW."""
+    dhw = [result["dhw"]] if "dhw" in result else []
+    return [r["status"] for r in (*result["zones"], *dhw)]

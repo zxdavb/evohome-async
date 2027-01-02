@@ -134,15 +134,45 @@ A zone/DHW without a schedule in the backup is left as it is, also with a warnin
 There is also a warning for each of these, but the schedule is still restored:
 
 - a zone that is matched by id, but has another name in the backup (e.g. it has since been renamed)
-- times that are repeated in a day, or that are not a multiple of the timing resolution of the zone/DHW (usually 10 minutes)
+- times that are repeated in a day
 
-The schedules are restored one at a time, waiting for each to finish. This usually takes up to 20 seconds per zone, so it can take minutes. If one fails, there is a warning, and the others are still restored, but if one has no result after 2 minutes, the rest are not attempted. Any other error (e.g. no connection) is raised, and so stops the restore: a warning says which schedules had been restored, and which had not been attempted.
+Times or temperatures that are not a multiple of the resolution of the zone/DHW (usually 10 minutes, and 0.5 degrees) are also restored, and are logged only at `DEBUG`.
+
+The schedules are restored one at a time, waiting for each to finish. This usually takes up to 20 seconds per zone, so it can take minutes. If one fails, there is a warning, and the others are still restored, but if one has no result after 2 minutes, or there is an error that would affect the others too (e.g. no connection), the rest are not attempted.
 
 The progress of a restore is logged at `INFO` (by the `evohomeasync2` logger), and the CLI shows it.
 
-`restore_schedules()` returns `True` only if every schedule (other than any empty ones) appears to have been restored. It raises `InvalidSetScheduleError`, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid.
+`restore_schedules()` returns what became of each schedule in the backup, in the same order:
 
-> **NOTE:** even `True` is not proof that the controller has the schedules. If it is off (but its gateway is on), the vendor accepts them, but they are lost, and it may take 15 minutes for the vendor to notice. To be sure, check a schedule on the controller's screen.
+```json
+{
+  "matched_by": "name",
+  "zones": [
+    {"source": "Lounge", "target": "3432521", "status": "restored"},
+    {"source": "Old Room", "target": null, "status": "unmatched"}
+  ],
+  "dhw": {"source": null, "target": "3933910", "status": "restored"}
+}
+```
+
+The `source` is the id (or name, if matching by name) in the backup, and is `null` if it has none, as is always so for the DHW if matching by name. The `target` is the id of the zone/DHW that it matches. There is a `dhw` only if the backup has one. The `status` is a `RestoreStatus`:
+
+| status          | meaning                                                                       |
+| --------------- | ----------------------------------------------------------------------------- |
+| `restored`      | it appears to have been restored                                              |
+| `empty`         | it was not sent, as it has no days                                            |
+| `unmatched`     | it was not sent, as it doesn't match exactly one zone/DHW                     |
+| `invalid`       | it was not sent, as it is invalid for its zone/DHW                            |
+| `rejected`      | the vendor refused it                                                         |
+| `failed`        | it couldn't be sent, or the vendor couldn't send it on to the system          |
+| `unconfirmed`   | it was (or may have been) sent, but its outcome is not known                  |
+| `not_attempted` | it was not sent, as the restore stopped before it                             |
+
+It is worth trying again only for those that are `failed`, `unconfirmed` or `not_attempted`.
+
+`InvalidSetScheduleError` is raised, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid. Any other error (e.g. no connection) is raised only if no schedules had been sent before it.
+
+> **NOTE:** even `restored` is not proof that the controller has the schedule. If it is off (but its gateway is on), the vendor accepts it, but it is lost, and it may take 15 minutes for the vendor to notice. To be sure, check a schedule on the controller's screen.
 
 > **NOTE:** the library doesn't get a schedule again after it is sent, so if its restore failed, the `schedule` attribute of that zone/DHW is not what the vendor has. If its `schedule_last_submitted` is later than its `schedule_last_fetched`, use `get_schedule()`, but only once the restore has finished.
 

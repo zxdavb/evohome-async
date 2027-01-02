@@ -120,12 +120,19 @@ async def test_set_schedules_failed(
     """If a schedule is not restored, the user is told so."""
 
     backup = await tcs.backup_schedules()
+    del backup["zones"][1]["zone_id"]  # so, it has no match
 
-    with patch.object(CommTask, "wait", side_effect=CommTaskFailedError("")):
+    waits = [CommTaskFailedError(""), *[None] * (len(tcs.zones) - 2), TimeoutError()]
+    with patch.object(CommTask, "wait", side_effect=waits):
         result = await _set_schedules(ec2, json.dumps(backup))
 
     assert result.exit_code == 1
-    assert "Some schedules may not have been restored" in result.stderr
+    assert result.stderr.endswith(
+        "Some schedules may not have been restored (see the warnings, above):\n"
+        f"- {tcs.zones[0].id}: failed\n"
+        "- (no id): unmatched\n"
+        "- DHW: unconfirmed\n"
+    )
 
 
 async def test_set_schedules_not_json(

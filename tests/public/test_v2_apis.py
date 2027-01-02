@@ -20,6 +20,7 @@ from evohomeasync2 import (
     ResponseErrorReason,
 )
 from evohomeasync2.const import DhwState, SystemMode, TimingMode, ZoneMode
+from tests.common import restore_statuses
 from tests.fakes import FIXTURES_V2 as FIXTURES
 
 if TYPE_CHECKING:
@@ -210,12 +211,16 @@ async def test_restore_schedules_skips_invalid(
     *,
     match_by_name: bool,
 ) -> None:
-    """An invalid schedule is skipped, and makes the result False."""
+    """An invalid schedule is skipped, and the others are restored."""
 
     backup = json.loads(json.dumps(await tcs.backup_schedules()))
     spoil(backup)
 
-    assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is False
+    result = await tcs.restore_schedules(backup, match_by_name=match_by_name)
+    assert sorted(restore_statuses(result)) == [
+        "invalid",
+        *["restored"] * len(tcs.zones),
+    ]
     assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
 
     (msg,) = (m for m in caplog.messages if "Schedule ignored of" in m)
@@ -303,7 +308,8 @@ async def test_restore_schedules_without_ids(
 
     put_requests.assert_not_awaited()
 
-    assert await tcs.restore_schedules(backup, match_by_name=True) is True
+    result = await tcs.restore_schedules(backup, match_by_name=True)
+    assert set(restore_statuses(result)) == {"restored"}
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
 
 
@@ -313,7 +319,7 @@ async def test_restore_schedules_unmatched(
     zone: Zone,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """A schedule without a match is skipped, and makes the result False."""
+    """A schedule without a match is skipped, and the others are restored."""
 
     backup = await tcs.backup_schedules()
     del backup["dhw"]
@@ -323,7 +329,15 @@ async def test_restore_schedules_unmatched(
     ]
 
     with caplog.at_level(logging.INFO):
-        assert await tcs.restore_schedules(backup) is False
+        result = await tcs.restore_schedules(backup)
+
+    assert result == {
+        "matched_by": "id",
+        "zones": [
+            {"source": zone.id, "target": zone.id, "status": "restored"},
+            {"source": "1234567", "target": None, "status": "unmatched"},
+        ],
+    }
 
     assert "Restoring 1 of 2 schedule(s), matched by ID..." in caplog.text
     assert "1 of 2 schedule(s) appear to have been restored" in caplog.text
@@ -340,12 +354,16 @@ async def test_restore_schedules_repeated(
     *,
     match_by_name: bool,
 ) -> None:
-    """If a zone has two schedules, neither is sent, and the result is False."""
+    """If a zone has two schedules, neither is sent, and the others are restored."""
 
     backup = await tcs.backup_schedules()
     backup["zones"].append(backup["zones"][0])
 
-    assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is False
+    result = await tcs.restore_schedules(backup, match_by_name=match_by_name)
+
+    unmatched = [r for r in result["zones"] if r["status"] == "unmatched"]
+    assert unmatched == [result["zones"][0], result["zones"][-1]]
+    assert all(r["target"] is None for r in unmatched)
 
     assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
     assert not any(tcs.zones[0].id in str(c) for c in put_requests.await_args_list)
@@ -371,7 +389,11 @@ async def test_restore_schedules_shared_name(
 
     backup = await tcs.backup_schedules()
 
-    assert await tcs.restore_schedules(backup, match_by_name=True) is False
+    result = await tcs.restore_schedules(backup, match_by_name=True)
+    assert restore_statuses(result) == [
+        *["unmatched"] * 2,
+        *["restored"] * (len(tcs.zones) - 1),  # all but two, and the DHW
+    ]
 
     assert put_requests.await_count == len(tcs.zones) - 1  # all but two, and the DHW
     for zone in (first, second):
@@ -380,7 +402,8 @@ async def test_restore_schedules_shared_name(
 
     put_requests.reset_mock()
 
-    assert await tcs.restore_schedules(backup) is True
+    result = await tcs.restore_schedules(backup)
+    assert set(restore_statuses(result)) == {"restored"}
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
 
 
@@ -394,7 +417,8 @@ async def test_restore_schedules_unmatched_invalid(
     _drop_day(backup)
     backup["zones"][-1]["zone_id"] = "1234567"
 
-    assert await tcs.restore_schedules(backup) is False
+    result = await tcs.restore_schedules(backup)
+    assert result["zones"][-1]["status"] == "unmatched"
     assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
 
 
@@ -411,7 +435,7 @@ async def test_restore_schedules_partial(
     del backup["dhw"]
     backup["zones"] = [s for s in backup["zones"] if s["zone_id"] == zone.id]
 
-    assert await tcs.restore_schedules(backup) is True
+    assert restore_statuses(await tcs.restore_schedules(backup)) == ["restored"]
 
     put_requests.assert_awaited_once()
     assert f"No schedule to restore for {dhw}" in caplog.text
@@ -502,7 +526,13 @@ async def test_schedules_skip_empty(
     assert backup["zones"][0]["daily_schedules"] == []
 
     with caplog.at_level(logging.DEBUG):
-        assert await tcs.restore_schedules(backup) is True
+        result = await tcs.restore_schedules(backup)
+
+    assert restore_statuses(result) == [
+        "empty",
+        *["restored"] * (len(tcs.zones) - 1),
+        "empty",
+    ]
     assert put_requests.await_count == len(tcs.zones) - 1  # not the zone, nor the DHW
 
     ignored = [r for r in caplog.records if "exactly once, got []" in r.message]
@@ -881,6 +911,14 @@ async def test_ctl_get_set_schedules_are_deprecated(
 
     assert result is True
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
+
+    backup["zones"][0]["daily_schedules"] = []  # doesn't affect the result
+    with pytest.warns(DeprecationWarning, match=r"use \.restore_schedules\(\)"):
+        assert await tcs.set_schedules(backup, match_by_name=True) is True  # ty: ignore[deprecated]
+
+    backup["zones"][1]["name"] = "Other"
+    with pytest.warns(DeprecationWarning, match=r"use \.restore_schedules\(\)"):
+        assert await tcs.set_schedules(backup, match_by_name=True) is False  # ty: ignore[deprecated]
 
 
 async def test_ctl_set_system_mode_is_deprecated(
