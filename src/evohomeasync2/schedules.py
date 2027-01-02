@@ -548,8 +548,11 @@ def _match_schedules(
 
 
 def _label(child: HotWater | Zone, /) -> str:
-    """Return a zone/DHW as a string, with its name, for a log message."""
-    return f"{child} ({child.name})"
+    """Return a zone (with its name), or the DHW, as a string for a log message.
+
+    The DHW's name is not needed, as a TCS has 0-1 DHW (and it is that of its location).
+    """
+    return str(child) if child is child.tcs.hotwater else f"{child} ({child.name})"
 
 
 def _why(err: exc.EvohomeError, child: HotWater | Zone, /) -> str:
@@ -583,9 +586,10 @@ def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: logging.Logger) -> 
     resolution = as_timedelta(limits[SZ_TIMING_RESOLUTION])
 
     if off := sorted(t for t in times if resolution and as_timedelta(t) % resolution):
+        minutes = resolution.total_seconds() / 60
         logger.warning(
-            f"Schedule of {label} has times that are not a multiple of {resolution}:"
-            f" {', '.join(off)}"
+            f"Schedule of {label} has times that are not a multiple of {minutes:g}"
+            f" minutes: {', '.join(off)}"
         )
 
 
@@ -679,8 +683,7 @@ async def _restore_each(
             if is_restored:
                 restored.append(labels[i])
                 logger.info(
-                    f"Schedule appears to have been restored to {labels[i]}"
-                    f" ({i + 1} of {len(to_restore)})"
+                    f"Schedule sent to {labels[i]} ({i + 1} of {len(to_restore)})"
                 )
 
     if invalid and len(invalid) == len(to_restore):
@@ -729,15 +732,23 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
             child: HotWater | Zone,
         ) -> list[EvoDhwScheduleDayOfWeekT] | list[EvoZonScheduleDayOfWeekT] | None:
             try:
-                return await child.get_schedule()
+                daily_schedules = await child.get_schedule()
             except exc.InvalidGetScheduleError as err:
                 reasons.add(err.reason)
                 self._logger.warning(
                     f"Ignoring schedule of {_label(child)}: {_why(err, child)}"
                 )
-            return None
+                return None
 
-        self._logger.debug(f"Schedules: Backing up from {self} ({self.location.name})")
+            self._logger.debug(f"Schedule received from {_label(child)}")
+            return daily_schedules
+
+        num_children = len(self.zones) + (self.hotwater is not None)
+
+        self._logger.debug(
+            f"Schedules: Backing up {num_children} schedule(s) from {self}"
+            f" ({self.location.name})"
+        )
 
         schedules: EvoTcsSchedulesT = {SZ_ZONES: []}
 
@@ -764,7 +775,6 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
             )
 
         num_backed_up = len(schedules[SZ_ZONES]) + (SZ_DHW in schedules)
-        num_children = len(self.zones) + (self.hotwater is not None)
 
         self._logger.info(
             f"Schedules: {num_backed_up} of {num_children} backed up from {self}"

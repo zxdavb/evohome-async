@@ -431,8 +431,8 @@ async def test_get_schedules_omits_missing(
     num = len(tcs.zones)
     assert caplog.messages == [  # the warnings say why
         *(
-            f"Ignoring schedule of {c} ({c.name}): No Schedule, or is invalid"
-            for c in (zone, dhw)
+            f"Ignoring schedule of {label}: No Schedule, or is invalid"
+            for label in (f"{zone} ({zone.name})", dhw)
         ),
         (
             f"Schedules: {num - 1} of {num + 1} backed up from {tcs}"

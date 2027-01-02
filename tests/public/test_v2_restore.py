@@ -51,10 +51,9 @@ def _ids(tcs: ControlSystem) -> list[str]:
 
 
 def _labels(tcs: ControlSystem) -> list[str]:
-    """Return each as it is logged, with its name (in the same order)."""
+    """Return each as it is logged: only the zones have a name (in the same order)."""
     assert tcs.hotwater is not None
-    dhw = tcs.hotwater
-    return [*(f"{z} ({z.name})" for z in tcs.zones), f"{dhw} ({dhw.name})"]
+    return [*(f"{z} ({z.name})" for z in tcs.zones), str(tcs.hotwater)]
 
 
 async def test_one_at_a_time(
@@ -83,7 +82,7 @@ async def test_one_at_a_time(
         for msg in (
             f"Schedules: Restoring {num} schedule(s) {to_tcs}, matched by ID",
             *(
-                f"Schedule appears to have been restored to {label} ({i} of {num})"
+                f"Schedule sent to {label} ({i} of {num})"
                 for i, label in enumerate(labels, start=1)
             ),
             f"Schedules: {num} of {num} appear to have been restored {to_tcs}",
@@ -225,13 +224,13 @@ async def test_stops_if_no_result(
         ),
         (
             ("06:33:00", "22:05:00"),
-            ["has times that are not a multiple of 0:10:00: 06:33:00, 22:05:00"],
+            ["has times that are not a multiple of 10 minutes: 06:33:00, 22:05:00"],
         ),
         (
             ("06:33:00", "06:33:00"),
             [
                 "has repeated times on monday: 06:33:00",
-                "has times that are not a multiple of 0:10:00: 06:33:00",
+                "has times that are not a multiple of 10 minutes: 06:33:00",
             ],
         ),
     ],
@@ -264,7 +263,7 @@ async def test_warns_of_odd_times(
 
     assert put_requests.await_count == len(_ids(tcs))
 
-    label = f"Schedule of {child} ({child.name})"
+    label = f"Schedule of {_labels(tcs)[-1 if is_dhw else 0]}"
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
         f"{label} {text}" for text in expected
     ]
