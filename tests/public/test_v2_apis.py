@@ -343,6 +343,7 @@ async def test_restore_schedules_repeated(
     msgs = [r.message for r in caplog.records if "2 schedules" in r.message]
     label = f"{tcs.zones[0].id} ({tcs.zones[0].name})"
     assert msgs == [f"Ignoring schedule of {label}: its zone has 2 schedules"] * 2
+    assert "No schedule to restore" not in caplog.text  # as it has two
 
 
 async def test_restore_schedules_shared_name(
@@ -412,10 +413,13 @@ async def test_get_schedules_omits_missing(
 ) -> None:
     """A zone/DHW whose schedule can't be retrieved is left out, with a warning."""
 
-    err = InvalidGetScheduleError("")
+    def error(child: HotWater | Zone) -> InvalidGetScheduleError:
+        return InvalidGetScheduleError(f"{child}: No Schedule, or is invalid")
+
     with (
-        patch.object(zone, "get_schedule", side_effect=err),
-        patch.object(dhw, "get_schedule", side_effect=err),
+        caplog.at_level(logging.INFO),
+        patch.object(zone, "get_schedule", side_effect=error(zone)),
+        patch.object(dhw, "get_schedule", side_effect=error(dhw)),
     ):
         backup = await tcs.backup_schedules()
 
@@ -423,8 +427,18 @@ async def test_get_schedules_omits_missing(
     assert [s["zone_id"] for s in backup["zones"]] == [
         z.id for z in tcs.zones if z is not zone
     ]
-    assert f"Ignoring {zone.id}" in caplog.text
-    assert f"Ignoring {dhw.id}" in caplog.text
+
+    num = len(tcs.zones)
+    assert caplog.messages == [  # the warnings say why
+        *(
+            f"Ignoring schedule of {c.id} ({c.name}): No Schedule, or is invalid"
+            for c in (zone, dhw)
+        ),
+        (
+            f"Schedules: {num - 1} of {num + 1} backed up from {tcs.id}"
+            f" ({tcs.location.name})"
+        ),
+    ]
 
 
 @pytest.mark.parametrize(
@@ -477,11 +491,13 @@ async def test_schedules_skip_empty(
     assert backup["zones"][0]["zone_id"] == zone.id
     assert backup["zones"][0]["daily_schedules"] == []
 
-    assert await tcs.restore_schedules(backup) is True
+    with caplog.at_level(logging.DEBUG):
+        assert await tcs.restore_schedules(backup) is True
     assert put_requests.await_count == len(tcs.zones) - 1  # not the zone, nor the DHW
 
-    for child in (zone, dhw):
-        assert f"Ignoring schedule of {child.id}" in caplog.text
+    ignored = [r for r in caplog.records if "it is empty" in r.message]
+    assert len(ignored) == len((zone, dhw))
+    assert all(r.levelno == logging.DEBUG for r in ignored)  # it is normal
 
     assert backup["zones"][0]["daily_schedules"] == []  # the backup is unchanged
     assert "dhw" in backup

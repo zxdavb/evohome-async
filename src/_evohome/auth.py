@@ -36,6 +36,8 @@ _SZ_MESSAGE: Final = "message"
 _S2_PARAMETER_NAME: Final = "parameterName"  # as in the v2 vendor's JSON
 _SZ_PARAMETER_NAME: Final = "parameter_name"  # as in VendorErrorT (a literal, as a key)
 
+_URL_COMM_TASKS: Final = "commTasks"  # of both APIs (see: URL_COMM_TASK)
+
 
 class _ApiCallDetails(TypedDict, total=False, closed=True):
     """The details of an ApiCallFailedError (as a TypedDict, so it is precisely typed).
@@ -228,6 +230,8 @@ class AbstractAuth(ABC):
         self._logger: Final = logger
         self._hostname: Final = _hostname or HOSTNAME
 
+        self._last_poll: tuple[StrOrURL, _TccResponse] | None = None  # for logging
+
     def __str__(self) -> str:
         """Return a string representation of the object."""
         return f"{self.__class__.__name__}(base='{self.url_base}')"
@@ -326,12 +330,26 @@ class AbstractAuth(ABC):
             # with another credential, a 401 is of the request (or it was rejected too)
             response = await self._make_request(method, url, json=json)
 
-        if self._logger.isEnabledFor(logging.DEBUG):
+        if self._logger.isEnabledFor(logging.DEBUG) and not self._is_repeat(
+            url, response
+        ):
             self._logger.debug(
                 f"{method} {self.url_base}/{url}: {redact_secrets(response)}"
             )
 
         return convert_keys_to_snake_case(response)
+
+    def _is_repeat(self, url: StrOrURL, response: _TccResponse) -> bool:
+        """Return True if a comm task's response is the same as when it was last polled.
+
+        A comm task is polled twice a second, so only its changes are worth logging.
+        """
+
+        if not str(url).startswith(_URL_COMM_TASKS):
+            return False
+
+        last_poll, self._last_poll = self._last_poll, (url, response)
+        return last_poll == self._last_poll
 
     @abstractmethod
     async def _headers(self, headers: dict[str, str]) -> dict[str, str]:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
@@ -66,6 +67,26 @@ async def test_set_schedules(
 
     assert result.exit_code == 0
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
+
+
+@pytest.mark.usefixtures("put_requests")
+async def test_set_schedules_shows_progress(
+    ec2: EvohomeClient,
+    tcs: ControlSystem,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The library's log of its progress is enabled, but only during the restore."""
+
+    backup = await tcs.backup_schedules()
+    num = len(tcs.zones) + 1  # and the DHW
+
+    caplog.set_level(logging.WARNING, logger=ec2.logger.name)
+    caplog.handler.setLevel(logging.NOTSET)  # or, it would drop any info
+
+    await _set_schedules(ec2, json.dumps(backup))
+
+    assert ec2.logger.level == logging.WARNING
+    assert f"({num} of {num})" in caplog.text
 
 
 @pytest.mark.usefixtures("put_requests")
