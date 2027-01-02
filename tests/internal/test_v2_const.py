@@ -10,7 +10,19 @@ import evohomeasync2.schemas.const as tcc_const
 from _evohome.helpers import camel_to_snake
 
 # Pythonic SZ_* constants with no vendor equivalent (keys invented by the library)
-NON_TCC_SZ = {"SZ_ID", "SZ_SCHEDULE", "SZ_SETPOINT", "SZ_THERMOSTAT"}
+NON_TCC_SZ = {
+    "SZ_ID",
+    "SZ_MATCHED_BY",
+    "SZ_SCHEDULE",
+    "SZ_SETPOINT",
+    "SZ_SOURCE",
+    "SZ_STATUS",
+    "SZ_TARGET",
+    "SZ_THERMOSTAT",
+}
+
+# StrEnums with no vendor equivalent (the library's own)
+NON_TCC_ENUMS = {"RestoreStatus"}
 
 
 # Tcc* enums that intentionally have no user-facing counterpart
@@ -85,7 +97,7 @@ def test_evo_str_enums_complete_and_correct() -> None:
     assert not missing, f"Tcc* enums with no user-facing counterpart: {sorted(missing)}"
 
     # 2. every user-facing StrEnum has a Tcc* source
-    extra = {n for n in evo_enums if f"Tcc{n}" not in tcc_enums}
+    extra = {n for n in evo_enums if f"Tcc{n}" not in tcc_enums} - NON_TCC_ENUMS
     assert not extra, f"User-facing enums with no Tcc* source: {sorted(extra)}"
 
     # 3. every member in a user-facing enum equals camel_to_snake of the Tcc* member

@@ -34,11 +34,14 @@ These are not part of the vendor's schema, but useful to the library:
 
 - EvoTcsSchedulesT, EvoSchedule{Dhw,Zone}T: not a vendor schema at all, but this
   library's own format for exporting/importing schedules to/from file
+
+- EvoTcsRestoreResultT, EvoScheduleRestoreResultT: likewise, the library's own, for
+  what became of each schedule in such a backup, when it was restored
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, NotRequired, final
+from typing import TYPE_CHECKING, Literal, NotRequired, final
 
 from typing_extensions import TypedDict  # for closed=True (PEP 728), until 3.15
 
@@ -52,6 +55,7 @@ if TYPE_CHECKING:
         FanMode,
         FaultType,
         LocationType,
+        RestoreStatus,
         SystemMode,
         TcsModelType,
         TimingMode,
@@ -442,6 +446,25 @@ class EvoTcsSchedulesT(TypedDict):
 
     zones: list[EvoScheduleZoneT]
     dhw: NotRequired[EvoScheduleDhwT]
+
+
+class EvoScheduleRestoreResultT(TypedDict):
+    """What became of a schedule in a backup, when it was restored."""
+
+    source: str | None  # its ID/name in the backup, None if it has none
+    target: str | None  # the ID of the zone/DHW that it matches, None if no match
+    status: RestoreStatus
+
+
+class EvoTcsRestoreResultT(TypedDict):
+    """What became of each schedule in a backup, when it was restored to a TCS.
+
+    If matched by name, the source of the DHW is None, as it has no name.
+    """
+
+    matched_by: Literal["id", "name"]  # so, what each source is
+    zones: list[EvoScheduleRestoreResultT]  # in the same order as the backup
+    dhw: NotRequired[EvoScheduleRestoreResultT]  # only if the backup has one
 
 
 class EvoZonScheduleDayOfWeekT(TypedDict):

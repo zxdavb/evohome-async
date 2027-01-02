@@ -187,8 +187,12 @@ SZ_TEMPERATURE_ZONE: Final = "temperature_zone"
 
 # These keys are not in the vendor's schema.
 SZ_ID: Final = "id"
+SZ_MATCHED_BY: Final = "matched_by"
 SZ_SCHEDULE: Final = "schedule"
 SZ_SETPOINT: Final = "setpoint"
+SZ_SOURCE: Final = "source"
+SZ_STATUS: Final = "status"
+SZ_TARGET: Final = "target"
 SZ_THERMOSTAT: Final = "thermostat"
 
 
@@ -315,3 +319,20 @@ class ZoneType(StrEnum):
     UNKNOWN = camel_to_snake(TccZoneType.UNKNOWN)
     ZONE_TEMPERATURE_CONTROL = camel_to_snake(TccZoneType.ZONE_TEMPERATURE_CONTROL)
     ZONE_VALVES = camel_to_snake(TccZoneType.ZONE_VALVES)
+
+
+# This StrEnum is the library's own, so has no corresponding Tcc* StrEnum.
+
+
+@verify(EnumCheck.UNIQUE)
+class RestoreStatus(StrEnum):
+    """What became of a schedule in a backup, when it was restored to a TCS."""
+
+    RESTORED = "restored"  # appears to have been: its comm task succeeded
+    EMPTY = "empty"  # not sent: it has no days
+    UNMATCHED = "unmatched"  # not sent: it doesn't match exactly one zone/DHW
+    INVALID = "invalid"  # not sent: it is invalid for its zone/DHW
+    REJECTED = "rejected"  # the vendor refused it
+    FAILED = "failed"  # it couldn't be sent, or its comm task failed
+    UNCONFIRMED = "unconfirmed"  # it was (or may have been) sent, with no known outcome
+    NOT_ATTEMPTED = "not_attempted"  # not sent: the restore stopped before it
