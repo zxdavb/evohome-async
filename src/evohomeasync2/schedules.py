@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections import Counter
 from datetime import UTC, datetime as dt, time as tm, timedelta as td
 from functools import partial
@@ -44,14 +45,14 @@ from .exceptions import ClientStateErrorReason, RequestErrorReason, ResponseErro
 from .typedefs import EvoTcsStatusT
 
 if TYPE_CHECKING:
-    import logging
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, MutableMapping
     from datetime import tzinfo
-    from typing import TypedDict
+    from typing import Any, TypedDict
 
     from _evohome.helpers import Validator
 
     from . import Location
+    from .control_system import ControlSystem
     from .hotwater import HotWater
     from .typedefs import (
         EvoDhwScheduleDayOfWeekT,
@@ -75,6 +76,9 @@ if TYPE_CHECKING:
 _DAYS: Final = tuple(DayOfWeek)  # 'monday' first (as is datetime.weekday())
 
 # a schedule usually takes up to 20 seconds, but it may be queued behind other comm tasks
+_DHW: Final = "DHW"  # in lieu of its name, in log messages
+_NO_SCHEDULE: Final = "No Schedule, or is invalid"  # the vendor does not say which
+
 _RESTORE_TIMEOUT: Final = 120  # seconds, for each schedule
 
 
@@ -263,6 +267,12 @@ class _ScheduleBase[
 
     location: Location  # used to get tzinfo
 
+    if TYPE_CHECKING:  # the subclasses have these
+        tcs: ControlSystem
+
+        @property
+        def name(self) -> str: ...
+
     # Status (state) attrs & methods...
 
     @property
@@ -346,7 +356,7 @@ class _ScheduleBase[
     async def get_schedule(self) -> list[DayT]:
         """Get the schedule for this DHW/zone object."""
 
-        self._logger.debug(f"{self}: Getting schedule...")
+        self._logger.debug(f"{_label(self)}: Getting schedule...")
 
         try:
             response: _BareScheduleT[DayT] = await self._auth.get(
@@ -356,7 +366,7 @@ class _ScheduleBase[
 
         except exc.BadApiResponseError as err:  # the schedule failed validation
             raise exc.InvalidGetScheduleError(
-                f"{self}: Schedule is invalid: {err}",
+                f"{self}: {_NO_SCHEDULE}: {err}",
             ) from err
 
         except exc.AuthenticationFailedError:  # e.g. bad credentials are a 400 too
@@ -365,7 +375,7 @@ class _ScheduleBase[
         except exc.ApiCallFailedError as err:
             if err.status == HTTPStatus.BAD_REQUEST:  # 400
                 raise exc.InvalidGetScheduleError(
-                    f"{self}: No Schedule, or is invalid",
+                    f"{self}: {_NO_SCHEDULE}",
                     reason=ResponseErrorReason.SCHEDULE_MISSING,
                 ) from err
             raise
@@ -399,7 +409,7 @@ class _ScheduleBase[
             return _find_switchpoint_dtms(daily_schedules, dtm, self.location.tzinfo)
         except exc.InvalidGetScheduleError as err:  # its message has no entity
             raise exc.InvalidGetScheduleError(
-                f"{self}: Schedule is invalid: {err}", reason=err.reason
+                f"{self}: {_NO_SCHEDULE}: {err}", reason=err.reason
             ) from err
 
     async def set_schedule(
@@ -418,7 +428,7 @@ class _ScheduleBase[
         config of this DHW/zone.
         """
 
-        self._logger.debug(f"{self}: Setting schedule...")
+        self._logger.debug(f"{_label(self)}: Setting schedule...")
 
         try:
             daily_schedules = (
@@ -429,7 +439,7 @@ class _ScheduleBase[
             )
         except (json.JSONDecodeError, vol.Invalid) as err:
             raise exc.InvalidSetScheduleError(
-                f"{self}: Invalid schedule: {err}",
+                f"{self}: Schedule is invalid: {err}",
             ) from err
 
         comm_task = await CommTask.from_put(
@@ -520,14 +530,16 @@ def _match_schedules(
 
     for sch in schedules[SZ_ZONES]:
         key = sch_key(sch)
-        label = f"{sch.get(SZ_ZONE_ID)} ({sch.get(SZ_NAME)})"
+        label = f"'{key or sch.get(SZ_ZONE_ID) or sch.get(SZ_NAME)}'"
 
         if key is None or (zone := zones.get(key)) is None:
             unmatched.append(f"{label}: it has no match")
         elif num_zones[key] > 1:
-            unmatched.append(f"{label}: its name is that of {num_zones[key]} zones")
+            unmatched.append(f"{label}: it matches {num_zones[key]} zones")
         elif num_schs[key] > 1:
-            unmatched.append(f"{_label(zone)}: it has {num_schs[key]} schedules")
+            unmatched.append(
+                f"{label}: there are {num_schs[key]} entries in the backup"
+            )
         else:
             zon_days = sch[SZ_DAILY_SCHEDULES]
             restore = partial(zone.set_schedule, zon_days) if zon_days else None
@@ -542,12 +554,26 @@ def _match_schedules(
                 (dhw, partial(dhw.set_schedule, dhw_days) if dhw_days else None)
             )
         else:
-            unmatched.append(f"DHW {dhw_sch.get(SZ_DHW_ID)}: it has no match")
+            unmatched.append(f"'{dhw_sch.get(SZ_DHW_ID, _DHW)}': it has no match")
 
     return matched, unmatched
 
 
-def _label(child: HotWater | Zone, /) -> str:
+class _TcsLogger(logging.LoggerAdapter[logging.Logger]):
+    """Prefix each message with the TCS, as it is what does a backup/restore."""
+
+    def __init__(self, tcs: _TcsSchedulesBase, logger: logging.Logger) -> None:
+        super().__init__(logger)
+        self._prefix: Final = f"{tcs} ({tcs.location.name})"
+
+    def process(
+        self, msg: object, kwargs: MutableMapping[str, Any]
+    ) -> tuple[str, MutableMapping[str, Any]]:
+        """Return the message, with its prefix."""
+        return f"{self._prefix}: {msg}", kwargs
+
+
+def _label(child: _ScheduleBase[Any, Any], /) -> str:
     """Return a zone (with its name), or the DHW, as a string for a log message.
 
     The DHW's name is not needed, as a TCS has 0-1 DHW (and it is that of its location).
@@ -555,12 +581,19 @@ def _label(child: HotWater | Zone, /) -> str:
     return str(child) if child is child.tcs.hotwater else f"{child} ({child.name})"
 
 
+def _key(child: HotWater | Zone, /, *, match_by_name: bool) -> str:
+    """Return what a zone/DHW's schedule in a backup was matched by, for a log message."""
+    if not match_by_name:
+        return f"'{child.id}'"
+    return f"'{_DHW if child is child.tcs.hotwater else child.name}'"
+
+
 def _why(err: exc.EvohomeError, child: HotWater | Zone, /) -> str:
     """Return the message of an error, less its zone/DHW (if the log has its label)."""
     return str(err).removeprefix(f"{child}: ")
 
 
-def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: logging.Logger) -> None:
+def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: _TcsLogger) -> None:
     """Warn if the schedule just sent to a zone/DHW has any times that may be a mistake.
 
     These are times that are repeated in a day, or that are not a multiple of the timing
@@ -598,7 +631,7 @@ async def _restore_one(
     restore: _RestoreFnc,
     /,
     *,
-    logger: logging.Logger,
+    logger: _TcsLogger,
 ) -> bool:
     """Restore a schedule, and return True if it appears to have been restored.
 
@@ -636,7 +669,8 @@ async def _restore_each(
     to_restore: list[tuple[HotWater | Zone, _RestoreFnc]],
     /,
     *,
-    logger: logging.Logger,
+    match_by_name: bool,
+    logger: _TcsLogger,
 ) -> int:
     """Restore each schedule in turn, waiting for its comm task to end.
 
@@ -652,7 +686,7 @@ async def _restore_each(
     def warn_of_stop(idx: int, why: str) -> None:
         """Warn that the restore has stopped part-way, and of how far it got."""
         logger.warning(
-            f"Schedules: Restore stopped at {labels[idx]}, {why};"
+            f"Restore stopped at {labels[idx]}, {why};"
             f" appear to have been restored: {', '.join(restored) or 'none'};"
             f" not attempted: {', '.join(labels[idx + 1 :]) or 'none'}"
         )
@@ -662,7 +696,9 @@ async def _restore_each(
             is_restored = await _restore_one(child, restore, logger=logger)
 
         except exc.InvalidSetScheduleError as err:  # so, it wasn't sent
-            logger.warning(f"Ignoring schedule of {labels[i]}: {_why(err, child)}")
+            key = _key(child, match_by_name=match_by_name)
+            why = err.__cause__ or err  # the former has no zone/DHW
+            logger.warning(f"Schedule ignored of {key}: {why}")
             invalid.append(str(err))
 
         except TimeoutError:  # the gateway does one task at a time
@@ -717,6 +753,8 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         that is invalid.
         """
 
+        logger = _TcsLogger(self, self._logger)
+
         reasons: set[ResponseErrorReason] = set()  # why any zones/DHW were left out
 
         @overload
@@ -735,20 +773,17 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
                 daily_schedules = await child.get_schedule()
             except exc.InvalidGetScheduleError as err:
                 reasons.add(err.reason)
-                self._logger.warning(
-                    f"Ignoring schedule of {_label(child)}: {_why(err, child)}"
+                logger.warning(
+                    f"Schedule ignored of {_label(child)}: {_why(err, child)}"
                 )
                 return None
 
-            self._logger.debug(f"Schedule received from {_label(child)}")
+            logger.debug(f"Schedule received from {_label(child)}")
             return daily_schedules
 
         num_children = len(self.zones) + (self.hotwater is not None)
 
-        self._logger.debug(
-            f"Schedules: Backing up {num_children} schedule(s) from {self}"
-            f" ({self.location.name})"
-        )
+        logger.debug(f"Backing up {num_children} schedule(s)...")
 
         schedules: EvoTcsSchedulesT = {SZ_ZONES: []}
 
@@ -776,10 +811,7 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
 
         num_backed_up = len(schedules[SZ_ZONES]) + (SZ_DHW in schedules)
 
-        self._logger.info(
-            f"Schedules: {num_backed_up} of {num_children} backed up from {self}"
-            f" ({self.location.name})"
-        )
+        logger.info(f"Backed up {num_backed_up} of {num_children} schedule(s)")
 
         return schedules
 
@@ -835,10 +867,13 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         they are invalid.
         """
 
+        logger = _TcsLogger(self, self._logger)
+        match_by_name = bool(match_by_name)
+
         schedules = _validate_schedules_wrapper(schedules)
 
         matched, unmatched = _match_schedules(
-            self, schedules, match_by_name=bool(match_by_name)
+            self, schedules, match_by_name=match_by_name
         )
 
         if not matched:
@@ -851,14 +886,15 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
 
         to_restore = [(child, fnc) for child, fnc in matched if fnc is not None]
         num_schedules = len(to_restore) + len(unmatched)  # i.e. excl. any empty
+        of_total = f" of {num_schedules}" if unmatched else ""
 
-        self._logger.info(
-            f"Schedules: Restoring {len(to_restore)} schedule(s) to {self}"
-            f" ({self.location.name}), matched by {'name' if match_by_name else 'ID'}"
+        logger.info(
+            f"Restoring {len(to_restore)}{of_total} schedule(s), matched by"
+            f" {'name' if match_by_name else 'ID'}..."
         )
 
-        for label_and_why in unmatched:
-            self._logger.warning(f"Ignoring schedule of {label_and_why}")
+        for label_and_why in dict.fromkeys(unmatched):  # once only, if repeated
+            logger.warning(f"Schedule ignored of {label_and_why}")
 
         matched_ids = {child.id for child, _ in matched}
         children: list[HotWater | Zone] = [*self.zones, *filter(None, [self.hotwater])]
@@ -872,25 +908,30 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         for child in children:
             key = child.name if match_by_name else child.id
             if child.id not in matched_ids and key not in keys:
-                self._logger.warning(f"No schedule to restore for {_label(child)}")
+                logger.warning(f"No schedule to restore for {_label(child)}")
 
         for sch in schedules[SZ_ZONES] if not match_by_name else ():
             if (id_ := sch.get(SZ_ZONE_ID)) not in matched_ids:
                 continue
             if (name := sch.get(SZ_NAME)) not in (None, self.zone_by_id[id_].name):
-                self._logger.warning(
+                logger.warning(
                     f"Schedule of {_label(self.zone_by_id[id_])} has another name in the"
                     f" backup: {name}"
                 )
 
         for child in [child for child, restore in matched if restore is None]:
-            self._logger.debug(f"Ignoring schedule of {_label(child)}: it is empty")
+            key = _key(child, match_by_name=match_by_name)
+            try:
+                child.SCH_SCHEDULE({SZ_DAILY_SCHEDULES: []})
+            except vol.Invalid as err:  # always, as it has no days
+                logger.debug(f"Schedule ignored of {key}: {err}")
 
-        num_restored = await _restore_each(to_restore, logger=self._logger)
+        num_restored = await _restore_each(
+            to_restore, match_by_name=match_by_name, logger=logger
+        )
 
-        self._logger.info(
-            f"Schedules: {num_restored} of {num_schedules} appear to have been restored"
-            f" to {self} ({self.location.name})"
+        logger.info(
+            f"{num_restored} of {num_schedules} schedule(s) appear to have been restored"
         )
 
         return num_restored == num_schedules

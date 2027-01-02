@@ -218,8 +218,14 @@ async def test_restore_schedules_skips_invalid(
     assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is False
     assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
 
-    (msg,) = (r.message for r in caplog.records if "Invalid schedule" in r.message)
-    assert msg.startswith("Ignoring schedule of ")
+    (msg,) = (m for m in caplog.messages if "Schedule ignored of" in m)
+    assert tcs.hotwater is not None
+    keys = (  # of the schedules that are spoiled: what they were matched by
+        (tcs.zones[-1].name, "DHW")
+        if match_by_name
+        else (tcs.zones[-1].id, tcs.hotwater.id)
+    )
+    assert any(f"Schedule ignored of '{k}': " in msg for k in keys)
     assert where in msg
 
 
@@ -316,10 +322,14 @@ async def test_restore_schedules_unmatched(
         for sch, id_ in zip(backup["zones"][:2], (zone.id, "1234567"), strict=True)
     ]
 
-    assert await tcs.restore_schedules(backup) is False
+    with caplog.at_level(logging.INFO):
+        assert await tcs.restore_schedules(backup) is False
+
+    assert "Restoring 1 of 2 schedule(s), matched by ID..." in caplog.text
+    assert "1 of 2 schedule(s) appear to have been restored" in caplog.text
 
     put_requests.assert_awaited_once()  # the PUT of the zone
-    assert "Ignoring schedule of 1234567" in caplog.text
+    assert "Schedule ignored of '1234567': it has no match" in caplog.text
 
 
 @pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
@@ -340,9 +350,12 @@ async def test_restore_schedules_repeated(
     assert put_requests.await_count == len(tcs.zones)  # all but one, and the DHW
     assert not any(tcs.zones[0].id in str(c) for c in put_requests.await_args_list)
 
-    msgs = [r.message for r in caplog.records if "2 schedules" in r.message]
-    label = f"{tcs.zones[0]} ({tcs.zones[0].name})"
-    assert msgs == [f"Ignoring schedule of {label}: it has 2 schedules"] * 2
+    prefix = f"{tcs} ({tcs.location.name})"
+    msgs = [r.message for r in caplog.records if "2 entries" in r.message]
+    key = tcs.zones[0].name if match_by_name else tcs.zones[0].id
+    assert msgs == [
+        f"{prefix}: Schedule ignored of '{key}': there are 2 entries in the backup"
+    ]
     assert "No schedule to restore" not in caplog.text  # as it has two
 
 
@@ -363,7 +376,7 @@ async def test_restore_schedules_shared_name(
     assert put_requests.await_count == len(tcs.zones) - 1  # all but two, and the DHW
     for zone in (first, second):
         assert not any(zone.id in str(c) for c in put_requests.await_args_list)
-        assert f"{zone.id} ({zone.name}): its name is that of 2 zones" in caplog.text
+        assert f"'{zone.name}': it matches 2 zones" in caplog.text
 
     put_requests.reset_mock()
 
@@ -431,13 +444,10 @@ async def test_get_schedules_omits_missing(
     num = len(tcs.zones)
     assert caplog.messages == [  # the warnings say why
         *(
-            f"Ignoring schedule of {label}: No Schedule, or is invalid"
+            f"{tcs} ({tcs.location.name}): Schedule ignored of {label}: No Schedule, or is invalid"
             for label in (f"{zone} ({zone.name})", dhw)
         ),
-        (
-            f"Schedules: {num - 1} of {num + 1} backed up from {tcs}"
-            f" ({tcs.location.name})"
-        ),
+        (f"{tcs} ({tcs.location.name}): Backed up {num - 1} of {num + 1} schedule(s)"),
     ]
 
 
@@ -495,7 +505,7 @@ async def test_schedules_skip_empty(
         assert await tcs.restore_schedules(backup) is True
     assert put_requests.await_count == len(tcs.zones) - 1  # not the zone, nor the DHW
 
-    ignored = [r for r in caplog.records if "it is empty" in r.message]
+    ignored = [r for r in caplog.records if "exactly once, got []" in r.message]
     assert len(ignored) == len((zone, dhw))
     assert all(r.levelno == logging.DEBUG for r in ignored)  # it is normal
 

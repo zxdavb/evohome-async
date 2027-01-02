@@ -76,16 +76,15 @@ async def test_one_at_a_time(
     num = len(labels)
     assert puts_so_far == list(range(1, num + 1))
 
-    to_tcs = f"to {tcs} ({tcs.location.name})"
     assert [(r.levelno, r.message) for r in caplog.records] == [  # its progress
-        (logging.INFO, msg)
+        (logging.INFO, f"{tcs} ({tcs.location.name}): {msg}")
         for msg in (
-            f"Schedules: Restoring {num} schedule(s) {to_tcs}, matched by ID",
+            f"Restoring {num} schedule(s), matched by ID...",
             *(
                 f"Schedule sent to {label} ({i} of {num})"
                 for i, label in enumerate(labels, start=1)
             ),
-            f"Schedules: {num} of {num} appear to have been restored {to_tcs}",
+            f"{num} of {num} schedule(s) appear to have been restored",
         )
     ]
 
@@ -117,7 +116,7 @@ async def test_comm_task_error(
         assert await tcs.restore_schedules(backup) is False
 
     assert put_requests.await_count == len(ids)
-    warnings = [r.message for r in caplog.records if r.message.startswith(message)]
+    warnings = [r.message for r in caplog.records if message in r.message]
     assert len(warnings) == 1
     assert ids[1] in warnings[0]
 
@@ -186,7 +185,7 @@ async def test_raises_if_error_would_recur(
 
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
         (
-            f"Schedules: Restore stopped at {labels[1]}, by {type(error).__name__};"
+            f"{tcs} ({tcs.location.name}): Restore stopped at {labels[1]}, by {type(error).__name__};"
             f" appear to have been restored: {labels[0]};"
             f" not attempted: {', '.join(labels[2:])}"
         )
@@ -264,8 +263,9 @@ async def test_warns_of_odd_times(
     assert put_requests.await_count == len(_ids(tcs))
 
     label = f"Schedule of {_labels(tcs)[-1 if is_dhw else 0]}"
+    prefix = f"{tcs} ({tcs.location.name}): {label}"
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
-        f"{label} {text}" for text in expected
+        f"{prefix} {text}" for text in expected
     ]
 
 
@@ -290,7 +290,7 @@ async def test_warns_of_renamed_zone(
     with patch.object(CommTask, "wait"):
         assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is True
 
-    label = f"Schedule of {zone} ({zone.name})"
+    prefix = f"{tcs} ({tcs.location.name}): Schedule of {zone} ({zone.name})"
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == (
-        [] if match_by_name else [f"{label} has another name in the backup: Old Name"]
+        [] if match_by_name else [f"{prefix} has another name in the backup: Old Name"]
     )
