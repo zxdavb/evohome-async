@@ -121,12 +121,11 @@ A zone/DHW whose schedule can't be retrieved is left out, with a warning. An emp
 - by default, a schedule is matched to a zone/DHW by its id, and names are ignored
 - with `match_by_name=True`, a schedule is matched to a zone by its name, and ids are ignored (and needn't be present); the DHW needs no matching, as a TCS has at most one
 
-Each of these is skipped, with a warning, and the others are restored:
+An empty schedule is skipped, as the vendor would reject it. Each of these is also skipped, with a warning, and the others are restored:
 
 - a schedule that has no match
 - schedules with the same id (or name, if matching by name), or with a name that zones share, as their match is ambiguous
 - a schedule that is invalid for its zone/DHW: it must have every day of the week, and be within the limits of that zone/DHW (e.g. its minimum temperature)
-- an empty schedule, as the vendor would reject it
 
 A zone/DHW without a schedule in the backup is left as it is, also with a warning.
 
@@ -135,7 +134,9 @@ There is also a warning for each of these, but the schedule is still restored:
 - a zone that is matched by id, but has another name in the backup (e.g. it has since been renamed)
 - times that are repeated in a day, or that are not a multiple of the timing resolution of the zone/DHW (usually 10 minutes)
 
-The schedules are restored one at a time, waiting for each to finish. This usually takes up to 20 seconds per zone, so it can take minutes. If one fails, there is a warning, and the others are still restored, but if one has no result after 2 minutes, the rest are not attempted. Any other error (e.g. no connection) is raised, and so stops the restore.
+The schedules are restored one at a time, waiting for each to finish. This usually takes up to 20 seconds per zone, so it can take minutes. If one fails, there is a warning, and the others are still restored, but if one has no result after 2 minutes, the rest are not attempted. Any other error (e.g. no connection) is raised, and so stops the restore: a warning says which schedules had been restored, and which had not been attempted.
+
+The progress of a restore is logged at `INFO` (by the `evohomeasync2` logger), and the CLI shows it.
 
 `restore_schedules()` returns `True` only if every schedule (other than any empty ones) appears to have been restored. It raises `InvalidSetScheduleError`, and nothing is restored, if the format is invalid, if no schedule has a match, or if there are none to restore as they are invalid.
 

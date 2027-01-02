@@ -7,6 +7,7 @@ import asyncio
 import json
 import logging
 import sys
+from contextlib import contextmanager
 from datetime import datetime as dt
 from typing import TYPE_CHECKING, Final, TypedDict
 
@@ -37,7 +38,7 @@ from .auth import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
     from io import TextIOWrapper
 
     from evohomeasync2 import Location
@@ -155,6 +156,21 @@ async def _get_full_config(ec2: EvohomeClient, loc: Location) -> EvoLocConfigRes
             return config
 
     raise click.ClickException(f"{loc} is no longer one of the user's locations")
+
+
+@contextmanager
+def _show_progress(logger: logging.Logger) -> Generator[None]:
+    """Show the progress of a command that may take minutes (the library logs it)."""
+
+    old_level = logger.level
+
+    if not logger.isEnabledFor(logging.INFO):  # it is, if --debug
+        logger.setLevel(logging.INFO)
+
+    try:
+        yield
+    finally:
+        logger.setLevel(old_level)
 
 
 def _write_json(output_file: TextIOWrapper, data: object) -> None:
@@ -445,7 +461,12 @@ async def set_schedules(
 
     click.echo("Uploading TCS schedules (this may take several minutes)...", err=True)
 
-    if not await tcs.restore_schedules(schedules, match_by_name=match_by_name):
+    with _show_progress(ec2.logger):
+        is_restored = await tcs.restore_schedules(
+            schedules, match_by_name=match_by_name
+        )
+
+    if not is_restored:
         raise click.ClickException(
             "Some schedules may not have been restored (see the warnings, above)."
         )

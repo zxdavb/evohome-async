@@ -547,6 +547,16 @@ def _match_schedules(
     return matched, unmatched
 
 
+def _label(child: HotWater | Zone, /) -> str:
+    """Return the ID and name of a zone/DHW, for a log message."""
+    return f"{child.id} ({child.name})"
+
+
+def _why(err: exc.EvohomeError, child: HotWater | Zone, /) -> str:
+    """Return the message of an error, less its zone/DHW (if the log has its label)."""
+    return str(err).removeprefix(f"{child}: ")
+
+
 def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: logging.Logger) -> None:
     """Warn if the schedule just sent to a zone/DHW has any times that may be a mistake.
 
@@ -554,7 +564,7 @@ def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: logging.Logger) -> 
     resolution (usually 10 minutes). The vendor accepts both.
     """
 
-    label = f"{child.id} ({child.name})"
+    label = _label(child)
     times: set[str] = set()
 
     for day in child.schedule:
@@ -579,65 +589,104 @@ def _warn_of_odd_times(child: HotWater | Zone, /, *, logger: logging.Logger) -> 
         )
 
 
+async def _restore_one(
+    child: HotWater | Zone,
+    restore: _RestoreFnc,
+    /,
+    *,
+    logger: logging.Logger,
+) -> bool:
+    """Restore a schedule, and return True if it appears to have been restored.
+
+    If not, log why: it was rejected, its comm task failed, or that can't be followed.
+
+    Raise an InvalidSetScheduleError if the schedule is invalid (so, it wasn't sent), or
+    a TimeoutError if its comm task takes too long.
+    """
+
+    label = _label(child)
+
+    try:
+        comm_task = await restore()
+    except (exc.ApiCallRejectedError, exc.CommTaskFailedError) as err:
+        logger.warning(f"Failed to restore schedule of {label}: {err}")
+        return False
+
+    _warn_of_odd_times(child, logger=logger)
+
+    try:
+        async with asyncio.timeout(_RESTORE_TIMEOUT):
+            await comm_task.wait()
+    except exc.CommTaskFailedError as err:
+        logger.warning(f"Failed to restore schedule of {label}: {err}")
+        return False
+    except exc.EvohomeError as err:
+        # if it would recur, the next PUT will raise
+        logger.warning(f"Unable to confirm restore of schedule of {label}: {err}")
+        return False
+
+    return True
+
+
 async def _restore_each(
     to_restore: list[tuple[HotWater | Zone, _RestoreFnc]],
     /,
     *,
     logger: logging.Logger,
-) -> tuple[int, int]:
+) -> int:
     """Restore each schedule in turn, waiting for its comm task to end.
 
-    Return how many were sent, and how many of those appear to have been restored.
+    Return how many appear to have been restored.
 
     Raise an InvalidSetScheduleError if none were sent, as all are invalid.
     """
 
-    num_sent = num_restored = 0
+    labels = [_label(child) for child, _ in to_restore]
+    restored: list[str] = []
     invalid: list[str] = []
 
-    for i, (child, restore) in enumerate(to_restore, start=1):
-        label = f"{child.id} ({child.name})"
+    def warn_of_stop(idx: int, why: str) -> None:
+        """Warn that the restore has stopped part-way, and of how far it got."""
+        logger.warning(
+            f"Schedules: Restore stopped at {labels[idx]}, {why};"
+            f" appear to have been restored: {', '.join(restored) or 'none'};"
+            f" not attempted: {', '.join(labels[idx + 1 :]) or 'none'}"
+        )
 
+    for i, (child, restore) in enumerate(to_restore):
         try:
-            comm_task = await restore()
+            is_restored = await _restore_one(child, restore, logger=logger)
+
         except exc.InvalidSetScheduleError as err:  # so, it wasn't sent
-            logger.warning(f"Ignoring schedule of {label}: {err}")
+            logger.warning(f"Ignoring schedule of {labels[i]}: {_why(err, child)}")
             invalid.append(str(err))
-            continue
-        except (exc.ApiCallRejectedError, exc.CommTaskFailedError) as err:
-            logger.warning(f"Failed to restore schedule of {label}: {err}")
-            num_sent += 1
-            continue
 
-        num_sent += 1
-        _warn_of_odd_times(child, logger=logger)
-
-        try:
-            async with asyncio.timeout(_RESTORE_TIMEOUT):
-                await comm_task.wait()
-        except exc.CommTaskFailedError as err:
-            logger.warning(f"Failed to restore schedule of {label}: {err}")
-        except exc.EvohomeError as err:
-            # if it would recur, the next PUT will raise
-            logger.warning(f"Unable to confirm restore of schedule of {label}: {err}")
         except TimeoutError:  # the gateway does one task at a time
             logger.warning(
-                f"Unable to confirm restore of schedule of {label}: no result after"
+                f"Unable to confirm restore of schedule of {labels[i]}: no result after"
                 f" {_RESTORE_TIMEOUT} seconds"
             )
-            for other, _ in to_restore[i:]:
-                logger.warning(
-                    f"Ignoring schedule of {other.id} ({other.name}): not attempted"
-                )
+            if labels[i + 1 :]:
+                warn_of_stop(i, "as the others would be queued behind it")
             break
-        else:
-            logger.debug(f"Schedule of {label} appears to have been restored")
-            num_restored += 1
 
-    if invalid and not num_sent:
+        # otherwise, the caller isn't told that some schedules have been restored
+        except (exc.EvohomeError, asyncio.CancelledError) as err:
+            warn_of_stop(i, f"by {type(err).__name__}")
+            raise
+
+        else:
+            if is_restored:
+                restored.append(labels[i])
+                logger.info(
+                    f"Schedule of {labels[i]} appears to have been restored"
+                    f" ({i + 1} of {len(to_restore)})"
+                )
+
+    if invalid and len(invalid) == len(to_restore):
         raise exc.InvalidSetScheduleError("; ".join(invalid))
 
-    return num_sent, num_restored
+    return len(restored)
 
 
 class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
@@ -684,11 +733,11 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
             except exc.InvalidGetScheduleError as err:
                 reasons.add(err.reason)
                 self._logger.warning(
-                    f"Ignoring {child.id} ({child.name}): missing/invalid schedule"
+                    f"Ignoring schedule of {_label(child)}: {_why(err, child)}"
                 )
             return None
 
-        self._logger.info(
+        self._logger.debug(
             f"Schedules: Backing up from {self.id} ({self.location.name})"
         )
 
@@ -716,6 +765,14 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
                 else ResponseErrorReason.SCHEDULE_INVALID,
             )
 
+        num_backed_up = len(schedules[SZ_ZONES]) + (SZ_DHW in schedules)
+        num_children = len(self.zones) + (self.hotwater is not None)
+
+        self._logger.info(
+            f"Schedules: {num_backed_up} of {num_children} backed up from {self.id}"
+            f" ({self.location.name})"
+        )
+
         return schedules
 
     async def restore_schedules(
@@ -738,8 +795,9 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
           be False
         - schedules with the same ID (or name, if matching by name), or with a name that
           zones share, as their match is ambiguous: the result will be False
-        - an empty schedule (i.e. no days), as the vendor would reject it: this doesn't
-          affect the result, as a zone may have no schedule
+
+        An empty schedule (i.e. no days) is also skipped, as the vendor would reject it.
+        This has no warning, and doesn't affect the result, as a zone may have no schedule.
 
         A zone/DHW that has no schedule in the backup is left as it is, with a warning.
 
@@ -759,17 +817,15 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         to notice.
 
         Any other error (e.g. no connection, or a rate limit) is raised, and so stops the
-        restore.
+        restore: a warning says which schedules had been restored, and which had not been
+        attempted (as it does if the restore is cancelled).
+
+        As it may take minutes, its progress is logged (at info).
 
         Raise an InvalidSetScheduleError, before any are restored, if the backup is
         malformed, if none of its schedules have a match, or if none can be restored as
         they are invalid.
         """
-
-        self._logger.debug(
-            f"Schedules: Restoring (matched by {'name' if match_by_name else 'id'})"
-            f" to {self.id} ({self.location.name})"
-        )
 
         schedules = _validate_schedules_wrapper(schedules)
 
@@ -785,16 +841,30 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
                 reason=RequestErrorReason.SCHEDULE_UNMATCHED,
             )
 
+        to_restore = [(child, fnc) for child, fnc in matched if fnc is not None]
+        num_schedules = len(to_restore) + len(unmatched)  # i.e. excl. any empty
+
+        self._logger.info(
+            f"Schedules: Restoring {len(to_restore)} of {num_schedules} to {self.id}"
+            f" ({self.location.name}), matched by {'name' if match_by_name else 'ID'}"
+        )
+
         for label_and_why in unmatched:
             self._logger.warning(f"Ignoring schedule of {label_and_why}")
 
         matched_ids = {child.id for child, _ in matched}
         children: list[HotWater | Zone] = [*self.zones, *filter(None, [self.hotwater])]
 
-        for child in [c for c in children if c.id not in matched_ids]:
-            self._logger.warning(
-                f"No schedule to restore for {child.id} ({child.name})"
-            )
+        # incl. any that are ambiguous, for which there is already a warning
+        keys = {
+            sch.get(SZ_NAME if match_by_name else SZ_ZONE_ID)
+            for sch in schedules[SZ_ZONES]
+        }
+
+        for child in children:
+            key = child.name if match_by_name else child.id
+            if child.id not in matched_ids and key not in keys:
+                self._logger.warning(f"No schedule to restore for {_label(child)}")
 
         for sch in schedules[SZ_ZONES] if not match_by_name else ():
             if (id_ := sch.get(SZ_ZONE_ID)) not in matched_ids:
@@ -805,25 +875,17 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
                     f" the backup: {name}"
                 )
 
-        to_restore: list[tuple[HotWater | Zone, _RestoreFnc]] = []
+        for child in [child for child, restore in matched if restore is None]:
+            self._logger.debug(f"Ignoring schedule of {_label(child)}: it is empty")
 
-        for child, restore in matched:
-            if restore is not None:
-                to_restore.append((child, restore))
-                continue
-            self._logger.warning(
-                f"Ignoring schedule of {child.id} ({child.name}): it is empty"
-            )
+        num_restored = await _restore_each(to_restore, logger=self._logger)
 
-        num_sent, num_restored = await _restore_each(to_restore, logger=self._logger)
+        self._logger.info(
+            f"Schedules: {num_restored} of {num_schedules} appear to have been restored"
+            f" to {self.id} ({self.location.name})"
+        )
 
-        if num_sent:
-            self._logger.debug(
-                f"Schedules: {num_restored} of {len(to_restore)} appear to have been"
-                f" restored to {self.id} ({self.location.name})"
-            )
-
-        return not unmatched and num_restored == len(to_restore)
+        return num_restored == num_schedules
 
     @deprecated("ControlSystem.get_schedules() is deprecated: use .backup_schedules()")
     async def get_schedules(self) -> EvoTcsSchedulesT:

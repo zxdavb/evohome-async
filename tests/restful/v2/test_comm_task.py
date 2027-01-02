@@ -32,6 +32,7 @@ but without a code).
 
 from __future__ import annotations
 
+import logging
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Final
 
@@ -119,6 +120,30 @@ async def test_get_state(
         URL_TASK, HTTPMethod.GET, headers=HEADERS_AUTH_V2, json=None
     )
     assert result is expected
+
+
+async def test_wait_logs_changes_only(
+    ec2: EvohomeClientV2,
+    mock: AioResponses,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A task is polled twice a second, so its state is logged only if it has changed."""
+
+    created, running, succeeded = (
+        TccCommTaskState.CREATED,
+        TccCommTaskState.RUNNING,
+        TccCommTaskState.SUCCEEDED,
+    )
+    for state in (created, created, running, running, running, succeeded):
+        mock.get(URL_TASK, payload=_state(state))
+
+    with caplog.at_level(logging.DEBUG):
+        await CommTask(ec2.auth, TASK_ID).wait(interval=0)
+
+    assert [m for m in caplog.messages if "commTasks" in m] == [
+        f"GET {URL_TASK}: {{'commtaskId': '{TASK_ID}', 'state': '{state}'}}"
+        for state in (created, running, succeeded)
+    ]
 
 
 async def test_get_state_of_padded_id(

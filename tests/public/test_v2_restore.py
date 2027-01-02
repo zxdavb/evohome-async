@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from http import HTTPStatus
 from typing import TYPE_CHECKING
@@ -49,6 +50,13 @@ def _ids(tcs: ControlSystem) -> list[str]:
     return [*(z.id for z in tcs.zones), tcs.hotwater.id]
 
 
+def _labels(tcs: ControlSystem) -> list[str]:
+    """Return the ID and name of each, as they are logged (in the same order)."""
+    assert tcs.hotwater is not None
+    dhw = tcs.hotwater
+    return [*(f"{z.id} ({z.name})" for z in tcs.zones), f"{dhw.id} ({dhw.name})"]
+
+
 async def test_one_at_a_time(
     put_requests: AsyncMock,
     tcs: ControlSystem,
@@ -62,13 +70,25 @@ async def test_one_at_a_time(
     async def wait(*_: object, **__: object) -> None:
         puts_so_far.append(put_requests.await_count)
 
-    with caplog.at_level(logging.DEBUG), patch.object(CommTask, "wait", wait):
+    with caplog.at_level(logging.INFO), patch.object(CommTask, "wait", wait):
         assert await tcs.restore_schedules(backup) is True
 
-    num = len(_ids(tcs))
+    labels = _labels(tcs)
+    num = len(labels)
     assert puts_so_far == list(range(1, num + 1))
 
-    assert f"{num} of {num} appear to have been restored" in caplog.text
+    to_tcs = f"to {tcs.id} ({tcs.location.name})"
+    assert [(r.levelno, r.message) for r in caplog.records] == [  # its progress
+        (logging.INFO, msg)
+        for msg in (
+            f"Schedules: Restoring {num} of {num} {to_tcs}, matched by ID",
+            *(
+                f"Schedule of {label} appears to have been restored ({i} of {num})"
+                for i, label in enumerate(labels, start=1)
+            ),
+            f"Schedules: {num} of {num} appear to have been restored {to_tcs}",
+        )
+    ]
 
 
 @pytest.mark.parametrize(
@@ -139,18 +159,24 @@ async def test_all_rejected(
         ApiConnectionFailedError(""),
         ApiRateLimitExceededError(""),
         AuthenticationFailedError(""),
+        asyncio.CancelledError(),
     ],
-    ids=["connection", "rate_limit", "authentication"],
+    ids=["connection", "rate_limit", "authentication", "cancelled"],
 )
 async def test_raises_if_error_would_recur(
     put_requests: AsyncMock,
     tcs: ControlSystem,
     backup: EvoTcsSchedulesT,
-    error: EvohomeError,
+    caplog: pytest.LogCaptureFixture,
+    error: EvohomeError | asyncio.CancelledError,
 ) -> None:
-    """An error that isn't because of the schedule is raised, and stops the restore."""
+    """An error that isn't because of the schedule is raised, and stops the restore.
+
+    A warning says how far it got, as the system is left with only some restored.
+    """
 
     ids = _ids(tcs)
+    labels = _labels(tcs)
     put_requests.side_effect = [PUT_RESPONSE_V2, error]
 
     with pytest.raises(type(error)) as exc_info:
@@ -158,6 +184,14 @@ async def test_raises_if_error_would_recur(
 
     assert exc_info.value is error
     assert put_requests.await_count == len(ids[:2])  # not the others
+
+    assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
+        (
+            f"Schedules: Restore stopped at {labels[1]}, by {type(error).__name__};"
+            f" appear to have been restored: {labels[0]};"
+            f" not attempted: {', '.join(labels[2:])}"
+        )
+    ]
 
 
 async def test_stops_if_no_result(
@@ -176,9 +210,9 @@ async def test_stops_if_no_result(
     assert put_requests.await_count == len(ids[:2])  # not the others
     assert f"Unable to confirm restore of schedule of {ids[1]}" in caplog.text
 
-    not_attempted = [m for m in caplog.messages if "not attempted" in m]
-    assert len(not_attempted) == len(ids[2:])
-    assert all(i in m for i, m in zip(ids[2:], not_attempted, strict=True))
+    (msg,) = (m for m in caplog.messages if "Restore stopped" in m)
+    assert f"restored: {_labels(tcs)[0]};" in msg
+    assert msg.endswith(f"not attempted: {', '.join(_labels(tcs)[2:])}")
 
 
 @pytest.mark.parametrize(
