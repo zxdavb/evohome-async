@@ -51,10 +51,10 @@ def _ids(tcs: ControlSystem) -> list[str]:
 
 
 def _labels(tcs: ControlSystem) -> list[str]:
-    """Return the ID and name of each, as they are logged (in the same order)."""
+    """Return each as it is logged, with its name (in the same order)."""
     assert tcs.hotwater is not None
     dhw = tcs.hotwater
-    return [*(f"{z.id} ({z.name})" for z in tcs.zones), f"{dhw.id} ({dhw.name})"]
+    return [*(f"{z} ({z.name})" for z in tcs.zones), f"{dhw} ({dhw.name})"]
 
 
 async def test_one_at_a_time(
@@ -77,13 +77,13 @@ async def test_one_at_a_time(
     num = len(labels)
     assert puts_so_far == list(range(1, num + 1))
 
-    to_tcs = f"to {tcs.id} ({tcs.location.name})"
+    to_tcs = f"to {tcs} ({tcs.location.name})"
     assert [(r.levelno, r.message) for r in caplog.records] == [  # its progress
         (logging.INFO, msg)
         for msg in (
             f"Schedules: Restoring {num} schedule(s) {to_tcs}, matched by ID",
             *(
-                f"Schedule of {label} appears to have been restored ({i} of {num})"
+                f"Schedule appears to have been restored to {label} ({i} of {num})"
                 for i, label in enumerate(labels, start=1)
             ),
             f"Schedules: {num} of {num} appear to have been restored {to_tcs}",
@@ -138,7 +138,7 @@ async def test_rejected(
     assert await tcs.restore_schedules(backup) is False
 
     assert put_requests.await_count == len(ids)
-    assert f"Failed to restore schedule of {ids[0]}" in caplog.text
+    assert f"Failed to restore schedule of {_labels(tcs)[0]}" in caplog.text
 
 
 async def test_all_rejected(
@@ -208,7 +208,7 @@ async def test_stops_if_no_result(
         assert await tcs.restore_schedules(backup) is False
 
     assert put_requests.await_count == len(ids[:2])  # not the others
-    assert f"Unable to confirm restore of schedule of {ids[1]}" in caplog.text
+    assert f"Unable to confirm restore of schedule of {_labels(tcs)[1]}" in caplog.text
 
     (msg,) = (m for m in caplog.messages if "Restore stopped" in m)
     assert f"restored: {_labels(tcs)[0]};" in msg
@@ -264,7 +264,7 @@ async def test_warns_of_odd_times(
 
     assert put_requests.await_count == len(_ids(tcs))
 
-    label = f"Schedule of {child.id} ({child.name})"
+    label = f"Schedule of {child} ({child.name})"
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
         f"{label} {text}" for text in expected
     ]
@@ -291,7 +291,7 @@ async def test_warns_of_renamed_zone(
     with patch.object(CommTask, "wait"):
         assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is True
 
-    label = f"Schedule of {zone.id} ({zone.name})"
+    label = f"Schedule of {zone} ({zone.name})"
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == (
         [] if match_by_name else [f"{label} has another name in the backup: Old Name"]
     )

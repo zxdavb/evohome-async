@@ -527,7 +527,7 @@ def _match_schedules(
         elif num_zones[key] > 1:
             unmatched.append(f"{label}: its name is that of {num_zones[key]} zones")
         elif num_schs[key] > 1:
-            unmatched.append(f"{label}: its zone has {num_schs[key]} schedules")
+            unmatched.append(f"{_label(zone)}: it has {num_schs[key]} schedules")
         else:
             zon_days = sch[SZ_DAILY_SCHEDULES]
             restore = partial(zone.set_schedule, zon_days) if zon_days else None
@@ -548,8 +548,8 @@ def _match_schedules(
 
 
 def _label(child: HotWater | Zone, /) -> str:
-    """Return the ID and name of a zone/DHW, for a log message."""
-    return f"{child.id} ({child.name})"
+    """Return a zone/DHW as a string, with its name, for a log message."""
+    return f"{child} ({child.name})"
 
 
 def _why(err: exc.EvohomeError, child: HotWater | Zone, /) -> str:
@@ -679,7 +679,7 @@ async def _restore_each(
             if is_restored:
                 restored.append(labels[i])
                 logger.info(
-                    f"Schedule of {labels[i]} appears to have been restored"
+                    f"Schedule appears to have been restored to {labels[i]}"
                     f" ({i + 1} of {len(to_restore)})"
                 )
 
@@ -737,9 +737,7 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
                 )
             return None
 
-        self._logger.debug(
-            f"Schedules: Backing up from {self.id} ({self.location.name})"
-        )
+        self._logger.debug(f"Schedules: Backing up from {self} ({self.location.name})")
 
         schedules: EvoTcsSchedulesT = {SZ_ZONES: []}
 
@@ -769,7 +767,7 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         num_children = len(self.zones) + (self.hotwater is not None)
 
         self._logger.info(
-            f"Schedules: {num_backed_up} of {num_children} backed up from {self.id}"
+            f"Schedules: {num_backed_up} of {num_children} backed up from {self}"
             f" ({self.location.name})"
         )
 
@@ -845,7 +843,7 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         num_schedules = len(to_restore) + len(unmatched)  # i.e. excl. any empty
 
         self._logger.info(
-            f"Schedules: Restoring {len(to_restore)} schedule(s) to {self.id}"
+            f"Schedules: Restoring {len(to_restore)} schedule(s) to {self}"
             f" ({self.location.name}), matched by {'name' if match_by_name else 'ID'}"
         )
 
@@ -871,8 +869,8 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
                 continue
             if (name := sch.get(SZ_NAME)) not in (None, self.zone_by_id[id_].name):
                 self._logger.warning(
-                    f"Schedule of {id_} ({self.zone_by_id[id_].name}) has another name in"
-                    f" the backup: {name}"
+                    f"Schedule of {_label(self.zone_by_id[id_])} has another name in the"
+                    f" backup: {name}"
                 )
 
         for child in [child for child, restore in matched if restore is None]:
@@ -882,7 +880,7 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
 
         self._logger.info(
             f"Schedules: {num_restored} of {num_schedules} appear to have been restored"
-            f" to {self.id} ({self.location.name})"
+            f" to {self} ({self.location.name})"
         )
 
         return num_restored == num_schedules

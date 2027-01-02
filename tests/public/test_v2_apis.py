@@ -341,8 +341,8 @@ async def test_restore_schedules_repeated(
     assert not any(tcs.zones[0].id in str(c) for c in put_requests.await_args_list)
 
     msgs = [r.message for r in caplog.records if "2 schedules" in r.message]
-    label = f"{tcs.zones[0].id} ({tcs.zones[0].name})"
-    assert msgs == [f"Ignoring schedule of {label}: its zone has 2 schedules"] * 2
+    label = f"{tcs.zones[0]} ({tcs.zones[0].name})"
+    assert msgs == [f"Ignoring schedule of {label}: it has 2 schedules"] * 2
     assert "No schedule to restore" not in caplog.text  # as it has two
 
 
@@ -401,8 +401,8 @@ async def test_restore_schedules_partial(
     assert await tcs.restore_schedules(backup) is True
 
     put_requests.assert_awaited_once()
-    assert f"No schedule to restore for {dhw.id}" in caplog.text
-    assert f"No schedule to restore for {zone.id}" not in caplog.text
+    assert f"No schedule to restore for {dhw}" in caplog.text
+    assert f"No schedule to restore for {zone}" not in caplog.text
 
 
 async def test_get_schedules_omits_missing(
@@ -431,11 +431,11 @@ async def test_get_schedules_omits_missing(
     num = len(tcs.zones)
     assert caplog.messages == [  # the warnings say why
         *(
-            f"Ignoring schedule of {c.id} ({c.name}): No Schedule, or is invalid"
+            f"Ignoring schedule of {c} ({c.name}): No Schedule, or is invalid"
             for c in (zone, dhw)
         ),
         (
-            f"Schedules: {num - 1} of {num + 1} backed up from {tcs.id}"
+            f"Schedules: {num - 1} of {num + 1} backed up from {tcs}"
             f" ({tcs.location.name})"
         ),
     ]
