@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from asyncclick.testing import CliRunner
 
-from evohome_cli.client import dump_location, get_system_mode
+from evohome_cli.client import dump_location, get_locations, get_system_mode
 from tests.common import has_status
 from tests.fakes import FIXTURES_V2
 
@@ -45,7 +45,9 @@ async def test_dump_location(
 
     loc = ec2.locations[0]
 
-    result = await CliRunner().invoke(dump_location, [], obj={"ec2": ec2})
+    result = await CliRunner().invoke(
+        dump_location, ["--loc-idx", "0"], obj={"ec2": ec2}
+    )
 
     assert result.exit_code == 0
 
@@ -132,6 +134,39 @@ async def test_dump_location_by_idx(
     output = json.loads(result.stdout)
     assert output["config"]["location_info"]["location_id"] == ec2.locations[1].id
     assert output["status"]["location_id"] == ec2.locations[1].id
+
+
+@pytest.mark.parametrize("fixture_folder", ["system_007"], indirect=True)
+@pytest.mark.parametrize(
+    "command", [dump_location, get_system_mode], ids=lambda c: c.name
+)
+async def test_loc_idx_required(
+    ec2: EvohomeClient,
+    command: Command,
+) -> None:
+    """If there is more than one location, it must be specified: the error lists them."""
+
+    result = await CliRunner().invoke(command, [], obj={"ec2": ec2})
+
+    assert result.exit_code == 1
+    assert "There is more than one location, so use --loc-idx" in result.stderr
+    for i, loc in enumerate(ec2.locations):
+        assert f"{i}: {loc.name} ({loc.id})" in result.stderr
+    assert not result.stdout  # which is for the JSON only
+
+
+@pytest.mark.parametrize("fixture_folder", ["system_007"], indirect=True)
+async def test_get_locations(
+    ec2: EvohomeClient,
+) -> None:
+    """Each location is listed with its idx."""
+
+    result = await CliRunner().invoke(get_locations, [], obj={"ec2": ec2})
+
+    assert result.exit_code == 0
+    assert result.stdout.splitlines() == [
+        f"{i}: {loc.name} ({loc.id})" for i, loc in enumerate(ec2.locations)
+    ]
 
 
 @pytest.mark.parametrize("fixture_folder", ["hass_000000"], indirect=True)

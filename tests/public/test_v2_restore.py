@@ -81,7 +81,7 @@ async def test_one_at_a_time(
     assert [(r.levelno, r.message) for r in caplog.records] == [  # its progress
         (logging.INFO, msg)
         for msg in (
-            f"Schedules: Restoring {num} of {num} {to_tcs}, matched by ID",
+            f"Schedules: Restoring {num} schedule(s) {to_tcs}, matched by ID",
             *(
                 f"Schedule of {label} appears to have been restored ({i} of {num})"
                 for i, label in enumerate(labels, start=1)

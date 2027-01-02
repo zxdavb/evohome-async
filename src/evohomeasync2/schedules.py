@@ -845,7 +845,7 @@ class _TcsSchedulesBase(EntityBase[EvoTcsStatusT]):
         num_schedules = len(to_restore) + len(unmatched)  # i.e. excl. any empty
 
         self._logger.info(
-            f"Schedules: Restoring {len(to_restore)} of {num_schedules} to {self.id}"
+            f"Schedules: Restoring {len(to_restore)} schedule(s) to {self.id}"
             f" ({self.location.name}), matched by {'name' if match_by_name else 'ID'}"
         )
 
