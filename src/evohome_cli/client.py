@@ -17,11 +17,13 @@ import asyncclick as click
 from _evohome.helpers import redact_secrets
 from evohomeasync2 import ControlSystem, EvohomeClient, EvohomeError, HotWater, Zone
 from evohomeasync2.const import (
+    SZ_DHW,
     SZ_LOCATION_ID,
     SZ_LOCATION_INFO,
     SZ_NAME,
     SZ_SCHEDULE,
     SZ_USERNAME,
+    SZ_ZONES,
     URL_USR_LOCATIONS,
 )
 from evohomeasync2.main import SCH_USR_LOCATIONS
@@ -112,17 +114,38 @@ def _check_zone_id(ctx: click.Context, param: click.Option, value: str) -> str:
     return value
 
 
-def _check_positive_int(ctx: click.Context, param: click.Option, value: int) -> int:
-    """Validate the parameter is a positive int."""
+def _check_positive_int(
+    ctx: click.Context, param: click.Option, value: int | None
+) -> int | None:
+    """Validate the parameter is a positive int (if it was given)."""
 
-    if value < 0:
+    if value is not None and value < 0:
         raise click.BadParameter("must >= 0")
 
     return value
 
 
-def _get_location(ec2: EvohomeClient, loc_idx: int) -> Location:
-    """Get the Location object for the specified location idx."""
+def _list_locations(ec2: EvohomeClient) -> str:
+    """Return a list of the locations, each with its idx (as used by --loc-idx)."""
+    return "\n".join(
+        f"{i}: {loc.name} ({loc.id})" for i, loc in enumerate(ec2.locations)
+    )
+
+
+def _get_location(ec2: EvohomeClient, loc_idx: int | None) -> Location:
+    """Get the Location object for the specified location idx.
+
+    It must be specified if there is more than one location, so that the user isn't
+    given (or doesn't change) the wrong one.
+    """
+
+    if loc_idx is None:
+        if len(ec2.locations) > 1:
+            raise click.ClickException(
+                "There is more than one location, so use --loc-idx:\n"
+                + _list_locations(ec2)
+            )
+        loc_idx = 0
 
     try:
         return ec2.locations[loc_idx]
@@ -132,12 +155,14 @@ def _get_location(ec2: EvohomeClient, loc_idx: int) -> Location:
         ) from None
 
 
-def _get_tcs(ec2: EvohomeClient, loc_idx: int) -> ControlSystem:
+def _get_tcs(ec2: EvohomeClient, loc_idx: int | None) -> ControlSystem:
     """Get the ControlSystem object for the specified location idx."""
 
-    if (tcs := _get_location(ec2, loc_idx).tcs) is None:
-        raise click.ClickException(f"No TCS found at loc-idx: {loc_idx}")
-    return tcs
+    loc = _get_location(ec2, loc_idx)
+
+    if loc.tcs is None:
+        raise click.ClickException(f"There is no system at {loc.name} ({loc.id})")
+    return loc.tcs
 
 
 async def _get_full_config(ec2: EvohomeClient, loc: Location) -> EvoLocConfigResponseT:
@@ -173,10 +198,17 @@ def _show_progress(logger: logging.Logger) -> Generator[None]:
         logger.setLevel(old_level)
 
 
-def _write_json(output_file: TextIOWrapper, data: object) -> None:
-    """Write the data as JSON (any datetimes, e.g. of a status, are as ISO 8601)."""
+def _write_json(output_file: TextIOWrapper, data: object, description: str) -> None:
+    """Write the data as JSON (any datetimes, e.g. of a status, are as ISO 8601).
+
+    Then, tell the user what was retrieved, and the file it was saved to (if any).
+    """
 
     output_file.write(json.dumps(data, indent=4, default=dt.isoformat) + "\n")
+
+    is_stdout = output_file.name == "<stdout>"
+    saved_to = "" if is_stdout else f", saved to {output_file.name}"
+    click.echo(f"Retrieved {description}{saved_to}.", err=True)
 
 
 def _require_keyring() -> None:
@@ -195,32 +227,22 @@ def _loc_idx_option[FC: Callable[..., object]](f: FC) -> FC:
         "--loc-idx",
         "-l",
         callback=_check_positive_int,
-        default=0,
+        default=None,
         type=int,
-        help="The location idx.",
+        help="The location idx (from 0), required if there is more than one.",
     )(f)
 
 
-def _output_file_option[FC: Callable[..., object]](f: FC) -> FC:
-    """Add a --output-file / -o option to a command."""
-    return click.option(
-        "--output-file",
-        "-o",
-        type=click.File("w"),
-        default="-",
-        help="The output file.",
+def _output_file_argument[FC: Callable[..., object]](f: FC) -> FC:
+    """Add an optional FILE argument, to write to, to a command."""
+    return click.argument(
+        "output_file", metavar="[FILE]", type=click.File("w"), default="-"
     )(f)
 
 
-def _input_file_option[FC: Callable[..., object]](f: FC) -> FC:
-    """Add a --input-file / -i option to a command."""
-    return click.option(
-        "--input-file",
-        "-i",
-        type=click.File(),
-        required=True,  # otherwise, set-schedules would fail with an AttributeError
-        help="The input file (- for stdin).",
-    )(f)
+def _input_file_argument[FC: Callable[..., object]](f: FC) -> FC:
+    """Add a (required) FILE argument, to read from, to a command."""
+    return click.argument("input_file", metavar="FILE", type=click.File())(f)
 
 
 async def _setup(ec2: EvohomeClient) -> None:
@@ -238,7 +260,23 @@ async def _setup(ec2: EvohomeClient) -> None:
         await loc.get_status()
 
 
-@click.group()
+class _Group(click.Group):
+    """A group that shows the help of a command without first authenticating."""
+
+    async def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        """Find the command (this is before the group itself is invoked)."""
+
+        name, cmd, cmd_args = await super().resolve_command(ctx, args)
+
+        if cmd and "--help" in cmd_args:
+            await cmd.make_context(name, cmd_args, parent=ctx)  # shows help, and exits
+
+        return name, cmd, cmd_args
+
+
+@click.group(cls=_Group)
 @click.option("--username", "-u", default=None, help="The TCC account username.")
 @click.option("--password", "-p", default=None, help="The TCC account password.")
 @click.option(
@@ -305,6 +343,8 @@ async def cli(
 
     await _setup(ec2)
 
+    click.echo(f"Retrieved {len(ec2.locations)} location(s).", err=True)
+
     # save the (now valid) tokens when the context is closed, before the websession
     # is closed (callbacks are called in reverse order of registration)
     ctx.call_on_close(token_manager.save_access_token)
@@ -319,27 +359,41 @@ async def cli(
 
 
 @cli.command()
-@_loc_idx_option
-@_output_file_option
 @click.pass_context
-async def get_system_mode(
-    ctx: click.Context, loc_idx: int, output_file: TextIOWrapper
-) -> None:
-    """Retrieve the system mode."""
+async def get_locations(ctx: click.Context) -> None:
+    """List the locations, each with its index (as used by --loc-idx)."""
 
     obj: _ApiCtxObjT = ctx.obj
-    ec2 = obj[_EC2]
 
-    click.echo("Retrieving TCS mode...\n", err=True)
-
-    tcs = _get_tcs(ec2, loc_idx)
-    result = tcs.system_mode_status
-    _write_json(output_file, result)
+    click.echo(_list_locations(obj[_EC2]))
 
 
 @cli.command()
 @_loc_idx_option
-@_output_file_option
+@_output_file_argument
+@click.pass_context
+async def get_system_mode(
+    ctx: click.Context, loc_idx: int | None, output_file: TextIOWrapper
+) -> None:
+    """Retrieve the system mode.
+
+    It is written to FILE, or to the screen if there is none.
+    """
+
+    obj: _ApiCtxObjT = ctx.obj
+    ec2 = obj[_EC2]
+
+    tcs = _get_tcs(ec2, loc_idx)
+
+    click.echo(f"Retrieving the system mode of {tcs.location.name}...", err=True)
+
+    result = tcs.system_mode_status
+    _write_json(output_file, result, "the system mode")
+
+
+@cli.command()
+@_loc_idx_option
+@_output_file_argument
 @click.option(
     "--no-redact",
     is_flag=True,
@@ -347,26 +401,37 @@ async def get_system_mode(
 )
 @click.pass_context
 async def dump_location(
-    ctx: click.Context, loc_idx: int, output_file: TextIOWrapper, *, no_redact: bool
+    ctx: click.Context,
+    loc_idx: int | None,
+    output_file: TextIOWrapper,
+    *,
+    no_redact: bool,
 ) -> None:
     """Download the full config and the status of a location (e.g. for a bug report).
 
     Personal details are redacted, but the vendor's IDs (e.g. of the zones) are not. Some
     (the user's surname, email & street address) are redacted even if --no-redact.
+
+    It is written to FILE, or to the screen if there is none.
     """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
-    click.echo("Retrieving location config and status...\n", err=True)
-
     loc = _get_location(ec2, loc_idx)
+
+    click.echo(f"Retrieving the config and status of {loc.name}...", err=True)
+
     result = {
         "config": await _get_full_config(ec2, loc),
         "status": await loc.get_status(),
     }
 
-    _write_json(output_file, result if no_redact else redact_secrets(result))
+    _write_json(
+        output_file,
+        result if no_redact else redact_secrets(result),
+        "the config and status",
+    )
 
 
 @cli.command()
@@ -376,28 +441,28 @@ async def dump_location(
     type=str,
 )
 @_loc_idx_option
-@_output_file_option
+@_output_file_argument
 @click.pass_context
 async def get_schedule(
-    ctx: click.Context, zone_id: str, loc_idx: int, output_file: TextIOWrapper
+    ctx: click.Context, zone_id: str, loc_idx: int | None, output_file: TextIOWrapper
 ) -> None:
-    """Download the schedule of a zone of a TCS, or of its DHW (WIP).
+    """Download the schedule of a zone of a system, or of its DHW (WIP).
 
     ZONE_ID is the vendor's ID of the zone (e.g. 3432521), or HW for the DHW. If there
-    is no such zone, those of the TCS are listed.
+    is no such zone, those of the system are listed.
+
+    The schedule is written to FILE, or to the screen if there is none.
     """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
-
-    click.echo("Retrieving zone/DHW schedule...\n", err=True)
 
     tcs = _get_tcs(ec2, loc_idx)
 
     zon: HotWater | Zone
     if zone_id == _DHW:
         if tcs.hotwater is None:
-            raise click.ClickException("This TCS has no DHW")
+            raise click.ClickException("This system has no DHW")
         zon = tcs.hotwater
     elif zone_id not in tcs.zone_by_id:
         available = [f"{z.id} ({z.name})" for z in tcs.zones]
@@ -409,35 +474,42 @@ async def get_schedule(
     else:
         zon = tcs.zone_by_id[zone_id]
 
+    click.echo(f"Retrieving the schedule of {zon.name}...", err=True)
+
     schedule = {zon.id: {SZ_NAME: zon.name, SZ_SCHEDULE: await zon.get_schedule()}}
 
-    _write_json(output_file, schedule)
+    _write_json(output_file, schedule, "1 schedule")
 
 
 @cli.command()
 @_loc_idx_option
-@_output_file_option
+@_output_file_argument
 @click.pass_context
 async def get_schedules(
-    ctx: click.Context, loc_idx: int, output_file: TextIOWrapper
+    ctx: click.Context, loc_idx: int | None, output_file: TextIOWrapper
 ) -> None:
-    """Download all the schedules from a TCS."""
+    """Download all the schedules of a system.
+
+    They are written to FILE, or to the screen if there is none.
+    """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
 
     tcs = _get_tcs(ec2, loc_idx)
 
-    click.echo("Retrieving TCS schedules...\n", err=True)
+    click.echo(f"Retrieving the schedules of {tcs.location.name}...", err=True)
 
     schedules = await tcs.backup_schedules()
 
-    _write_json(output_file, schedules)
+    num_schedules = len(schedules[SZ_ZONES]) + (SZ_DHW in schedules)
+
+    _write_json(output_file, schedules, f"{num_schedules} schedule(s)")
 
 
 @cli.command()
 @_loc_idx_option
-@_input_file_option
+@_input_file_argument
 @click.option(
     "--match-by-name",
     is_flag=True,
@@ -445,9 +517,16 @@ async def get_schedules(
 )
 @click.pass_context
 async def set_schedules(
-    ctx: click.Context, loc_idx: int, input_file: TextIOWrapper, *, match_by_name: bool
+    ctx: click.Context,
+    loc_idx: int | None,
+    input_file: TextIOWrapper,
+    *,
+    match_by_name: bool,
 ) -> None:
-    """Upload schedules to a TCS."""
+    """Upload schedules to a system.
+
+    They are read from FILE (- for stdin), as written by get-schedules.
+    """
 
     obj: _ApiCtxObjT = ctx.obj
     ec2 = obj[_EC2]
@@ -459,7 +538,11 @@ async def set_schedules(
     except ValueError as err:  # incl. JSONDecodeError, UnicodeDecodeError
         raise click.ClickException(f"The input file is not valid JSON: {err}") from err
 
-    click.echo("Uploading TCS schedules (this may take several minutes)...", err=True)
+    click.echo(
+        f"Restoring the schedules of {tcs.location.name}"
+        " (this may take several minutes)...",
+        err=True,
+    )
 
     with _show_progress(ec2.logger):
         is_restored = await tcs.restore_schedules(
@@ -470,6 +553,8 @@ async def set_schedules(
         raise click.ClickException(
             "Some schedules may not have been restored (see the warnings, above)."
         )
+
+    click.echo("The schedules appear to have been restored.", err=True)
 
 
 @cli.command()

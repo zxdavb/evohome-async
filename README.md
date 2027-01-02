@@ -32,14 +32,16 @@ evo-client --help
 For example, to backup schedules (including DHW, if any):
 
 ```bash
-evo-client -u username@gmail.com -p password get-schedules --loc-idx 2 > schedules.json
+evo-client -u username@gmail.com -p password get-schedules schedules.json --loc-idx 2
 ```
 
 ... and to restore:
 
 ```bash
-evo-client -u username@gmail.com -p password set-schedules --loc-idx 2 -i schedules.json
+evo-client -u username@gmail.com -p password set-schedules schedules.json --loc-idx 2
 ```
+
+The `--loc-idx` (from 0) is needed only if you have more than one location: use `get-locations` to list them.
 
 To match the schedules to zones by name, rather than by ID (e.g. if the controller was replaced), add `--match-by-name`. See [below](#backing-up-and-restoring-schedules-currently-wip) for what is restored.
 

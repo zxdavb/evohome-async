@@ -71,7 +71,7 @@ async def test_dhw_none(
         result = await _get_schedule(ec2, "HW")
 
     assert result.exit_code == 1
-    assert "This TCS has no DHW" in result.stderr
+    assert "This system has no DHW" in result.stderr
 
 
 async def test_zone_unknown(

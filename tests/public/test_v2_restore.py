@@ -51,10 +51,9 @@ def _ids(tcs: ControlSystem) -> list[str]:
 
 
 def _labels(tcs: ControlSystem) -> list[str]:
-    """Return the ID and name of each, as they are logged (in the same order)."""
+    """Return each as it is logged: only the zones have a name (in the same order)."""
     assert tcs.hotwater is not None
-    dhw = tcs.hotwater
-    return [*(f"{z.id} ({z.name})" for z in tcs.zones), f"{dhw.id} ({dhw.name})"]
+    return [*(f"{z} ({z.name})" for z in tcs.zones), str(tcs.hotwater)]
 
 
 async def test_one_at_a_time(
@@ -77,16 +76,15 @@ async def test_one_at_a_time(
     num = len(labels)
     assert puts_so_far == list(range(1, num + 1))
 
-    to_tcs = f"to {tcs.id} ({tcs.location.name})"
     assert [(r.levelno, r.message) for r in caplog.records] == [  # its progress
-        (logging.INFO, msg)
+        (logging.INFO, f"{tcs} ({tcs.location.name}): {msg}")
         for msg in (
-            f"Schedules: Restoring {num} of {num} {to_tcs}, matched by ID",
+            f"Restoring {num} schedule(s), matched by ID...",
             *(
-                f"Schedule of {label} appears to have been restored ({i} of {num})"
+                f"Schedule sent to {label} ({i} of {num})"
                 for i, label in enumerate(labels, start=1)
             ),
-            f"Schedules: {num} of {num} appear to have been restored {to_tcs}",
+            f"{num} of {num} schedule(s) appear to have been restored",
         )
     ]
 
@@ -118,7 +116,7 @@ async def test_comm_task_error(
         assert await tcs.restore_schedules(backup) is False
 
     assert put_requests.await_count == len(ids)
-    warnings = [r.message for r in caplog.records if r.message.startswith(message)]
+    warnings = [r.message for r in caplog.records if message in r.message]
     assert len(warnings) == 1
     assert ids[1] in warnings[0]
 
@@ -138,7 +136,7 @@ async def test_rejected(
     assert await tcs.restore_schedules(backup) is False
 
     assert put_requests.await_count == len(ids)
-    assert f"Failed to restore schedule of {ids[0]}" in caplog.text
+    assert f"Failed to restore schedule of {_labels(tcs)[0]}" in caplog.text
 
 
 async def test_all_rejected(
@@ -187,7 +185,7 @@ async def test_raises_if_error_would_recur(
 
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
         (
-            f"Schedules: Restore stopped at {labels[1]}, by {type(error).__name__};"
+            f"{tcs} ({tcs.location.name}): Restore stopped at {labels[1]}, by {type(error).__name__};"
             f" appear to have been restored: {labels[0]};"
             f" not attempted: {', '.join(labels[2:])}"
         )
@@ -208,7 +206,7 @@ async def test_stops_if_no_result(
         assert await tcs.restore_schedules(backup) is False
 
     assert put_requests.await_count == len(ids[:2])  # not the others
-    assert f"Unable to confirm restore of schedule of {ids[1]}" in caplog.text
+    assert f"Unable to confirm restore of schedule of {_labels(tcs)[1]}" in caplog.text
 
     (msg,) = (m for m in caplog.messages if "Restore stopped" in m)
     assert f"restored: {_labels(tcs)[0]};" in msg
@@ -225,13 +223,13 @@ async def test_stops_if_no_result(
         ),
         (
             ("06:33:00", "22:05:00"),
-            ["has times that are not a multiple of 0:10:00: 06:33:00, 22:05:00"],
+            ["has times that are not a multiple of 10 minutes: 06:33:00, 22:05:00"],
         ),
         (
             ("06:33:00", "06:33:00"),
             [
                 "has repeated times on monday: 06:33:00",
-                "has times that are not a multiple of 0:10:00: 06:33:00",
+                "has times that are not a multiple of 10 minutes: 06:33:00",
             ],
         ),
     ],
@@ -264,9 +262,10 @@ async def test_warns_of_odd_times(
 
     assert put_requests.await_count == len(_ids(tcs))
 
-    label = f"Schedule of {child.id} ({child.name})"
+    label = f"Schedule of {_labels(tcs)[-1 if is_dhw else 0]}"
+    prefix = f"{tcs} ({tcs.location.name}): {label}"
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == [
-        f"{label} {text}" for text in expected
+        f"{prefix} {text}" for text in expected
     ]
 
 
@@ -291,7 +290,7 @@ async def test_warns_of_renamed_zone(
     with patch.object(CommTask, "wait"):
         assert await tcs.restore_schedules(backup, match_by_name=match_by_name) is True
 
-    label = f"Schedule of {zone.id} ({zone.name})"
+    prefix = f"{tcs} ({tcs.location.name}): Schedule of {zone} ({zone.name})"
     assert [r.message for r in caplog.records if r.levelno == logging.WARNING] == (
-        [] if match_by_name else [f"{label} has another name in the backup: Old Name"]
+        [] if match_by_name else [f"{prefix} has another name in the backup: Old Name"]
     )

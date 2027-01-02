@@ -186,7 +186,7 @@ async def test_switchpoints_error_names_the_entity(
     with pytest.raises(exc.InvalidGetScheduleError) as exc_info:
         zone._find_switchpoints([], dt.now(tz=UTC))  # no daily schedules
 
-    assert exc_info.value.message.startswith(f"{zone}: Schedule is invalid: ")
+    assert exc_info.value.message.startswith(f"{zone}: No Schedule, or is invalid: ")
     assert exc_info.value.reason is exc.ResponseErrorReason.SCHEDULE_MISSING
 
 

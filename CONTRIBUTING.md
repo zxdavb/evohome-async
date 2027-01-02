@@ -104,7 +104,7 @@ This rule is for the library (`src/_evohome`, `src/evohomeasync`,
 `src/evohomeasync2`), which shares its event loop with its host (e.g. HA). The CLI
 (`src/evohome_cli`) runs one command at a time, with nothing else on its event loop,
 so it may use click's own (sync) file handling, such as `click.File` for
-`--input-file`/`--output-file`: do not make its I/O async just to follow this rule.
+its `FILE` arguments: do not make its I/O async just to follow this rule.
 
 ### 4. Use the project's exception hierarchy
 

@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from asyncclick.testing import CliRunner
 
-from evohome_cli.client import get_schedules, main, set_schedules
+from evohome_cli.client import cli, get_schedules, main, set_schedules
 from evohomeasync2 import CommTask, CommTaskFailedError, InvalidSetScheduleError
 from tests.fakes import FIXTURES_V2
 
@@ -32,7 +32,7 @@ def fixture_folder() -> Path:
 async def _set_schedules(ec2: EvohomeClient, content: str, *args: str) -> Result:
     """Invoke the command, as the CLI would once it has set up the client."""
     return await CliRunner().invoke(
-        set_schedules, ["-i", "-", *args], obj={"ec2": ec2}, input=content
+        set_schedules, ["-", *args], obj={"ec2": ec2}, input=content
     )
 
 
@@ -46,6 +46,28 @@ async def test_get_schedules(
 
     assert result.exit_code == 0
     assert json.loads(result.stdout) == await tcs.backup_schedules()
+
+    num = len(tcs.zones) + 1  # and the DHW
+    assert result.stderr == (
+        f"Retrieving the schedules of {tcs.location.name}...\n"
+        f"Retrieved {num} schedule(s).\n"
+    )
+
+
+async def test_get_schedules_to_file(
+    ec2: EvohomeClient,
+    tcs: ControlSystem,
+    tmp_path: Path,
+) -> None:
+    """If the schedules are written to a file, the user is told so."""
+
+    file = tmp_path / "backup.json"
+    result = await CliRunner().invoke(get_schedules, [str(file)], obj={"ec2": ec2})
+
+    assert result.exit_code == 0
+    assert json.loads(file.read_text()) == await tcs.backup_schedules()
+    assert result.stderr.endswith(f" schedule(s), saved to {file}.\n")
+    assert not result.stdout
 
 
 @pytest.mark.parametrize("match_by_name", [False, True], ids=["by_id", "by_name"])
@@ -66,6 +88,7 @@ async def test_set_schedules(
     result = await _set_schedules(ec2, json.dumps(backup), *args)
 
     assert result.exit_code == 0
+    assert result.stderr.endswith("The schedules appear to have been restored.\n")
     assert put_requests.await_count == len(tcs.zones) + 1  # and the DHW
 
 
@@ -116,6 +139,18 @@ async def test_set_schedules_not_json(
     assert result.exit_code == 1
     assert "not valid JSON" in result.stderr
     put_requests.assert_not_awaited()
+
+
+async def test_help_without_authenticating() -> None:
+    """The help of a command is shown without asking for the user's credentials."""
+
+    with patch("evohome_cli.client.EvohomeClient") as mock:
+        result = await CliRunner().invoke(cli, ["set-schedules", "--help"], obj={})
+
+    assert result.exit_code == 0
+    assert "--loc-idx" in result.stdout
+    assert "Username" not in result.output
+    mock.assert_not_called()
 
 
 def test_main_library_error(
